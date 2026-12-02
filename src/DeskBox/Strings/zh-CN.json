@@ -759,7 +759,7 @@
   "WidgetContent.Weather.StatusLabel": "已实现",
   "Settings.Material.Mica": "云母",
   "Music.Title": "音乐",
-  "Settings.DropAction.Description": "复制或移动原文件，或跟随 Windows 默认",
+  "Settings.DropAction.Description": "复制、移动、跟随 Windows，或仅隐藏桌面图标并映射到格子。",
   "Settings.QuickCapture.ClipboardReason.EmptyOrUnsupported": "内容为空或格式不支持",
   "Todo.Menu.UnmarkRed": "取消红色标记",
   "Weather.CitySearch.NoResults": "未找到城市",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "已加入摘取队列，正在后台发送。",
   "Tree.SyncCalibratingCountdown": "正在同步校准种树数据（第 {0}/{1} 次，剩余 {2} 秒）…",
   "Tree.SyncCalibrateRetry": "同步超时，正在断开连接并进行第 {0}/{1} 次重试…",
-  "Tree.SyncCalibrateNetworkFailed": "连续多次同步失败，请检查网络，或点击“种树异常修复”停止当前同步。"
+  "Tree.SyncCalibrateNetworkFailed": "连续多次同步失败，请检查网络，或点击“种树异常修复”停止当前同步。",
+  "Settings.DropAction.DesktopMap": "桌面映射（仅隐藏图标）",
+  "Widget.DesktopMapping.DesktopOnly": "桌面映射只接受桌面上的文件和文件夹，原文件会保留在桌面路径。",
+  "Widget.DesktopMapping.RootOnly": "请拖到格子空白处；桌面映射不能收纳到子文件夹。",
+  "Widget.DesktopMapping.MixedSelection": "请分别拖动映射文件和普通文件。",
+  "Widget.DesktopMapping.Failed": "桌面映射操作未完成，原文件保留在原位置。",
+  "Widget.DesktopMapping.Completed": "已映射到格子，原文件仍保留在桌面路径。",
+  "Widget.DesktopMapping.Restore": "还原到桌面",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

@@ -28,14 +28,16 @@ public sealed partial class ManagedStorageSettingsViewModel : ObservableObject
     [
         ManagedDropActions.Copy,
         ManagedDropActions.Move,
-        ManagedDropActions.FollowWindows
+        ManagedDropActions.FollowWindows,
+        ManagedDropActions.DesktopMap
     ];
 
     private static readonly string[] DropActionNameKeys =
     [
         "Settings.DropAction.Copy",
         "Settings.DropAction.Move",
-        "Settings.DropAction.System"
+        "Settings.DropAction.System",
+        "Settings.DropAction.DesktopMap"
     ];
 
     private static readonly string[] DragOutActions =

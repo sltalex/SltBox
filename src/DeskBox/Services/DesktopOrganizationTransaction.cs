@@ -418,6 +418,8 @@ public sealed partial class DesktopOrganizationTransaction
 
     private static void RevalidateSource(DesktopOrganizationFileSnapshot item)
     {
+        if (DesktopMappingService.IsMappedAnywhere(item.SourcePath))
+            throw new IOException("This desktop item is mapped to a widget.");
         var attributes = File.GetAttributes(item.SourcePath);
         if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Offline | FileAttributes.Temporary)) != 0)
             throw new DesktopOrganizationSourceChangedException(item.Name);

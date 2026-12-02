@@ -1,8 +1,8 @@
-﻿[Code]
+[Code]
 const
-  DotNetRuntimeUrl = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.9/dotnet-runtime-10.0.9-win-arm64.exe';
-  DotNetRuntimeFallbackUrl = 'https://aka.ms/dotnet/10.0/dotnet-runtime-win-arm64.exe';
-  DotNetRuntimeInstallerName = 'dotnet-runtime-10.0.9-win-arm64.exe';
+  DotNetRuntimeUrl = 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.9/windowsdesktop-runtime-10.0.9-win-arm64.exe';
+  DotNetRuntimeFallbackUrl = 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-arm64.exe';
+  DotNetRuntimeInstallerName = 'windowsdesktop-runtime-10.0.9-win-arm64.exe';
   WindowsAppRuntimeUrl = 'https://aka.ms/windowsappsdk/2.4/2.4.0/windowsappruntimeinstall-arm64.exe';
   WindowsAppRuntimeFallbackUrl = 'https://download.microsoft.com/download/2f7e2917-37ac-43a3-990e-73838adaf281/WindowsAppRuntimeInstall-arm64.exe';
   WindowsAppRuntimeInstallerName = 'WindowsAppRuntimeInstall-arm64.exe';
@@ -31,7 +31,7 @@ end;
 function IsCompatibleDotNetRuntimeVersion(Value: string): Boolean;
 begin
   // A preview/RC folder such as 10.0.0-preview.7 cannot satisfy an app that
-  // targets the stable Microsoft.NETCore.App 10.0.0 framework.
+  // targets the stable Microsoft.WindowsDesktop.App 10.0.0 framework.
   Result := (Pos('-', Value) = 0) and IsMajorVersion(Value, 10);
 end;
 
@@ -53,10 +53,10 @@ begin
   end;
 
   LineText := Trim(S);
-  if Pos('Microsoft.NETCore.App ', LineText) <> 1 then
+  if Pos('Microsoft.WindowsDesktop.App ', LineText) <> 1 then
     Exit;
 
-  VersionText := Copy(LineText, Length('Microsoft.NETCore.App ') + 1, MaxInt);
+  VersionText := Copy(LineText, Length('Microsoft.WindowsDesktop.App ') + 1, MaxInt);
   VersionEnd := Pos(' ', VersionText);
   if VersionEnd > 0 then
     VersionText := Copy(VersionText, 1, VersionEnd - 1);
@@ -213,7 +213,7 @@ begin
     begin
       DependencyDownloadPage.Msg1Label.Caption := ExpandConstant('{cm:DownloadingDotNet}');
       if not DownloadDependencyWithProgress(
-        '.NET 10 Runtime ARM64',
+        '.NET 10 Desktop Runtime ARM64',
         DotNetRuntimeUrl,
         DotNetRuntimeFallbackUrl,
         DotNetRuntimeInstallerName,
@@ -320,7 +320,7 @@ begin
     begin
       Step := Step + 1;
       if not InstallDownloadedDependency(
-        '.NET 10 Runtime ARM64',
+        '.NET 10 Desktop Runtime ARM64',
         DotNetRuntimeInstallerName,
         '/install /quiet /norestart',
         Step,

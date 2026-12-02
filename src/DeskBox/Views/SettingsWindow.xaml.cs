@@ -1,4 +1,4 @@
-﻿using DeskBox.Controls;
+using DeskBox.Controls;
 using DeskBox.Features.Todo;
 using DeskBox.Features.Search;
 using DeskBox.Features.Backup;
@@ -12,6 +12,7 @@ using DeskBox.Views.SettingsSections;
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.UI;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -122,6 +123,7 @@ public sealed partial class SettingsWindow : Window
             ["GlanceSettings"] = new("GlanceSettings", "Glance.Settings.Title", "FeatureWidgets", "FeatureWidgets"),
             ["SearchSettings"] = new("SearchSettings", "Settings.Search.Title", "FeatureWidgets", "FeatureWidgets"),
             ["TreeSettings"] = new("TreeSettings", "Tree.Title", "FeatureWidgets", "FeatureWidgets"),
+            ["MoYuSettings"] = new("MoYuSettings", "MoYu.Title", "FeatureWidgets", "FeatureWidgets"),
             ["AquariumSettings"] = new("AquariumSettings", "Aquarium.Title", "FeatureWidgets", "FeatureWidgets"),
             ["DingTalkGroupDocsSettings"] = new("DingTalkGroupDocsSettings", "DingTalkGroupDocs.Settings.Title", "FeatureWidgets", "FeatureWidgets"),
             ["SystemMonitorSettings"] = new("SystemMonitorSettings", "SystemMonitor.Title", "FeatureWidgets", "FeatureWidgets"),
@@ -152,6 +154,7 @@ public sealed partial class SettingsWindow : Window
     private readonly AquariumService _aquariumService;
     private readonly DingTalkGroupDocumentSyncService _dingTalkGroupDocumentSyncService;
     private readonly IAuthSession _authSession;
+    private readonly GrayTestAccessService _grayTestAccess;
     private readonly DeskBox.Features.Music.MusicSettingsViewModel _musicSettingsViewModel;
     private readonly DeskBox.Features.QuickCapture.QuickCaptureSettingsViewModel _quickCaptureSettingsViewModel;
     private readonly TodoSettingsViewModel _todoSettingsViewModel;
@@ -245,6 +248,7 @@ public sealed partial class SettingsWindow : Window
         _aquariumService = aquariumService;
         _dingTalkGroupDocumentSyncService = dingTalkGroupDocumentSyncService;
         _authSession = authSession;
+        _grayTestAccess = App.Current.Services.GetRequiredService<GrayTestAccessService>();
         _musicSettingsViewModel = musicSettings;
         _quickCaptureSettingsViewModel = quickCaptureSettingsEditor;
         _todoSettingsViewModel = todoSettings;
@@ -512,6 +516,7 @@ public sealed partial class SettingsWindow : Window
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _authSession.SessionChanged -= OnAquariumAccessChanged;
         _aquariumService.Changed -= OnAquariumAccessChanged;
+        _grayTestAccess.Changed -= OnAquariumAccessChanged;
         if (App.Current.GlobalHotkeyService is { } hotkeyService)
         {
             hotkeyService.RegistrationChanged -= OnGlobalHotkeyRegistrationChanged;

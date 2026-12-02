@@ -157,7 +157,9 @@ public sealed class DesktopOrganizationScanner
             // classification. A junction, hidden system folder, placeholder,
             // or temporary directory must never become selectable merely
             // because it also carries the Directory attribute.
-            reason = isHiddenOrSystem
+            reason = DesktopMappingService.IsMappedAnywhere(fullPath)
+                ? DesktopOrganizationExclusionReason.DesktopMapped
+                : isHiddenOrSystem
                 ? DesktopOrganizationExclusionReason.HiddenOrSystem
                 : (attributes & FileAttributes.ReparsePoint) != 0
                     ? DesktopOrganizationExclusionReason.ReparsePoint

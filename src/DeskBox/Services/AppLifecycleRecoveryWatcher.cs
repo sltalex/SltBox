@@ -28,6 +28,7 @@ internal sealed class AppLifecycleRecoveryWatcher : IDisposable
     private readonly DispatcherQueueTimer _timer;
     private readonly Action<string> _recoveryAction;
     private readonly Action<string>? _endSessionAction;
+    private readonly Action<bool>? _sessionLockChanged;
     private readonly Win32Helper.SubclassProc _subclassProc;
     private bool _isDisposed;
     private bool _isSubclassInstalled;
@@ -39,11 +40,13 @@ internal sealed class AppLifecycleRecoveryWatcher : IDisposable
         IntPtr hWnd,
         DispatcherQueue dispatcherQueue,
         Action<string> recoveryAction,
-        Action<string>? endSessionAction = null)
+        Action<string>? endSessionAction = null,
+        Action<bool>? sessionLockChanged = null)
     {
         _hWnd = hWnd;
         _recoveryAction = recoveryAction;
         _endSessionAction = endSessionAction;
+        _sessionLockChanged = sessionLockChanged;
         _subclassProc = WindowSubclassProc;
         _timer = dispatcherQueue.CreateTimer();
         _timer.Interval = RecoveryDelay;
@@ -106,6 +109,19 @@ internal sealed class AppLifecycleRecoveryWatcher : IDisposable
         UIntPtr subclassId,
         UIntPtr refData)
     {
+        if (message == AppLifecycleRecoverySignalClassifier.WmWtsSessionChange)
+        {
+            uint change = unchecked((uint)wParam.ToUInt64());
+            try
+            {
+                if (change is WtsSessionLock or WtsSessionLogoff or WtsSessionRemoteDisconnect)
+                    _sessionLockChanged?.Invoke(true);
+                else if (change is WtsSessionUnlock or WtsSessionLogon or WtsSessionRemoteConnect)
+                    _sessionLockChanged?.Invoke(false);
+            }
+            catch (Exception ex) { App.Log($"[Lifecycle] Session state callback failed: {ex.Message}"); }
+        }
+
         string? recoveryReason =
             AppLifecycleRecoverySignalClassifier.ResolveRecoveryReason(
                 message,

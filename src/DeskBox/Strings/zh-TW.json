@@ -739,7 +739,7 @@
   "WidgetContent.Weather.StatusLabel": "已實現",
   "Settings.Material.Mica": "雲母",
   "Music.Title": "音樂",
-  "Settings.DropAction.Description": "複製或移動原檔，或跟隨 Windows 預設",
+  "Settings.DropAction.Description": "複製、移動、跟隨 Windows，或僅隱藏桌面圖示並對應到格子。",
   "Settings.QuickCapture.ClipboardReason.EmptyOrUnsupported": "內容為空或格式不支援",
   "Todo.Menu.UnmarkRed": "取消紅色標記",
   "Weather.CitySearch.NoResults": "找不到城市",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "已加入採摘佇列，正在背景傳送。",
   "Tree.SyncCalibratingCountdown": "正在同步校準種樹資料（第 {0}/{1} 次，剩餘 {2} 秒）…",
   "Tree.SyncCalibrateRetry": "同步逾時，正在中斷連線並進行第 {0}/{1} 次重試…",
-  "Tree.SyncCalibrateNetworkFailed": "連續多次同步失敗，請檢查網路，或點擊「種樹異常修復」停止目前同步。"
+  "Tree.SyncCalibrateNetworkFailed": "連續多次同步失敗，請檢查網路，或點擊「種樹異常修復」停止目前同步。",
+  "Settings.DropAction.DesktopMap": "Desktop mapping (hide icons only)",
+  "Widget.DesktopMapping.DesktopOnly": "Desktop mapping accepts only files and folders directly on the desktop. Originals stay at their desktop paths.",
+  "Widget.DesktopMapping.RootOnly": "Drop on the widget background. Desktop mappings cannot be placed inside subfolders.",
+  "Widget.DesktopMapping.MixedSelection": "Drag mapped items and regular files separately.",
+  "Widget.DesktopMapping.Failed": "Desktop mapping could not finish. Original files remain in place.",
+  "Widget.DesktopMapping.Completed": "Mapped to the widget. Original files remain at their desktop paths.",
+  "Widget.DesktopMapping.Restore": "Restore to desktop",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

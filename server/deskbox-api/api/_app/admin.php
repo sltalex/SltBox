@@ -324,10 +324,12 @@ function admin_set_aquarium_coins(PDO $pdo, string $userId, array $body,
     }
     $insert = $driver === 'sqlite'
         ? 'INSERT INTO aquarium_profiles (user_id, initialized, coins, scene_version, scene_json, created_at, updated_at) '
-            . "VALUES (:user, 0, 0, 0, '[]', :now, :now) ON CONFLICT(user_id) DO NOTHING"
+            . "VALUES (:user, 0, 0, 0, '[]', :created, :updated) ON CONFLICT(user_id) DO NOTHING"
         : 'INSERT INTO aquarium_profiles (user_id, initialized, coins, scene_version, scene_json, created_at, updated_at) '
-            . "VALUES (:user, 0, 0, 0, '[]', :now, :now) ON DUPLICATE KEY UPDATE user_id = VALUES(user_id)";
-    $pdo->prepare($insert)->execute([':user' => $userId, ':now' => auth_sql_time($now)]);
+            . "VALUES (:user, 0, 0, 0, '[]', :created, :updated) ON DUPLICATE KEY UPDATE user_id = VALUES(user_id)";
+    $pdo->prepare($insert)->execute([
+        ':user' => $userId, ':created' => auth_sql_time($now), ':updated' => auth_sql_time($now),
+    ]);
     $profile = $pdo->prepare('SELECT initialized, coins FROM aquarium_profiles WHERE user_id = :user'
         . ($driver === 'mysql' ? ' FOR UPDATE' : ''));
     $profile->execute([':user' => $userId]);

@@ -913,6 +913,7 @@ fn open_release_page() {
 
 #[tauri::command]
 fn set_hit_regions(state: State<'_, AppState>, regions: Vec<[f64; 4]>) {
+    let explicitly_empty = regions.is_empty();
     let mut sanitized: Vec<[f64; 4]> = Vec::new();
     for rect in regions.into_iter().take(8) {
         let x = rect[0].clamp(0.0, 1.0);
@@ -923,7 +924,7 @@ fn set_hit_regions(state: State<'_, AppState>, regions: Vec<[f64; 4]>) {
             sanitized.push([x, y, w, h]);
         }
     }
-    if sanitized.is_empty() {
+    if sanitized.is_empty() && !explicitly_empty {
         sanitized = default_regions();
     }
     *state.hit_regions.lock().unwrap() = sanitized;
@@ -1311,6 +1312,7 @@ fn run_inner(_restarting: bool) {
         .invoke_handler(tauri::generate_handler![
             social::get_social,
             social::submit_social,
+            social::set_social_activity,
             social::open_social,
             is_deskbox_managed,
             get_settings,

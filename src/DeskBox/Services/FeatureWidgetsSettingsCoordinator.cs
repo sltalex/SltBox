@@ -482,6 +482,7 @@ public sealed class FeatureWidgetsSettingsCoordinator : IFeatureWidgetsSettings
         ThrowIfStopped();
         string normalized = action switch
         {
+            SettingsService.ManagedDropActionDesktopMap => SettingsService.ManagedDropActionDesktopMap,
             SettingsService.ManagedDropActionCopy =>
                 SettingsService.ManagedDropActionCopy,
             SettingsService.ManagedDropActionFollowWindows =>

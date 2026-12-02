@@ -929,7 +929,7 @@
   "Widget.DragOutTip.AfterCopy.NoModifiers": "কপি হয়েছে।",
   "Widget.DragOutTip.AfterMove": "মুভ হয়েছে। টেনে আনার সময় Ctrl চেপে কপি করুন",
   "Widget.DragOutTip.AfterMove.NoModifiers": "মুভ হয়েছে।",
-  "Settings.DropAction.Description": "মূল ফাইল কপি বা মুভ করুন, নয়তো Windows ডিফল্ট অনুসরণ করুন",
+  "Settings.DropAction.Description": "কপি করুন, সরান, Windows অনুসরণ করুন অথবা ফাইল না সরিয়ে ডেস্কটপ আইকন ম্যাপ করুন।",
   "Settings.DropAction.Move": "সরান",
   "Settings.DropAction.Copy": "কপি",
   "Settings.AttachmentStorageMode.Title": "সংযুক্তি সংরক্ষণের উপায়",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "ফলটি সংগ্রহের সারিতে যোগ হয়েছে, ব্যাকগ্রাউন্ডে পাঠানো হবে।",
   "Tree.SyncCalibratingCountdown": "গাছের ডেটা ক্যালিব্রেট হচ্ছে (চেষ্টা {0}/{1}, বাকি {2} সেকেন্ড)…",
   "Tree.SyncCalibrateRetry": "সিঙ্কের সময় শেষ, {0}/{1} বার পুনরায় চেষ্টা করা হচ্ছে…",
-  "Tree.SyncCalibrateNetworkFailed": "একাধিক চেষ্টার পর সিঙ্ক ব্যর্থ। নেটওয়ার্ক পরীক্ষা করুন বা গাছ মেরামত চালান।"
+  "Tree.SyncCalibrateNetworkFailed": "একাধিক চেষ্টার পর সিঙ্ক ব্যর্থ। নেটওয়ার্ক পরীক্ষা করুন বা গাছ মেরামত চালান।",
+  "Settings.DropAction.DesktopMap": "Desktop mapping (hide icons only)",
+  "Widget.DesktopMapping.DesktopOnly": "Desktop mapping accepts only files and folders directly on the desktop. Originals stay at their desktop paths.",
+  "Widget.DesktopMapping.RootOnly": "Drop on the widget background. Desktop mappings cannot be placed inside subfolders.",
+  "Widget.DesktopMapping.MixedSelection": "Drag mapped items and regular files separately.",
+  "Widget.DesktopMapping.Failed": "Desktop mapping could not finish. Original files remain in place.",
+  "Widget.DesktopMapping.Completed": "Mapped to the widget. Original files remain at their desktop paths.",
+  "Widget.DesktopMapping.Restore": "Restore to desktop",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

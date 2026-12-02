@@ -15,9 +15,14 @@ public sealed class WidgetContentFactory
     private readonly IReadOnlyDictionary<WidgetKind, IWidgetContentProvider> _contentProviders;
 
     public WidgetContentFactory(LocalizationService localizationService)
+        : this(localizationService, null)
+    {
+    }
+
+    internal WidgetContentFactory(LocalizationService localizationService, MoYuCoordinator? pond)
     {
         _localizationService = localizationService;
-        _contentProviders = CreateContentProviders();
+        _contentProviders = CreateContentProviders(pond);
     }
 
     // Single source of truth for the widget kind inventory. Declaration order
@@ -190,6 +195,10 @@ public sealed class WidgetContentFactory
             SettingsSectionTag: "CalendarSettings",
             ChromeCategory: WidgetChromeCategory.Display,
             DefaultChromeMode: WidgetChromeMode.Overlay),
+        new(WidgetKind.MoYu, "MoYu 锦鲤池塘", "\uE81E", WidgetContentStage.Implemented,
+            CanShowInCreateEntry: false, WidgetContentAvailability.Available,
+            "WidgetContent.MoYu.StatusLabel", "WidgetContent.MoYu.StatusDescription",
+            HasSettingsPage: true, IsFeatureWidget: true, SettingsSectionTag: "MoYuSettings"),
         new(
             WidgetKind.SevenPaws,
             "7paws",
@@ -333,7 +342,7 @@ public sealed class WidgetContentFactory
                descriptor.HasPlaceholderContent;
     }
 
-    private static IReadOnlyDictionary<WidgetKind, IWidgetContentProvider> CreateContentProviders()
+    private static IReadOnlyDictionary<WidgetKind, IWidgetContentProvider> CreateContentProviders(MoYuCoordinator? pond)
     {
         IWidgetContentProvider[] providers =
         [
@@ -343,6 +352,7 @@ public sealed class WidgetContentFactory
             new GlanceWidgetContentProvider(),
             new SearchWidgetContentProvider(),
             new TreeWidgetContentProvider(),
+            new MoYuWidgetContentProvider(pond),
             new AquariumWidgetContentProvider(
                 () => App.Current.AquariumService,
                 () => App.Current.SettingsService.Settings.WidgetLayout.AquariumAnimationsEnabled),

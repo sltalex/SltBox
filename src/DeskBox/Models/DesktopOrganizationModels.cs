@@ -73,7 +73,8 @@ public enum DesktopOrganizationExclusionReason
     SlowItem,
     BatchLimit,
     UserChoice,
-    SourceNotSelected
+    SourceNotSelected,
+    DesktopMapped
 }
 
 public sealed record DesktopOrganizationFileSnapshot(

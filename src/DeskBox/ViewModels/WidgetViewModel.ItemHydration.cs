@@ -140,6 +140,24 @@ public partial class WidgetViewModel
             items = result.Items;
         }
 
+        if (PathsEqual(folderPath, _mappedFolderTraversalPath ?? MappedFolderPath))
+        {
+            var combined = items.Where(item => !DesktopMappings.IsMapped(item.Path) ||
+                DesktopMappings.IsMapped(item.Path, Config.Id)).ToList();
+            foreach (string path in DesktopMappings.GetPaths(Config.Id))
+            {
+                if (combined.Any(item => item.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) continue;
+                var mapped = await _fileService.TryCreateWidgetItemAsync(path,
+                    hideShortcutArrowOverlay: _hideShortcutArrowOverlay,
+                    showImageFilesAsIcons: _showImageFilesAsIcons,
+                    showFileExtensions: _showFileExtensions,
+                    hideShortcutExtensionWhenShowingFileExtensions: _hideShortcutExtensionWhenShowingFileExtensions,
+                    loadIcon: false, loadFolderItemCount: false, loadShortcutTarget: false);
+                if (mapped is not null) combined.Add(mapped);
+            }
+            items = combined;
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (_itemMutationBatchDepth > 0)
         {

@@ -6,7 +6,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using System.Text.Json;
 
 namespace DeskBox.Views.SettingsSections;
 
@@ -68,14 +67,13 @@ public sealed partial class TreeSettingsSection : UserControl
     private readonly Grid _participationRow;
     private LocalizationService? _localization;
     private IAuthSession? _auth;
-    private IAuthenticatedAccountApi? _accountApi;
+    private GrayTestAccessService? _grayTestAccess;
     private TreeCloudSyncService? _cloud;
     private TreeDecorationService? _decorationService;
     private bool _updating;
     private int _leaderboardRefreshQueued;
     private int _counterRefreshQueued;
     private int _syncOperationInProgress;
-    private CancellationTokenSource? _townAccessCts;
 
     public event EventHandler<SettingsSectionNavigationRequestedEventArgs>? NavigationRequested;
 
@@ -174,7 +172,7 @@ public sealed partial class TreeSettingsSection : UserControl
     {
         _localization = localization;
         _auth = auth;
-        _accountApi = App.Current.Services.GetService<IAuthenticatedAccountApi>();
+        _grayTestAccess = App.Current.Services.GetRequiredService<GrayTestAccessService>();
         _cloud = cloud;
         _decorationService = decorations;
         _decorations.Configure(decorations, aquarium, localization, auth);
@@ -187,6 +185,7 @@ public sealed partial class TreeSettingsSection : UserControl
         if (_localization is not null) _localization.LanguageChanged += OnLanguageChanged;
         if (_auth is not null) _auth.SessionChanged += OnLeaderboardChanged;
         if (_cloud is not null) _cloud.LeaderboardChanged += OnLeaderboardChanged;
+        if (_grayTestAccess is not null) _grayTestAccess.Changed += OnTownAccessChanged;
         _counter.Changed += OnCounterChanged;
         _visualSettings.Changed += OnVisualSettingsChanged;
         RenderLabels();
@@ -206,7 +205,7 @@ public sealed partial class TreeSettingsSection : UserControl
         if (_cloud is not null) _cloud.LeaderboardChanged -= OnLeaderboardChanged;
         _counter.Changed -= OnCounterChanged;
         _visualSettings.Changed -= OnVisualSettingsChanged;
-        _townAccessCts?.Cancel();
+        if (_grayTestAccess is not null) _grayTestAccess.Changed -= OnTownAccessChanged;
     }
 
     private void RenderLabels()
@@ -397,38 +396,12 @@ public sealed partial class TreeSettingsSection : UserControl
 
     private async Task RefreshTownAccessAsync()
     {
-        CancellationTokenSource? previous = Interlocked.Exchange(ref _townAccessCts,
-            new CancellationTokenSource(TimeSpan.FromSeconds(8)));
-        previous?.Cancel();
-        using CancellationTokenSource request = _townAccessCts!;
-        string? userId = _auth?.CurrentUser?.Id;
-        if (_accountApi is null || _auth?.IsAuthenticated != true || string.IsNullOrWhiteSpace(userId))
-        {
-            SetTownPreviewVisibility(false);
-            return;
-        }
-        try
-        {
-            using HttpResponseMessage response = await _accountApi.SendAsync(
-                HttpMethod.Get, "../../v2/town/world.php", null, null, request.Token);
-            bool enabled = response.IsSuccessStatusCode;
-            if (enabled)
-            {
-                using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(request.Token));
-                enabled = body.RootElement.TryGetProperty("enabled", out JsonElement value)
-                    && value.ValueKind == JsonValueKind.True
-                    && (!body.RootElement.TryGetProperty("graylisted", out JsonElement graylisted)
-                        || graylisted.ValueKind == JsonValueKind.True);
-            }
-            SetTownPreviewVisibility(enabled && _auth?.CurrentUser?.Id == userId);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            App.Log($"[SharedTown] Graylist check failed: {ex.GetType().Name}");
-            SetTownPreviewVisibility(false);
-        }
+        OnTownAccessChanged();
+        if (_grayTestAccess is not null) await _grayTestAccess.RefreshAsync();
+        OnTownAccessChanged();
     }
+
+    private void OnTownAccessChanged() => SetTownPreviewVisibility(_grayTestAccess?.IsAllowed == true);
 
     private void SetTownPreviewVisibility(bool visible)
     {

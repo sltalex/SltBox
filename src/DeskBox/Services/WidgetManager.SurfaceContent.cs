@@ -26,7 +26,7 @@ public sealed partial class WidgetManager
         }
 
         _surfaceContentWindowFactory = new ContentWidgetWindowFactory(
-            new WidgetContentFactory(_localizationService),
+            new WidgetContentFactory(_localizationService, _moYu),
             _settingsService,
             quickCaptureContentFactory: CreateQuickCaptureSurfaceContent,
             fileContentFactory: CreateFileSurfaceContent);

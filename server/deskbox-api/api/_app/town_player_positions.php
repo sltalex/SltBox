@@ -5,7 +5,11 @@ if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 
 function shared_town_player_obstacles(PDO $pdo): array
 {
-    $query = $pdo->prepare('SELECT tile_x,tile_y,footprint_json FROM town_objects WHERE world_id=:world AND deleted_at IS NULL');
+    $hasSortMode = town_asset_has_sort_mode_column($pdo);
+    $query = $pdo->prepare('SELECT o.tile_x,o.tile_y,o.footprint_json FROM town_objects o '
+        . ($hasSortMode ? 'LEFT JOIN town_asset_items i ON i.asset_id=o.asset_id ' : '')
+        . 'WHERE o.world_id=:world AND o.deleted_at IS NULL'
+        . ($hasSortMode ? " AND COALESCE(i.sort_mode,'')<>'background'" : ''));
     $query->execute([':world'=>SHARED_TOWN_WORLD_ID]);
     return array_map('shared_town_rectangle', $query->fetchAll(PDO::FETCH_ASSOC));
 }

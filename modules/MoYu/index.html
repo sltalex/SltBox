@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#738c7c" />
+  <meta name="description" content="一方碧潭，片刻闲心。投喂锦鲤、听雨观鱼，拥有属于自己的小小池塘。" />
+  <title>MoYu · 一方池塘，片刻闲心</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <!-- The first weather call used to pay for a cold TLS handshake on the far side of the world, which
+       took longer than the request itself. Opening the sockets while the pond is still loading spends
+       that wait in parallel instead of inside the fetch. -->
+  <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
+  <link rel="preconnect" href="https://geocoding-api.open-meteo.com" crossorigin />
+  <link rel="dns-prefetch" href="https://api.open-meteo.com" />
+  <link rel="dns-prefetch" href="https://geocoding-api.open-meteo.com" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="core.js" defer></script>
+  <script src="art.js" defer></script>
+  <script src="gl.js" defer></script>
+  <script src="scene.js" defer></script>
+  <script>/* Same for the recordings: a panel has no sound of its own. */
+    if(!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/audio-data.js" defer><\/script>');</script>
+  <script src="audio.js" defer></script>
+  <script>/* The panel window shows a panel only, so its artwork is skipped: it makes the first tap open sooner. */
+    if(!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/pond-data.js" defer><\/script>');
+    /* file:// pages cannot upload an <img> to WebGL, so they take the inlined 4K PNG beds; http(s) loads the PNGs. */
+    if(location.protocol==='file:'&&!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/pond-bed.js" defer><\/script>');</script>
+  <script src="box-bridge.js" defer></script>
+  <script>if(!window.__boxHosted)document.write('<script src="app.js" defer><\/script>');</script>
+</head>
+<body>
+  <main id="pond" aria-label="锦鲤池塘">
+    <div class="pond-bed" aria-hidden="true"></div>
+    <div class="water-tint" aria-hidden="true"></div>
+    <canvas id="world" tabindex="0" aria-label="交互池塘：点击水面投喂锦鲤，按空格在中央投喂"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <canvas id="labels" aria-hidden="true"></canvas>
+    <aside class="weather-card ui" aria-label="池塘显示与控制">
+      <div class="card-body">
+        <div class="weather-top"><div class="card-actions"><button id="feed-button" class="icon-button active" aria-label="投喂" aria-pressed="true" title="投喂" data-icon="feed"></button><button class="icon-button" data-panel="fish" aria-label="我的锦鲤" title="我的锦鲤" data-icon="fish"></button><button class="icon-button" data-panel="weather" aria-label="池塘天气" title="天气" data-icon="sun"></button><button id="sound-button" class="icon-button" aria-label="开启声音" aria-pressed="false" title="声音" data-icon="sound-off"></button><button id="zen-button" class="icon-button" aria-label="进入沉浸模式" title="沉浸" data-icon="zen"></button><button id="card-toggle" class="icon-button" aria-label="收起卡片" aria-expanded="true" title="收起卡片" data-icon="collapse"></button><button class="icon-button" data-panel="settings" aria-label="池塘设置" title="池塘设置" data-icon="sliders"></button></div><span id="weather-location">池畔时光</span></div>
+        <time id="clock">--:--</time><div id="calendar"></div>
+        <div class="season-label" id="season-label">春暖花开</div>
+        <div class="weather-line"><span id="weather-symbol" data-icon="sun"></span><strong id="weather-label">晴日</strong><span id="temperature">随心天气</span></div>
+        <div class="weather-foot"><span class="status-dot"></span><span id="weather-note">风轻水暖，正宜观鱼</span></div>
+        <p class="pond-hint" id="pond-hint">轻点水面，投下一点欢喜</p>
+      </div>
+      <div class="card-pill">
+        <button type="button" class="pill-cell pill-clock" id="pill-clock" aria-label="展开池塘卡片" title="展开池塘卡片"><span id="pill-time">--:--</span></button>
+        <button type="button" class="pill-cell pill-weather" data-panel="weather" aria-label="池塘天气" title="池塘天气"><span id="pill-weather-icon" data-icon="sun"></span><span id="pill-weather-text">晴日</span></button>
+        <button type="button" class="pill-cell pill-fish" data-panel="fish" aria-label="我的锦鲤" title="我的锦鲤"><span id="pill-fish-icon" data-icon="fish"></span><span id="pill-fish-text">24 尾</span></button>
+        <button type="button" class="pill-expand" id="pill-expand" aria-label="展开卡片" aria-expanded="false" title="展开卡片" data-icon="chevron-down"></button>
+      </div>
+    </aside>
+    <div class="card-tip ui" id="card-tip" role="status">点击展开</div>
+    <div class="pond-meta ui"><span class="status-dot"></span><span id="fish-count">24 尾锦鲤，悠然自得</span><span class="meta-divider"></span><span id="fed-count">今日投喂 0 次</span></div>
+    <button id="exit-zen" class="zen-exit" hidden>退出沉浸 <kbd>Esc</kbd></button>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </main>
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="panel-header"><div><span class="eyebrow" id="panel-eyebrow">MY LITTLE POND</span><h2 id="panel-title">我的锦鲤</h2></div><div class="panel-actions"><button class="icon-button" id="panel-expand" aria-label="缩放面板" title="缩放" data-icon="expand"></button><button class="icon-button close-panel" aria-label="关闭面板" data-icon="close"></button></div></div>
+    <div id="panel-content"></div>
+    <div id="panel-toast" role="status" aria-live="polite"></div>
+  </dialog>
+</body>
+</html>

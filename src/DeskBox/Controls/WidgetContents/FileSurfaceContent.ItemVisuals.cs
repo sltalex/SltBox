@@ -303,6 +303,11 @@ public sealed partial class FileSurfaceContent
         // DragOver may have advertised Move. Do not complete the drag with that
         // result until the destination transfer has actually succeeded.
         e.AcceptedOperation = DataPackageOperation.None;
+        if (_settingsService.Settings.FileWidget.ManagedDropAction == SettingsService.ManagedDropActionDesktopMap)
+        {
+            ShowFeedback(new(T("Widget.DesktopMapping.RootOnly"), WidgetFeedbackSeverity.Warning));
+            return;
+        }
         ClearFolderDropTarget();
         PersistSurfaceReorder();
         ApplyDropVisual(FileDropVisualState.None);
@@ -611,6 +616,11 @@ public sealed partial class FileSurfaceContent
         bool move,
         FileDropIntent? intentOverride = null)
     {
+        if (_settingsService.Settings.FileWidget.ManagedDropAction == SettingsService.ManagedDropActionDesktopMap)
+        {
+            ShowFeedback(new(T("Widget.DesktopMapping.RootOnly"), WidgetFeedbackSeverity.Warning));
+            return false;
+        }
         string[] sourcePaths = droppedFiles
             .Select(file => file.Path)
             .Where(path => !string.IsNullOrWhiteSpace(path))

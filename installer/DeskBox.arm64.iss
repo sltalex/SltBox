@@ -5,8 +5,8 @@
 ; ISCC /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=1 /DMyAppReleaseDir=<publish 目录> DeskBox.arm64.iss
 
 #define MyAppName "SltBox"
-#define MyAppVersion "2026112701"
-#define MyAppVersionInfo "2026.11.27.1"
+#define MyAppVersion "2026120201"
+#define MyAppVersionInfo "2026.12.2.1"
 #define MyAppPublisher "sltalex"
 #define MyAppExeName "DeskBox.exe"
 #define MyAppOutputBaseName "SltBox_Setup"
@@ -133,11 +133,11 @@ chinesesimplified.DependencyDownloadTitle=正在准备 DeskBox 运行环境
 chinesesimplified.DependencyDownloadSubtitle=正在下载缺少的运行时依赖。
 chinesesimplified.DependencyInstallTitle=正在准备 DeskBox 运行环境
 chinesesimplified.DependencyInstallSubtitle=正在安装缺少的运行时依赖。
-chinesesimplified.DownloadingDotNet=正在下载 .NET 10 Runtime ARM64...
+chinesesimplified.DownloadingDotNet=正在下载 .NET 10 Desktop Runtime ARM64...
 chinesesimplified.DownloadingWinAppRuntime=正在下载 Windows App Runtime 2.4 ARM64...
 chinesesimplified.InstallingDependency=正在安装 %1...%n这可能需要几分钟，请勿关闭此窗口。
 chinesesimplified.NeedsRestart=运行时依赖已安装，但 Windows 需要重启。请重启电脑后重新运行 DeskBox 安装程序。
-chinesesimplified.DependencyVerificationFailed=依赖安装完成后，系统仍未识别到所需运行环境。DeskBox 尚未安装。请先安装稳定版 .NET 10 Runtime 和 Windows App Runtime 2.4，然后重新运行安装程序。
+chinesesimplified.DependencyVerificationFailed=依赖安装完成后，系统仍未识别到所需运行环境。DeskBox 尚未安装。请先安装稳定版 .NET 10 Desktop Runtime 和 Windows App Runtime 2.4，然后重新运行安装程序。
 english.ConfirmStorageTitle=DeskBox storage folder still contains files
 english.ConfirmStorageBody=It currently has %1 folder(s) and %2 file(s).
 english.ConfirmStorageFooter=Uninstalling DeskBox will not delete this folder or any user files inside it.%nPlease confirm you know where these files are. Continue uninstalling?
@@ -153,11 +153,11 @@ english.DependencyDownloadTitle=Preparing DeskBox runtime
 english.DependencyDownloadSubtitle=Downloading missing runtime dependencies.
 english.DependencyInstallTitle=Preparing DeskBox runtime
 english.DependencyInstallSubtitle=Installing missing runtime dependencies.
-english.DownloadingDotNet=Downloading .NET 10 Runtime ARM64...
+english.DownloadingDotNet=Downloading .NET 10 Desktop Runtime ARM64...
 english.DownloadingWinAppRuntime=Downloading Windows App Runtime 2.4 ARM64...
 english.InstallingDependency=Installing %1...%nThis may take a few minutes. Please do not close this window.
 english.NeedsRestart=Runtime dependencies were installed, but Windows needs to restart. Restart your PC, then run DeskBox setup again.
-english.DependencyVerificationFailed=The required runtime was still not detected after dependency installation. DeskBox has not been installed. Install the stable .NET 10 Runtime and Windows App Runtime 2.4, then run setup again.
+english.DependencyVerificationFailed=The required runtime was still not detected after dependency installation. DeskBox has not been installed. Install the stable .NET 10 Desktop Runtime and Windows App Runtime 2.4, then run setup again.
 japanese.ConfirmStorageTitle=DeskBox の保存フォルダにまだファイルがあります
 japanese.ConfirmStorageBody=現在、フォルダ %1 個とファイル %2 個が含まれています。
 japanese.ConfirmStorageFooter=DeskBox をアンインストールしても、このフォルダと中のユーザーファイルは削除されません。%nこれらのファイルの場所をご確認ください。続行しますか？
@@ -173,11 +173,11 @@ japanese.DependencyDownloadTitle=DeskBox の実行環境を準備しています
 japanese.DependencyDownloadSubtitle=不足しているランタイム依存関係をダウンロードしています。
 japanese.DependencyInstallTitle=DeskBox の実行環境を準備しています
 japanese.DependencyInstallSubtitle=不足しているランタイム依存関係をインストールしています。
-japanese.DownloadingDotNet=.NET 10 Runtime ARM64 をダウンロードしています...
+japanese.DownloadingDotNet=.NET 10 Desktop Runtime ARM64 をダウンロードしています...
 japanese.DownloadingWinAppRuntime=Windows App Runtime 2.4 ARM64 をダウンロードしています...
 japanese.InstallingDependency=%1 をインストールしています...%n数分かかる場合があります。このウィンドウを閉じないでください。
 japanese.NeedsRestart=ランタイム依存関係はインストールされましたが、Windows の再起動が必要です。PC を再起動してから DeskBox セットアップを再度実行してください。
-japanese.DependencyVerificationFailed=依存関係のインストール後も、必要なランタイムを確認できませんでした。DeskBox はまだインストールされていません。安定版の .NET 10 Runtime と Windows App Runtime 2.4 をインストールしてから、セットアップを再実行してください。
+japanese.DependencyVerificationFailed=依存関係のインストール後も、必要なランタイムを確認できませんでした。DeskBox はまだインストールされていません。安定版の .NET 10 Desktop Runtime と Windows App Runtime 2.4 をインストールしてから、セットアップを再実行してください。
 german.ConfirmStorageTitle=Der DeskBox-Speicherordner enthält noch Dateien
 german.ConfirmStorageBody=Er enthält derzeit %1 Ordner und %2 Datei(en).
 german.ConfirmStorageFooter=Das Deinstallieren von DeskBox löscht diesen Ordner und die darin enthaltenen Benutzerdateien nicht.%nBitte bestätigen Sie, dass Sie wissen, wo diese Dateien liegen. Deinstallation fortsetzen?
@@ -193,11 +193,11 @@ german.DependencyDownloadTitle=DeskBox-Laufzeitumgebung wird vorbereitet
 german.DependencyDownloadSubtitle=Fehlende Laufzeitabhängigkeiten werden heruntergeladen.
 german.DependencyInstallTitle=DeskBox-Laufzeitumgebung wird vorbereitet
 german.DependencyInstallSubtitle=Fehlende Laufzeitabhängigkeiten werden installiert.
-german.DownloadingDotNet=.NET 10 Runtime ARM64 wird heruntergeladen...
+german.DownloadingDotNet=.NET 10 Desktop Runtime ARM64 wird heruntergeladen...
 german.DownloadingWinAppRuntime=Windows App Runtime 2.4 ARM64 wird heruntergeladen...
 german.InstallingDependency=%1 wird installiert...%nDies kann einige Minuten dauern. Bitte schließen Sie dieses Fenster nicht.
 german.NeedsRestart=Die Laufzeitabhängigkeiten wurden installiert, aber Windows muss neu gestartet werden. Starten Sie den PC neu und führen Sie das DeskBox-Setup erneut aus.
-german.DependencyVerificationFailed=Die erforderliche Laufzeit wurde nach der Installation der Abhängigkeiten weiterhin nicht erkannt. DeskBox wurde noch nicht installiert. Installieren Sie die stabile .NET 10 Runtime und Windows App Runtime 2.4, und starten Sie Setup erneut.
+german.DependencyVerificationFailed=Die erforderliche Laufzeit wurde nach der Installation der Abhängigkeiten weiterhin nicht erkannt. DeskBox wurde noch nicht installiert. Installieren Sie die stabile .NET 10 Desktop Runtime und Windows App Runtime 2.4, und starten Sie Setup erneut.
 brazilianportuguese.ConfirmStorageTitle=A pasta de armazenamento do DeskBox ainda contém arquivos
 brazilianportuguese.ConfirmStorageBody=Ela contém atualmente %1 pasta(s) e %2 arquivo(s).
 brazilianportuguese.ConfirmStorageFooter=Desinstalar o DeskBox não excluirá esta pasta nem nenhum arquivo de usuário dentro dela.%nConfirme que você sabe onde esses arquivos estão. Continuar a desinstalação?
@@ -213,11 +213,11 @@ brazilianportuguese.DependencyDownloadTitle=Preparando o ambiente de execução 
 brazilianportuguese.DependencyDownloadSubtitle=Baixando as dependências de runtime ausentes.
 brazilianportuguese.DependencyInstallTitle=Preparando o ambiente de execução do DeskBox
 brazilianportuguese.DependencyInstallSubtitle=Instalando as dependências de runtime ausentes.
-brazilianportuguese.DownloadingDotNet=Baixando o .NET 10 Runtime ARM64...
+brazilianportuguese.DownloadingDotNet=Baixando o .NET 10 Desktop Runtime ARM64...
 brazilianportuguese.DownloadingWinAppRuntime=Baixando o Windows App Runtime 2.4 ARM64...
 brazilianportuguese.InstallingDependency=Instalando %1...%nIsso pode levar alguns minutos. Não feche esta janela.
 brazilianportuguese.NeedsRestart=As dependências de runtime foram instaladas, mas o Windows precisa reiniciar. Reinicie o PC e execute o instalador do DeskBox novamente.
-brazilianportuguese.DependencyVerificationFailed=O ambiente de execução necessário ainda não foi detectado após a instalação das dependências. O DeskBox ainda não foi instalado. Instale o .NET 10 Runtime estável e o Windows App Runtime 2.4 e execute o instalador novamente.
+brazilianportuguese.DependencyVerificationFailed=O ambiente de execução necessário ainda não foi detectado após a instalação das dependências. O DeskBox ainda não foi instalado. Instale o .NET 10 Desktop Runtime estável e o Windows App Runtime 2.4 e execute o instalador novamente.
 
 #include "DeskBox.NewLanguageCustomMessages.iss"
 #include "DeskBox.UninstallCustomMessages.iss"

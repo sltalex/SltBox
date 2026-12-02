@@ -3,11 +3,62 @@ using System.Text;
 using System.Text.Json;
 using DeskBox.Contracts;
 using DeskBox.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DeskBox.Tests;
 
 public sealed class FruitServiceTests
 {
+    [Fact]
+    public async Task SuccessfulSaleRefreshesTheSharedCoinBalanceAndWallet()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "fruit-wallet-" + Guid.NewGuid().ToString("N"));
+        var auth = new FakeAuth("fruit-wallet-" + Guid.NewGuid().ToString("N"));
+        long coins = 100;
+        bool sold = false;
+        var api = new FakeApi((_, path) =>
+        {
+            if (path.EndsWith("fruit/sell.php", StringComparison.Ordinal))
+            {
+                sold = true;
+                coins += 36;
+                return Response(HttpStatusCode.OK, """{"fruit_id":"apple","quantity":2,"total":36}""");
+            }
+            if (path.EndsWith("aquarium/catalog.php", StringComparison.Ordinal))
+                return Response(HttpStatusCode.OK, """{"catalog_version":1,"items":[]}""");
+            if (path.EndsWith("aquarium/state.php", StringComparison.Ordinal))
+                return Response(HttpStatusCode.OK, $$"""
+                    {"initialized":true,"coins":{{coins}},"scene_version":0,"inventory":[],"scene":[],
+                     "wallet":{{(sold ? "[{\"id\":\"sale-1\",\"delta\":36,\"balance\":136,\"reason\":\"fruit_atlas_sale\",\"item_id\":\"apple\",\"created_at\":\"2026-12-01\"}]" : "[]")}}
+                    }
+                    """);
+            return path.EndsWith("catalog.php", StringComparison.Ordinal)
+                ? Response(HttpStatusCode.OK, """{"items":[]}""")
+                : Response(HttpStatusCode.OK, """{"inventory":[],"on_tree":[],"sale_history":{}}""");
+        });
+        var services = new ServiceCollection().AddDeskBoxServices();
+        services.AddSingleton<IAuthSession>(auth);
+        services.AddSingleton<IAuthenticatedAccountApi>(api);
+        services.AddSingleton(_ => new AquariumService(auth, api, cache));
+        try
+        {
+            await using var provider = services.BuildServiceProvider();
+            var wallet = provider.GetRequiredService<AquariumService>();
+            var fruit = provider.GetRequiredService<FruitService>();
+            Assert.True(await wallet.RefreshAsync());
+            Assert.Equal(100, wallet.State!.Coins);
+            int notifications = 0;
+            wallet.Changed += () => notifications++;
+
+            Assert.True(await fruit.SellAsync("apple", 2));
+
+            Assert.Equal(136, wallet.State!.Coins);
+            Assert.Equal(36, Assert.Single(wallet.State.Wallet).Delta);
+            Assert.True(notifications > 0);
+        }
+        finally { if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true); }
+    }
+
     [Fact]
     public async Task SaleUsesQuantityFieldExpectedByFruitEndpoint()
     {

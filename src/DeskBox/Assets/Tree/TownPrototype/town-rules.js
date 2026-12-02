@@ -1,3 +1,5 @@
+import { assetSortMode } from './town-depth.js';
+
 export const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
 export const footprint = (item, x, y) => ({ x, y, width: Number(item?.footprint?.width) || 1, height: Number(item?.footprint?.height) || 1 });
 export const intersects = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
@@ -53,7 +55,7 @@ export function validatePlacement(catalog, layout, assetId, x, y, ignoreId = nul
     if(terrain==='water')return '河流或河岸不能放置装饰';
     if(terrain==='forest')return '森林区域保留为公共地形';
   }
-  if (player && !options.ignorePlayer) {
+  if (player && !options.ignorePlayer && assetSortMode(item) !== 'background') {
     const size = catalog.tile_size || 16;
     const body = { x: (player.x - 3) / size, y: (player.y - 4) / size, width: 6 / size, height: 4 / size };
     if (intersects(rect, body)) return '请先让人物离开放置位置';
@@ -83,9 +85,8 @@ export function playerCanStand(catalog, layout, x, y) {
   for(let yy=Math.floor(body.y);yy<Math.ceil(body.y+body.height);yy++)for(let xx=Math.floor(body.x);xx<Math.ceil(body.x+body.width);xx++)if(terrainAt(catalog,xx,yy)!=='plain')return false;
   return !objectsOf(layout).some(placement => {
     const item = itemFor(catalog, placement.asset_id || placement.decoration_id);
-    const blockingSubcategories = new Set(['building', 'pavilion', 'shelters', 'greenhouses', 'gates', 'towers']);
-    const solid = true;
-    return solid && intersects(body, footprint({footprint:placement.footprint||item?.footprint}, Number(placement.tile_x), Number(placement.tile_y)));
+    if (assetSortMode(item) === 'background') return false;
+    return intersects(body, footprint({footprint:placement.footprint||item?.footprint}, Number(placement.tile_x), Number(placement.tile_y)));
   });
 }
 

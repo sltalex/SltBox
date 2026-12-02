@@ -938,7 +938,7 @@
   "Widget.DragOutTip.AfterCopy.NoModifiers": "Copied.",
   "Widget.DragOutTip.AfterMove": "Moved. Hold Ctrl while dragging to copy",
   "Widget.DragOutTip.AfterMove.NoModifiers": "Moved.",
-  "Settings.DropAction.Description": "Copy or move the original, or follow the Windows default",
+  "Settings.DropAction.Description": "Copy, move, follow Windows, or map desktop icons without moving files.",
   "Settings.DropAction.Move": "Move",
   "Settings.DropAction.Copy": "Copy",
   "Settings.AttachmentStorageMode.Title": "Attachment storage",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "Fruit added to the pick queue; sending in the background.",
   "Tree.SyncCalibratingCountdown": "Calibrating tree data (attempt {0}/{1}, {2} seconds left)…",
   "Tree.SyncCalibrateRetry": "Sync timed out; retrying {0}/{1}…",
-  "Tree.SyncCalibrateNetworkFailed": "Sync failed after several attempts. Check the network or use Tree Error Repair."
+  "Tree.SyncCalibrateNetworkFailed": "Sync failed after several attempts. Check the network or use Tree Error Repair.",
+  "Settings.DropAction.DesktopMap": "Desktop mapping (hide icons only)",
+  "Widget.DesktopMapping.DesktopOnly": "Desktop mapping accepts only files and folders directly on the desktop. Originals stay at their desktop paths.",
+  "Widget.DesktopMapping.RootOnly": "Drop on the widget background. Desktop mappings cannot be placed inside subfolders.",
+  "Widget.DesktopMapping.MixedSelection": "Drag mapped items and regular files separately.",
+  "Widget.DesktopMapping.Failed": "Desktop mapping could not finish. Original files remain in place.",
+  "Widget.DesktopMapping.Completed": "Mapped to the widget. Original files remain at their desktop paths.",
+  "Widget.DesktopMapping.Restore": "Restore to desktop",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

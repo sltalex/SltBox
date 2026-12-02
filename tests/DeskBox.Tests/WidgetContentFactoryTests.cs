@@ -62,6 +62,7 @@ public sealed class WidgetContentFactoryTests
             WidgetKind.Aquarium,
             WidgetKind.DingTalkGroupDocs,
             WidgetKind.Calendar,
+            WidgetKind.MoYu,
             WidgetKind.SevenPaws
         ], descriptors.Select(descriptor => descriptor.WidgetKind));
     }
@@ -141,6 +142,7 @@ public sealed class WidgetContentFactoryTests
             WidgetKind.Aquarium,
             WidgetKind.DingTalkGroupDocs,
             WidgetKind.Calendar,
+            WidgetKind.MoYu,
             WidgetKind.SevenPaws
         ], descriptors.Select(descriptor => descriptor.WidgetKind));
         Assert.DoesNotContain(descriptors, descriptor => descriptor.WidgetKind == WidgetKind.File);

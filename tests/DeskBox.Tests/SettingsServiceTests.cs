@@ -291,6 +291,28 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ClosingMoYuGridKeepsTheFeatureEnabledAcrossRestart()
+    {
+        var service = new SettingsService(_settingsRoot);
+        await service.LoadAsync();
+        FeatureWidgetSettings.SetEnabled(service.Settings, WidgetKind.MoYu, true);
+        service.Settings.Widgets.Add(new WidgetConfig
+        {
+            Name = "MoYu",
+            WidgetKind = WidgetKind.MoYu,
+            IsVisible = false,
+            IsDisabled = true
+        });
+        await service.SaveAsync();
+
+        var reloaded = new SettingsService(_settingsRoot);
+        await reloaded.LoadAsync();
+        Assert.True(FeatureWidgetSettings.IsEnabled(reloaded.Settings, WidgetKind.MoYu));
+        Assert.True(Assert.Single(reloaded.Settings.Widgets).IsDisabled);
+        Assert.Empty(WidgetStartupRestorePolicy.SelectEnabledWidgets(reloaded.Settings, _ => false));
+    }
+
+    [Fact]
     public async Task LoadAsync_ExistingProfilePreservesManagedStoragePath()
     {
         const string existingPath = @"C:\DeskBox\Existing";

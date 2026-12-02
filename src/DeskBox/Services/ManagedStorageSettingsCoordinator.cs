@@ -111,6 +111,7 @@ public sealed class ManagedStorageSettingsCoordinator : IManagedStorageSettings
 
     private static string NormalizeDropAction(string? action) => action switch
     {
+        ManagedDropActions.DesktopMap => ManagedDropActions.DesktopMap,
         ManagedDropActions.Copy => ManagedDropActions.Copy,
         ManagedDropActions.FollowWindows => ManagedDropActions.FollowWindows,
         _ => ManagedDropActions.Move

@@ -1,0 +1,362 @@
+:root{font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#344b40;font-synthesis:none;--paper:#f6f4e8;--ink:#344b40;--muted:#879184;--line:#d9ddcd;--accent:#577363;--rust:#ac634b}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#748d79}button,input,select{font:inherit}button{cursor:pointer}button,input,select{outline-offset:4px}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #577363}button{color:inherit}svg{width:21px;height:21px;display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}button{border:0}#pond{position:fixed;inset:0;isolation:isolate}.pond-bed,.water-tint,.vignette,#world,#labels{position:absolute;inset:0;width:100%;height:100%}#labels{pointer-events:none}
+.gl .pond-bed,.gl .water-tint,.gl .vignette{display:none}.pond-bed{background:#8fa791 url('assets/pond-runtime.png') center/cover no-repeat;filter:saturate(.49) brightness(.96);transition:filter 3s}.water-tint{background:rgba(181,209,184,.14);pointer-events:none;transition:background 3s}.vignette{box-shadow:inset 0 0 150px #17362f40;pointer-events:none}#world{touch-action:none;cursor:crosshair}.ui{transition:opacity .5s,transform .5s}.masthead{position:absolute;left:calc(38px + var(--safe-left,0px));top:calc(34px + var(--safe-top,0px));display:flex;align-items:center;gap:14px;pointer-events:none}.seal{display:grid;place-items:center;width:37px;height:45px;border:1px solid #f3f0db88;color:#f9f4e6;background:#986447ca;font-family:serif;font-size:23px;border-radius:3px;box-shadow:inset 0 0 0 3px #af816e66}.masthead h1{font-family:"Songti SC","Noto Serif SC",SimSun,serif;font-weight:500;font-size:30px;letter-spacing:8px;margin:0 0 6px;text-shadow:0 1px 14px #f6f4dd;color:#2b493b}.masthead p{font-size:8px;letter-spacing:2.4px;margin:0;color:#3d5c48}.weather-top{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:2px}
+/* Do not cover the CSS painting with an unpainted, opaque WebGL canvas. */
+.gl-pending #world{opacity:0}
+/* Every control the card offers now sits along its top edge, one icon each; the place label steps aside. */
+.card-actions{display:flex;align-items:center;justify-content:space-between;width:100%;margin:0 -5px}
+.weather-top #weather-location{display:none}
+.icon-button.active{background:#58715c;color:#fffef1}.icon-button{display:grid;place-items:center;width:29px;height:29px;background:transparent;border-radius:50%;color:#69806a}.icon-button:hover{background:#536b4612}.icon-button svg{width:17px;height:17px}#clock{display:block;font-size:43px;letter-spacing:2px;font-weight:300;font-variant-numeric:tabular-nums;margin-top:2px}#calendar{font-size:10px;letter-spacing:1.3px;color:#6c7e6a;margin:1px 0 18px}.weather-line{display:flex;gap:9px;align-items:center}.weather-line strong{font-size:12px;font-weight:500}.weather-line>span:last-child{margin-left:auto;font-size:11px;color:#63775f}.weather-foot{display:flex;align-items:center;gap:7px;border-top:1px solid #72836526;margin-top:15px;padding-top:12px;font-size:9px;color:#6e806a;letter-spacing:.6px}.status-dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:#749265;box-shadow:0 0 0 3px #74926512;flex-shrink:0}.verse{position:absolute;top:38%;left:calc(43px + var(--safe-left,0px));display:flex;gap:11px;pointer-events:none;color:#2f5546b3}.verse>span{writing-mode:vertical-rl;font-family:"Songti SC",SimSun,serif;font-size:16px;letter-spacing:8px;text-shadow:0 1px 10px #f2f3d9}.verse i{align-self:flex-end;writing-mode:vertical-rl;font-family:serif;font-style:normal;font-size:9px;color:#935f4c;border:1px solid #935f4c88;padding:5px 3px;border-radius:2px;line-height:1.2}.pond-meta{position:absolute;top:calc(13px + var(--safe-top,0px));right:calc(34px + var(--safe-right,0px));display:flex;align-items:center;gap:9px;font-size:10px;letter-spacing:.5px;color:#edf2e6;text-shadow:0 1px 5px #344735}.meta-divider{width:1px;height:9px;background:#e4ecdc50;margin:0 3px}#toast{position:absolute;top:calc(30px + var(--safe-top,0px));left:50%;transform:translate(-50%,-15px);background:#f5f3e6ed;padding:12px 22px;border-radius:10px;box-shadow:0 5px 25px #26433418;font-size:12px;opacity:0;pointer-events:none;transition:.25s;max-width:80vw;text-align:center}#toast.visible{opacity:1;transform:translate(-50%,0)}.zen .ui{opacity:0;pointer-events:none}.zen-exit{position:absolute;right:calc(25px + var(--safe-right,0px));bottom:calc(25px + var(--dock-inset,0px) + var(--safe-bottom,0px));border:1px solid #ffffff55;border-radius:8px;background:#e7eedb80;padding:9px 13px;opacity:.45;font-size:11px;backdrop-filter:blur(10px)}.zen-exit:hover{opacity:1}kbd{font:9px sans-serif;padding:2px 4px;border:1px solid #65745655;border-radius:3px;margin-left:6px}dialog{width:520px;max-width:calc(100vw - 32px);max-height:calc(100vh - 50px);max-height:calc(100dvh - 50px);padding:27px;border:1px solid #ffffffbb;border-radius:20px;background:#f6f4eaf5;box-shadow:0 30px 100px #162b3240;color:var(--ink);overflow:auto}
+/* A flat tint instead of blur: the full-screen backdrop-filter is costly, and the embedded browser some desktop
+   hosts use painted it white over the WebGL pond (the panel then looked blank). */
+dialog::backdrop{background:#193b3459}
+/* Fallback when showModal() is unavailable/refused: the dialog is shown non-modally, so it needs the dimming
+   layer and the centring that the top layer would otherwise provide. */
+body.panel-scrim::before{content:"";position:fixed;inset:0;background:#193b3459;z-index:30}
+body.panel-scrim #panel{position:fixed;inset:0;margin:auto;z-index:31;height:fit-content}.panel-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.eyebrow{font-size:8px;letter-spacing:2.3px;color:#99a08d}h2{font:500 25px "Songti SC",SimSun,serif;letter-spacing:4px;margin:7px 0 0}h3{font-size:12px;font-weight:500;letter-spacing:1px;margin:23px 0 12px}.description{font-size:11px;line-height:1.9;color:#85917e;margin:0 0 18px}.tabs,.weather-options{display:flex;gap:7px}.tab,.weather-option{flex:1;border:1px solid #dce0d1;background:#fffef638;border-radius:8px;padding:11px 5px;font-size:11px}.tab.selected,.weather-option.selected{border-color:#6f8669;background:#e3e9d9;color:#466241}.fish-preview{position:relative;margin:17px 0;background:radial-gradient(ellipse,#b1c4b1,#94ab9b);border-radius:11px;overflow:hidden}.fish-preview canvas{display:block;width:100%;height:145px}.preview-label{position:absolute;bottom:12px;left:14px;font-size:9px;letter-spacing:2px;color:#eef2e8}
+.preview-temper{position:absolute;bottom:12px;right:14px;font-size:9px;letter-spacing:.5px;color:#f6f9f1;text-shadow:0 1px 3px rgba(28,48,38,.45)}
+.temper-legend{display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;margin:-4px 0 12px;font-size:9px;line-height:1.9;color:#909780}
+.temper-legend span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.temper-legend b{color:#6d7f67;font-weight:600;margin-right:3px}.form-row{display:flex;gap:12px;align-items:center;margin:13px 0;font-size:11px}.form-row label{flex-shrink:0;min-width:55px}.form-row input[type=text]{flex:1;min-width:0}input[type=text],select{border:1px solid #d9dfce;background:#fcfbf4;border-radius:7px;padding:10px 12px;color:#3f5547;font-size:12px;width:100%}input[type=range]{accent-color:#657f65;min-width:60px;flex:1}input[type=checkbox]{accent-color:#657f65;width:17px;height:17px;cursor:pointer}.primary,.secondary{padding:11px 18px;border-radius:8px;font-size:11px;background:#526e5e;color:#fffcf0;border:1px solid #526e5e}.secondary{background:transparent;color:#5a725e;border-color:#ced6c4}.primary:hover{background:#3d5a4c}.primary:disabled{opacity:.55;cursor:wait}.palette{display:flex;gap:10px}.swatch{width:23px;height:23px;border-radius:50%;border:3px solid #f6f4ea;box-shadow:0 0 0 1px #d5dacb}.swatch.selected{box-shadow:0 0 0 1.5px #6b7c63}.form-actions{display:flex;justify-content:space-between;align-items:center;margin:18px 0 6px;gap:10px}.small-note{font-size:10px;color:#909780;line-height:1.8}.fish-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;max-height:245px;overflow:auto;padding:3px}.fish-tile{border:1px solid #d9dfd1;border-radius:9px;overflow:hidden;background:#fbfbf1}.fish-thumb{position:relative;cursor:pointer;height:63px;background:linear-gradient(120deg,#a9bdb0,#819e90);display:flex;align-items:center;justify-content:center}
+/* A dot in the corner says whether she has eaten lately: solid when fed, hollow when she is waiting. */
+.state-dot{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:#b3bfa8;box-shadow:0 0 0 2.5px #fbfbf1aa}
+.state-dot[data-state="fed"]{background:#6f9a5f}
+.state-dot[data-state="hungry"]{background:#f6f5ea;border:1px solid #93a388;box-sizing:border-box}
+/* How far this koi has grown, on the same curve the simulation uses. */
+.grow-bar{height:3px;background:#e9ecdc}
+.grow-bar i{display:block;height:100%;background:linear-gradient(90deg,#a8bda0,#6f8f70);transition:width .4s ease}
+/* One koi's page. */
+.koi-profile{display:flex;flex-direction:column;gap:12px}
+.profile-fish{background:radial-gradient(ellipse,#b1c4b1,#94ab9b);border-radius:12px;display:grid;place-items:center;padding:10px 0}
+.profile-line{margin:0;font-size:11px;color:#85917e;letter-spacing:.5px}
+.profile-stats{list-style:none;margin:0;padding:0}
+.profile-stats li{display:flex;align-items:baseline;justify-content:space-between;padding:9px 2px;border-bottom:1px solid #e4e7d8;font-size:11px}
+.profile-stats span{color:#909780}
+.profile-stats strong{font-weight:500;color:#4a5f4a}
+.profile-stats strong.muted{color:#a8b39e;font-weight:400;font-size:10px}
+.profile-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+/* The collection's heading sits above the grid, with the restore-all action in reach. */
+.collection-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.collection-actions{display:flex;flex-wrap:wrap;gap:6px}
+.collection-head h3{margin:18px 0 8px}
+/* Make the one-click restore read as a button instead of a line of grey text. */
+.collection-head .edit-fish{flex:none;white-space:nowrap;padding:4px 9px;border:1px solid #ced6c4;border-radius:6px;color:#526e5e;font-size:10px}
+.collection-head .edit-fish[aria-pressed="true"]{background:#dce5d3;border-color:#8ca489}
+/* Toasts raised from inside a panel (the panel's own window, or the dialog in the pond) live in the
+   dialog; the pond's toast is hidden while the panel is open. */
+#panel-toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,10px);background:#526e5e;color:#fffcf0;padding:10px 18px;border-radius:9px;box-shadow:0 6px 22px #2038284d;font-size:11px;line-height:1.5;max-width:80vw;text-align:center;opacity:0;pointer-events:none;transition:.22s;z-index:20}
+#panel-toast.visible{opacity:1;transform:translate(-50%,0)}
+/* The collection's footer: this week's appetite and the way to the memorial. */
+.collection-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px}
+/* Two koi side by side. */
+.koi-compare{display:flex;flex-direction:column;gap:10px}
+.cmp-head{display:flex;justify-content:space-between;font-size:12px;font-weight:500;color:#4a5f4a;padding:0 4px}
+.cmp-fish{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:radial-gradient(ellipse,#b1c4b1,#94ab9b);border-radius:11px;padding:8px}
+.cmp-fish span{display:grid;place-items:center}
+.cmp-stats{list-style:none;margin:0;padding:0}
+.cmp-stats li{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:8px;padding:8px 2px;border-bottom:1px solid #e4e7d8;font-size:11px}
+.cmp-stats li span:first-child{text-align:left;color:#4a5f4a}
+.cmp-stats li span:last-child{text-align:right;color:#4a5f4a}
+.cmp-stats em{font-style:normal;color:#909780;font-size:10px}
+/* The koi that swam away. */
+.memorial-list{list-style:none;margin:0 0 14px;padding:0}
+.memorial-list li{display:flex;flex-direction:column;gap:3px;padding:10px 2px;border-bottom:1px solid #e4e7d8}
+.mem-name{font-size:12px;color:#4a5f4a}
+.mem-meta{font-size:9px;color:#909780;letter-spacing:.4px}.fish-thumb canvas{max-width:100%;height:60px}.fish-tile-foot{display:flex;align-items:center;justify-content:space-between;padding:9px;gap:4px}.fish-tile-foot span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.edit-fish{background:none;color:#8c9880;font-size:9px;padding:2px}.weather-option{display:flex;align-items:center;flex-direction:column;gap:8px;padding:16px 5px}.weather-option svg{width:23px;height:23px}.city-results{display:flex;gap:6px;flex-direction:column;margin-top:8px}.city-result{text-align:left;background:#e7ebde;border-radius:7px;padding:11px;font-size:11px}.weather-info{padding:14px;background:#e7ebde;border-radius:9px;font-size:11px;line-height:1.9;margin-top:16px;color:#6f7e63}.weather-info a{color:inherit}.setting-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 0;border-bottom:1px solid #dce0d2;font-size:12px}.setting-row small{display:block;font-size:10px;margin-top:5px;color:#949c87}.setting-row input[type=range]{max-width:140px}.setting-row select{max-width:120px}.dialog-footer{margin-top:21px;font-size:10px;color:#99a28f;line-height:1.9}.snow .pond-bed{filter:saturate(.30) brightness(1.04)}.snow .water-tint{background:#d6e6e43b}.rain .pond-bed{filter:saturate(.45) brightness(.78)}.rain .water-tint{background:#405f711f}.cloudy .pond-bed{filter:saturate(.49) brightness(.88)}.night .pond-bed{filter:saturate(.51) brightness(.43)}.night .water-tint{background:#123a684f}.night .masthead h1,.night .masthead p,.night .verse{color:#d2ddca}.night .weather-card{background:#d9e2da9c}body.reduced-motion .ui{transition:none}
+.masthead{padding:13px 18px 13px 13px;border:1px solid #faf8e23d;background:#eef1df85;border-radius:10px;backdrop-filter:blur(12px)}.masthead p{color:#50684f}.verse{color:#f6f4dbd9;text-shadow:0 1px 5px #2f443c}.verse>span{text-shadow:0 1px 5px #2f443c}.verse i{color:#f0dbca;background:#7e503d73;border-color:#ead3b675}dialog{padding:0;scrollbar-width:thin;scrollbar-color:#aab6a3 transparent}.panel-header{position:sticky;top:0;z-index:2;background:#f6f4ea;padding:24px 26px 18px;margin:0;border-bottom:1px solid #d9ddcd66}#panel-content{padding:20px 26px 26px}.fish-preview canvas{height:135px}.fish-grid{max-height:215px;scrollbar-width:thin;scrollbar-color:#adb8a5 transparent}@media(max-width:1000px){.pond-meta{top:calc(24px + var(--safe-top,0px));right:calc(24px + var(--safe-right,0px))}.masthead{left:calc(26px + var(--safe-left,0px));top:calc(26px + var(--safe-top,0px))}.verse{left:calc(30px + var(--safe-left,0px))}}@media(max-width:600px){.masthead{left:calc(20px + var(--safe-left,0px));top:calc(24px + var(--safe-top,0px));gap:9px;padding:10px 12px}.masthead h1{font-size:24px;letter-spacing:5px}.masthead p{font-size:6px;letter-spacing:1.4px}.seal{width:29px;height:36px;font-size:20px}.weather-top{font-size:9px;letter-spacing:1px}#clock{font-size:33px}#calendar{font-size:8px;letter-spacing:0;margin-bottom:12px}.weather-foot{font-size:8px;letter-spacing:0;padding-top:10px;margin-top:11px}.weather-line{gap:5px}.weather-line strong{font-size:10px}.weather-line>span:last-child{font-size:9px}.weather-line svg{width:17px}.verse{top:34%;left:calc(22px + var(--safe-left,0px))}.verse>span{font-size:13px;letter-spacing:6px}.verse i{display:none}.pond-meta{top:calc(6px + var(--safe-top,0px));right:calc(16px + var(--safe-right,0px));font-size:9px;gap:7px}.pond-meta .meta-divider,.pond-meta #fed-count{display:none}dialog{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px)}.panel-header{padding:20px}.panel-header h2{font-size:23px}#panel-content{padding:17px 20px 22px}.fish-grid{grid-template-columns:repeat(3,1fr)}#toast{top:calc(93px + var(--safe-top,0px));font-size:11px;width:max-content}.weather-options{gap:5px}.form-row{gap:8px}.form-row label{min-width:48px}.palette{gap:7px}.swatch{width:21px;height:21px}.form-row #palette-name{display:none}}
+@media(max-width:370px){.form-actions{align-items:flex-end}.form-actions .small-note{max-width:140px}.fish-grid{grid-template-columns:repeat(2,1fr)}}
+
+.paint-tools{gap:10px}.paint-tools input[type=color]{width:24px;height:24px;padding:1px;border:1px solid #cbd4c0;border-radius:50%;background:none;cursor:pointer;margin-left:auto}.paint-tools .small-note{font-size:9px}#preview{touch-action:none}
+.fish-actions{display:flex;gap:6px;flex-shrink:0}
+.fish-tile-name{display:flex;align-items:center;gap:4px;min-width:0}
+.fish-tile-name .temper{flex:none;color:#7f9077;font-weight:600;font-size:9px;letter-spacing:.6px;cursor:help}.release-fish{color:#a7876f}.release-fish.armed{color:#fffaf0;background:#a9684f;border-radius:4px;padding:2px 5px}
+.sound-ctl{display:flex;align-items:center;gap:12px;flex-shrink:0}.sound-ctl input[type=range]{width:110px;min-width:0;flex:none}.sound-ctl select{width:88px}
+/* The live wallpaper shows only the pond: the home screen has its own clock and controls. */
+.wallpaper .ui,.wallpaper .zen-exit,.wallpaper #toast{display:none!important}
+/* Four seasonal paintings live alongside the independent weather controls. */
+.season-label{font-size:10px;color:#5e735d;letter-spacing:1.3px;margin:-9px 0 13px}.season-heading{margin-top:0}.season-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.season-option{position:relative;padding:0 0 10px;border:1px solid #d9dfce;border-radius:10px;background:#fcfbf4;overflow:hidden;transition:box-shadow .2s,border-color .2s}.season-option img{display:block;width:100%;height:64px;object-fit:cover}.season-option>span{display:block;margin:8px 0 4px;font:500 18px "Songti SC",SimSun,serif;letter-spacing:2px}.season-option small{font-size:9px;color:#7c8974}.season-option:hover{border-color:#9ba98d}.season-option.selected{border-color:#59715a;background:#e3e9d9;box-shadow:0 0 0 1px #59715a}.season-option.selected::after{content:'✓';position:absolute;right:5px;top:5px;display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#526e5e;color:#fff;font-size:11px}.season-note{margin:11px 0 21px}@media(max-width:600px){.season-label{font-size:9px;letter-spacing:.6px;margin:-4px 0 10px}.season-options{gap:6px}.season-option img{height:49px}.season-option>span{font-size:16px}.season-option small{font-size:8px}}
+
+/* Time, weather and pond controls share one quiet corner of the painting. */
+/* The corner card is one box with two faces. At rest it is a capsule carrying the clock, the weather
+   and the koi count; opened, it is the full card again. Only the box itself animates — width, height
+   and border-radius — while both faces cross-fade inside it, so the capsule reads as growing into the
+   card instead of being swapped for it. The box is anchored at its top-right corner, the corner the
+   capsule sits in, so it unfolds down and to the left out of the button it came from. */
+#pond {
+  --card-w:280px;
+  --card-pad:16px 18px 14px;
+  --card-r:13px;
+  --pill-w:248px;
+  --pill-h:48px;
+  --pill-r:24px;
+  --corner-top:calc(30px + var(--safe-top,0px));
+  --corner-right:calc(34px + var(--safe-right,0px));
+  /* A little overshoot on the way out, so the card settles into its size instead of stopping dead. */
+  --ease-grow:cubic-bezier(.3,1.14,.42,1);
+  --ease-fold:cubic-bezier(.44,0,.24,1);
+}
+.weather-card {
+  position:absolute;
+  right:var(--corner-right);
+  top:var(--corner-top);
+  width:var(--card-w);
+  /* Measured from the open face by app.js: a box cannot animate to "auto". */
+  height:var(--card-h,300px);
+  max-width:calc(100vw - 32px - var(--safe-left,0px) - var(--safe-right,0px));
+  max-height:var(--card-h-limit,none);
+  border:1px solid #f7f4dd66;
+  border-radius:var(--card-r);
+  background:#eef1df8c;
+  box-shadow:0 5px 24px #2e4c3510;
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  transform-origin:100% 0;
+  /* Both faces are clipped by the box while it changes shape, so nothing spills at the corners. */
+  overflow:hidden;
+  transition:
+    width .46s var(--ease-grow),
+    height .46s var(--ease-grow),
+    border-radius .46s var(--ease-grow),
+    background-color .3s ease,
+    box-shadow .46s var(--ease-grow),
+    backdrop-filter 0s linear;
+}
+/* The open face: the card exactly as it was, padding and all, laid out at the full width so the
+   words do not re-wrap while the box narrows. */
+.card-body {
+  position:absolute;
+  top:0;
+  right:0;
+  width:var(--card-w);
+  padding:var(--card-pad);
+  max-height:var(--card-h-limit,none);
+  overflow:auto;
+  scrollbar-width:thin;
+  scrollbar-color:#aab6a3 transparent;
+  opacity:1;
+  visibility:visible;
+  transition:opacity .26s ease .1s, visibility 0s linear;
+}
+.weather-card .weather-top {min-height:32px}
+.weather-card .weather-top .icon-button {width:36px;height:36px;margin:-4px -6px -4px 0}
+.weather-card #calendar {margin-bottom:12px}
+.weather-card .season-label {margin:0 0 8px}
+.weather-card .weather-foot {margin-top:12px;padding-top:10px;line-height:1.6}
+.weather-card .dock {
+  display:grid;
+  /* As many columns as fit: the dock now carries four buttons, and a fixed three left the last one alone
+     on a second row. */
+  grid-template-columns:repeat(auto-fit,minmax(52px,1fr));
+  gap:6px;
+  margin-top:14px;
+  padding-top:13px;
+  border-top:1px solid #72836526;
+}
+.dock-button {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-width:0;
+  min-height:54px;
+  padding:9px 4px;
+  border-radius:9px;
+  background:#f7f8ed40;
+  color:#5d725d;
+  font-size:10px;
+  white-space:nowrap;
+  transition:background .2s,color .2s;
+}
+.dock-button svg {width:18px;height:18px}
+.dock-button:hover {background:#f7f8eda6}
+.dock-button.active {background:#58715c;color:#fffef1;box-shadow:0 3px 8px #44584020}
+.weather-card .pond-hint {margin:12px 0 0;text-align:center;font-size:9px;line-height:1.6;letter-spacing:.5px;color:#687d66}
+
+/* The folded face. Three readings and one way back out, each a finger-sized target: the clock (which
+   opens the card), the weather and the koi count (which go straight to their own panels), and the
+   chevron. */
+.card-pill {
+  position:absolute;
+  top:0;
+  right:0;
+  width:var(--pill-w);
+  height:var(--pill-h);
+  display:grid;
+  grid-template-columns:auto 1fr 1fr auto;
+  align-items:center;
+  padding:0 2px 0 12px;
+  transform-origin:100% 0;
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transform:scale(.9);
+  transition:opacity .16s ease, visibility 0s linear .16s, transform .3s var(--ease-fold);
+}
+.pill-cell {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  height:44px;
+  min-width:44px;
+  padding:0 7px;
+  border-radius:14px;
+  background:transparent;
+  color:#4d6553;
+  font-size:11px;
+  letter-spacing:.4px;
+  white-space:nowrap;
+  transition:background .18s ease,color .18s ease;
+}
+.pill-cell:hover {background:#536b4614}
+.pill-cell:active {background:#536b4626}
+.pill-cell:focus-visible {outline:2px solid #577363;outline-offset:-2px}
+/* A hairline between the three readings, the way the card's own rules divide it. */
+.pill-weather,.pill-fish {justify-self:stretch;box-shadow:inset 1px 0 #7283652b}
+.pill-cell svg {width:15px;height:15px;color:#617a67}
+.pill-cell [data-icon] {display:grid;place-items:center}
+.pill-clock {justify-self:start;padding:0 4px 0 2px;font-size:13.5px;letter-spacing:1.2px;font-weight:500;font-variant-numeric:tabular-nums;color:#3f564a}
+.pill-expand {
+  justify-self:end;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  border-radius:50%;
+  background:transparent;
+  color:#5a705f;
+  transition:background .18s ease,color .18s ease,transform .2s var(--ease-fold);
+}
+.pill-expand:hover {background:#536b4618;color:#3a4f40}
+.pill-expand:focus-visible {outline:2px solid #577363;outline-offset:-3px}
+.pill-expand svg {width:18px;height:18px}
+
+/* Folded: the box becomes the capsule. The fall is quicker and has no bounce — going small should feel
+   like a button being pressed, not a door swinging. */
+.weather-card.collapsed {
+  width:var(--pill-w);
+  height:var(--pill-h);
+  border-radius:var(--pill-r);
+  background:#eef1dfef;
+  box-shadow:0 3px 14px #2e4c3514;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  /* The blur is only worth its cost while the card is big, and a 248×48 capsule over water does not
+     show the difference. It leaves once the shape has settled, so the material never visibly snaps. */
+  transition:
+    width .34s var(--ease-fold),
+    height .34s var(--ease-fold),
+    border-radius .34s var(--ease-fold),
+    background-color .3s ease,
+    box-shadow .34s var(--ease-fold),
+    backdrop-filter 0s linear .34s;
+}
+.weather-card.collapsed .card-pill {
+  opacity:1;
+  visibility:visible;
+  pointer-events:auto;
+  transform:scale(1);
+  transition:opacity .22s ease .12s, visibility 0s linear, transform .34s var(--ease-grow);
+}
+.weather-card.collapsed .card-body {
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transform:translateY(-4px);
+  transition:opacity .16s ease, visibility 0s linear .16s;
+}
+.night .weather-card.collapsed {background:#d9e2daef}
+
+/* An idle fold says so gently: the capsule arrives on a breath instead of blinking into place, and a
+   small line under it points at the way back for a few seconds. */
+@keyframes pill-arrive {
+  from {opacity:0;transform:scale(.9)}
+  to {opacity:1;transform:scale(1)}
+}
+.weather-card.auto-fold .card-pill {animation:pill-arrive .5s var(--ease-grow) both}
+.card-tip {
+  position:absolute;
+  top:calc(var(--corner-top) + var(--pill-h) + 10px);
+  right:var(--corner-right);
+  padding:6px 11px;
+  border-radius:9px;
+  background:#f5f3e6e6;
+  box-shadow:0 4px 16px #2643341f;
+  color:#5d7159;
+  font-size:10px;
+  letter-spacing:.6px;
+  white-space:nowrap;
+  pointer-events:none;
+  opacity:0;
+  transform:translateY(-4px);
+  transition:opacity .3s ease,transform .3s var(--ease-fold);
+}
+.card-tip.visible {opacity:1;transform:none}
+/* A small notch points up at the chevron, so the line reads as part of the capsule and not as a
+   stray label floating on the pond. */
+.card-tip::before {
+  content:'';
+  position:absolute;
+  top:-4px;
+  right:22px;
+  width:0;
+  height:0;
+  border-left:4.5px solid transparent;
+  border-right:4.5px solid transparent;
+  border-bottom:4.5px solid #f5f3e6e6;
+}
+.zen .card-tip,.wallpaper .card-tip {display:none}
+/* Folded, the capsule says the koi count itself; the meta line above it would only repeat the number
+   and, on a phone, sit on the capsule's top edge. It fades rather than vanishes so the fold reads as
+   one movement. */
+body.card-folded .pond-meta {opacity:0;transform:translateY(-6px);pointer-events:none}
+
+@media(max-width:1000px) {
+  #pond {--corner-top:calc(24px + var(--safe-top,0px));--corner-right:calc(24px + var(--safe-right,0px))}
+}
+@media(max-width:600px) {
+  #pond {
+    --card-w:252px;
+    --card-pad:12px 14px;
+    --pill-w:228px;
+    --corner-top:calc(16px + var(--safe-top,0px));
+    --corner-right:calc(16px + var(--safe-right,0px));
+  }
+  .card-pill {padding:0 2px 0 8px}
+  .pill-cell {padding:0 5px;font-size:10.5px}
+  .pill-clock {font-size:12.5px}
+  .weather-card .weather-top {font-size:10px;min-height:36px}
+  .weather-card .weather-top .icon-button {width:44px;height:44px;margin:-4px -8px -4px 0}
+  .weather-card .dock {margin-top:11px;padding-top:10px}
+  .dock-button {min-height:52px}
+}
+@media(max-height:500px) {
+  #pond {--corner-top:calc(12px + var(--safe-top,0px))}
+}
+/* Reduced motion keeps the two faces, but gets there at once. The folded rules are more specific
+   than a plain .weather-card, so the switch has to be spelled out to reach them. */
+@media(prefers-reduced-motion:reduce) {
+  .weather-card,.card-pill,.card-body,.card-tip {transition-duration:.01ms!important;transition-delay:0s!important}
+  .weather-card.auto-fold .card-pill {animation:none}
+}
+body.reduced-motion .weather-card,body.reduced-motion .card-pill,body.reduced-motion .card-body,body.reduced-motion .card-tip {transition:none!important}
+
+/* ?mode=panel: the small window above the desktop icons shows one panel and nothing else. */
+body.panel-only {background:#f6f4ea}
+body.panel-only #pond, body.panel-only .pond-meta {display:none}
+body.panel-only #panel {
+  position:fixed; inset:0; width:auto; height:auto; max-width:none; max-height:none;
+  margin:0; padding:0; border:0; border-radius:0; box-shadow:none; background:#f6f4ea; overflow:auto;
+}
+/* The panel's own window: scrolling still works with the wheel, but no bar is drawn down the side. */
+body.panel-only, body.panel-only * {scrollbar-width:none; -ms-overflow-style:none}
+body.panel-only ::-webkit-scrollbar {width:0; height:0; display:none}
+body.panel-only .panel-header {position:sticky; top:0; z-index:2; background:#f6f4ea}
+/* Size sits beside the close button, but only in the panel's own window; the close button is always there. */
+.panel-actions {display:flex; align-items:center; gap:2px}
+body:not(.panel-only) .panel-actions > :not(.close-panel) {display:none}
+/* A failed weather sync keeps its own way back, directly under the line that says what went wrong. */
+.weather-retry-row {display:flex; justify-content:flex-end; margin-top:8px}
+.weather-retry-row #weather-retry {font-size:10px; color:#66785f; padding:4px 7px; border-radius:6px; letter-spacing:.3px}
+.weather-retry-row #weather-retry:hover {color:#3f5640; background:#e7ebde}

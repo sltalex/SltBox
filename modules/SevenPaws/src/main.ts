@@ -8,6 +8,7 @@ import { ReminderController } from "./reminder.ts";
 import { defaultSettings } from "./defaults";
 import type { AppSettings, CatInput, CustomCat } from "./types";
 import { bootGuest, startSocialPresentation } from "./socialPet";
+import { recordVisitInput } from "./visitActivity";
 
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
@@ -155,7 +156,7 @@ async function boot() {
   });
 
   if (isTauri) {
-    await listen<CatInput>("cat-input", (ev) => scene.handleInput(ev.payload));
+    await listen<CatInput>("cat-input", (ev) => { scene.handleInput(ev.payload); recordVisitInput(ev.payload); });
     if (win7Mode) {
       await listen<{ kind: "move" | "down" | "up"; x: number; y: number; button: number }>("win7-pointer", (ev) => {
         const canvas = stage.querySelector("canvas");

@@ -3,6 +3,8 @@ declare(strict_types=1);
 if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 require_once __DIR__ . '/pet_care.php';
 
+const PET_VISIT_CAPACITY = 5;
+
 function pets_query(PDO $db, string $sql, array $args = []): PDOStatement {
     $stmt = $db->prepare($sql); $stmt->execute($args); return $stmt;
 }
@@ -24,6 +26,23 @@ function pets_public(array $row): array {
 }
 function pets_pair(string $a, string $b): string {
     return strcmp($a, $b) < 0 ? "$a:$b" : "$b:$a";
+}
+function pets_assert_session_available(PDO $db, string $kind, string $sender, string $recipient, int $now): void {
+    if ($kind !== 'visit') {
+        $busy=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind=? AND status='active' AND expires_at>? AND (sender IN (?,?) OR recipient IN (?,?))",[$kind,$now,$sender,$recipient,$sender,$recipient])->fetchColumn();
+        if ((int)$busy>0) pets_error('已有进行中的专注，请先结束。',409);
+        return;
+    }
+    $duplicate=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND sender=? AND recipient=?",[$now,$sender,$recipient])->fetchColumn();
+    if ((int)$duplicate>0) pets_error('你的小猫已经在这里串门了。',409);
+    $away=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND sender=?",[$now,$sender])->fetchColumn();
+    if ((int)$away>0) pets_error('你的小猫正在别处串门，请先结束。',409);
+    $hosting=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND recipient=?",[$now,$sender])->fetchColumn();
+    if ((int)$hosting>0) pets_error('你家还有来串门的小猫，请先结束接待。',409);
+    $hostAway=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND sender=?",[$now,$recipient])->fetchColumn();
+    if ((int)$hostAway>0) pets_error('对方的小猫正在别处串门，暂时不能接待。',409);
+    $visitors=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND recipient=?",[$now,$recipient])->fetchColumn();
+    if ((int)$visitors>=PET_VISIT_CAPACITY) pets_error('对方已有 5 只小猫来串门，请等一只离开后再来。',409);
 }
 function pets_outfit(mixed $raw): array {
     $o = is_object($raw) ? get_object_vars($raw) : $raw;
@@ -78,20 +97,45 @@ function pets_expire(PDO $db, int $now): void {
     pets_query($db,'DELETE FROM pet_events WHERE created_at<?',[$now-604800]);
     pets_query($db,'DELETE FROM pet_operations WHERE created_at<?',[$now-604800]);
 }
+/** Resolve the current visit home before sharing any short-lived input signal. */
+function pets_visit_members(PDO $db, string $id, int $now): array {
+    $own=pets_query($db,"SELECT sender,recipient FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND (sender=? OR recipient=?) ORDER BY id LIMIT 1",[$now,$id,$id])->fetch(PDO::FETCH_ASSOC);
+    if (!$own) return [];
+    $home=$own['recipient'];
+    $guests=pets_query($db,"SELECT sender FROM pet_sessions WHERE kind='visit' AND status='active' AND recipient=? AND expires_at>? ORDER BY sender",[$home,$now])->fetchAll(PDO::FETCH_COLUMN);
+    return array_slice(array_values(array_unique(array_merge([$home],$guests))),0,PET_VISIT_CAPACITY+1);
+}
+function pets_input_activity(PDO $db, string $id, mixed $activity, int $now): void {
+    if ($activity instanceof stdClass) $activity=get_object_vars($activity);
+    if (!is_array($activity) || count($activity)!==4 || array_diff(array_keys($activity),['epoch','seq','typing','mouse'])
+        || !is_string($activity['epoch']??null) || !preg_match('/\A[a-fA-F0-9]{32}\z/',$activity['epoch'])
+        || !is_int($activity['seq']??null) || $activity['seq']<0 || $activity['seq']>9007199254740991
+        || !is_int($activity['typing']??null) || $activity['typing']<0 || $activity['typing']>8
+        || !is_int($activity['mouse']??null) || $activity['mouse']<0 || $activity['mouse']>4) pets_error('动作信号无效。');
+    $members=pets_visit_members($db,$id,$now);
+    if (!$members) return;
+    $previous=pets_query($db,'SELECT epoch,seq FROM pet_input_activity WHERE user_id=?',[$id])->fetch(PDO::FETCH_ASSOC);
+    if ($previous && $previous['epoch']===$activity['epoch'] && (int)$previous['seq']>=$activity['seq']) return;
+    if ($previous) pets_query($db,'UPDATE pet_input_activity SET home_id=?,epoch=?,seq=?,typing=?,mouse=?,updated_at=? WHERE user_id=?',[$members[0],$activity['epoch'],$activity['seq'],$activity['typing'],$activity['mouse'],$now,$id]);
+    else pets_query($db,'INSERT INTO pet_input_activity(user_id,home_id,epoch,seq,typing,mouse,updated_at) VALUES(?,?,?,?,?,?,?)',[$id,$members[0],$activity['epoch'],$activity['seq'],$activity['typing'],$activity['mouse'],$now]);
+}
 function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): array {
     $me=pets_profile($db,$id); $directory=[];
     $myCare=pet_care_view(pet_care_ensure($db,$id,$now));
     $search=mb_substr(trim($search),0,80);
     $pattern='%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%';
     $rows=pets_query($db,"SELECT p.*,u.username FROM pet_profiles p JOIN auth_users u ON u.id=p.user_id WHERE p.user_id<>? AND u.status='active' AND (?='' OR p.name LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.friend_code=?) ORDER BY p.name,p.user_id LIMIT 51",[$id,$search,$pattern,$pattern,strtoupper($search)])->fetchAll(PDO::FETCH_ASSOC);
-    $online=[]; $busy=[];
+    $online=[]; $busy=[]; $incoming=[]; $visiting=[];
     foreach(pets_query($db,'SELECT user_id FROM pet_presence WHERE last_seen_at>=?',[$now-30])->fetchAll(PDO::FETCH_ASSOC) as $r) $online[$r['user_id']]=true;
-    foreach(pets_query($db,"SELECT sender,recipient FROM pet_sessions WHERE status='active' AND expires_at>?",[$now])->fetchAll(PDO::FETCH_ASSOC) as $r) { $busy[$r['sender']]=true; $busy[$r['recipient']]=true; }
+    foreach(pets_query($db,"SELECT kind,sender,recipient FROM pet_sessions WHERE status='active' AND expires_at>?",[$now])->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $busy[$r['sender']]=true; $busy[$r['recipient']]=true;
+        if ($r['kind']==='visit') { $visiting[$r['sender']]=true; $incoming[$r['recipient']]=($incoming[$r['recipient']]??0)+1; }
+    }
     foreach (array_slice($rows,0,50) as $row) {
         $care=pets_query($db,'SELECT * FROM pet_care WHERE user_id=?',[$row['user_id']])->fetch(PDO::FETCH_ASSOC);
         $directory[]=pets_public($row)+['username'=>$row['username'],'status'=>'accepted','incoming'=>false,
             'presence'=>isset($online[$row['user_id']])?(isset($busy[$row['user_id']])?'busy':'online'):'offline',
-            'care'=>$care?pet_care_view($care):null];
+            'care'=>$care?pet_care_view($care):null,'incoming_visitors'=>$incoming[$row['user_id']]??0,'visiting'=>isset($visiting[$row['user_id']])];
     }
     $sessions=pets_query($db,"SELECT * FROM pet_sessions WHERE (sender=? OR recipient=?) AND status IN ('invited','active') ORDER BY expires_at",[$id,$id])->fetchAll(PDO::FETCH_ASSOC);
     foreach ($sessions as &$s) {
@@ -100,10 +144,17 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
         foreach (['expires_at','duration_seconds','started_at'] as $key) $s[$key]=(int)$s[$key];
     } unset($s);
     $events=pets_query($db,'SELECT e.*,p.name AS sender_name,q.name AS recipient_name FROM pet_events e LEFT JOIN pet_profiles p ON p.user_id=e.sender LEFT JOIN pet_profiles q ON q.user_id=e.recipient WHERE (e.sender=? OR e.recipient=?) AND e.created_at>=? ORDER BY e.created_at DESC,e.id DESC LIMIT 30',[$id,$id,$now-604800])->fetchAll(PDO::FETCH_ASSOC);
+    $members=pets_visit_members($db,$id,$now); $roster=[]; $activity=[];
+    foreach ($members as $member) {
+        $roster[]=pets_public(pets_profile($db,$member))+['care'=>pet_care_view(pet_care_ensure($db,$member,$now))];
+        $signal=pets_query($db,'SELECT user_id,epoch,seq,typing,mouse,updated_at FROM pet_input_activity WHERE user_id=? AND home_id=? AND updated_at>=? AND updated_at<=?',[$member,$members[0],$now-5,$now])->fetch(PDO::FETCH_ASSOC);
+        if ($signal) { foreach (['seq','typing','mouse','updated_at'] as $field) $signal[$field]=(int)$signal[$field]; $activity[]=$signal; }
+    }
     return ['me'=>pets_public($me)+['friend_code'=>$me['friend_code'],'coins'=>(int)$me['coins'],'reward_day'=>$me['reward_day'],
-        'care'=>$myCare], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
+        'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
-        'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now];
+        'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,
+        'visit_roster'=>$roster,'input_activity'=>$activity,'capabilities'=>['feed_fish'=>true,'visit_input'=>true]];
 }
 function pets_request(PDO $db, string $id, array $body, int $now): array {
     $op=(string)($body['action']??'state');
@@ -122,6 +173,10 @@ function pets_request(PDO $db, string $id, array $body, int $now): array {
                 pets_apply($db,$id,$op,$body,$now);
                 pets_query($db,'INSERT INTO pet_operations VALUES(?,?,?,?)',[$id,$key,$hash,$now]);
             }
+        }
+        if (array_key_exists('activity',$body)) {
+            if ($op!=='state') pets_error('动作信号只能随状态同步。');
+            pets_input_activity($db,$id,$body['activity'],$now);
         }
         $result=pets_snapshot($db,$id,$now,(string)($body['search']??'')); $db->commit(); return $result;
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
@@ -159,8 +214,7 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
         if (!$s || !in_array($id,[$s['sender'],$s['recipient']],true)) pets_error('无法访问这个邀请。',403);
         if ($op==='session_end') { pets_query($db,"UPDATE pet_sessions SET status='ended' WHERE id=? AND status IN ('invited','active')",[$s['id']]); return; }
         if ($s['recipient']!==$id || $s['status']!=='invited') pets_error('邀请已失效或不属于你。',409);
-        $busy=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind=? AND status='active' AND (sender IN (?,?) OR recipient IN (?,?))",[$s['kind'],$s['sender'],$s['recipient'],$s['sender'],$s['recipient']])->fetchColumn();
-        if ((int)$busy>0) pets_error('已有进行中的串门或专注，请先结束。',409);
+        pets_assert_session_available($db,$s['kind'],$s['sender'],$s['recipient'],$now);
         pets_query($db,"UPDATE pet_sessions SET status='active',started_at=?,expires_at=? WHERE id=?",[$now,$now+(int)$s['duration_seconds'],$s['id']]); return;
     }
     $target=(string)($b['target']??'');
@@ -176,8 +230,7 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
     if (in_array($op,['visit','focus'],true)) {
         $seen=pets_query($db,'SELECT last_seen_at FROM pet_presence WHERE user_id=?',[$target])->fetchColumn();
         if ($seen===false || (int)$seen<$now-30) pets_error('对方的小猫还没上线，暂时不能串门或一起专注，可以先送鱼干。',409);
-        $busy=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind=? AND status='active' AND (sender IN (?,?) OR recipient IN (?,?))",[$op,$id,$target,$id,$target])->fetchColumn();
-        if ((int)$busy>0) pets_error('已有进行中的串门或专注，请先结束。',409);
+        pets_assert_session_available($db,$op,$id,$target,$now);
         $duration=$op==='visit'?600:1500;
         pets_query($db,'INSERT INTO pet_sessions(id,kind,sender,recipient,status,expires_at,duration_seconds,started_at) VALUES(?,?,?,?,?,?,?,?)',
             [auth_random_id(),$op,$id,$target,'active',$now+$duration,$duration,$now]);

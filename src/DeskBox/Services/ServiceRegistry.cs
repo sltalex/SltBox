@@ -23,8 +23,13 @@ public static class ServiceRegistry
             new DeskBoxAuthSession(sp.GetRequiredService<ICredentialStore>()));
         services.AddSingleton<IAuthSession>(sp => sp.GetRequiredService<DeskBoxAuthSession>());
         services.AddSingleton<IAuthenticatedAccountApi>(sp => sp.GetRequiredService<DeskBoxAuthSession>());
+        services.AddSingleton<GrayTestAccessService>(sp => new GrayTestAccessService(
+            sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>()));
         services.AddSingleton<SevenPawsDesktopService>(sp => new SevenPawsDesktopService(
             sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>()));
+        services.AddSingleton<MoYuCoordinator>(sp => new MoYuCoordinator(
+            sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>(),
+            canAccess: () => sp.GetRequiredService<GrayTestAccessService>().IsAllowed));
         services.AddSingleton<IDingTalkDwsClient>(_ => new DingTalkDwsClient());
         services.AddSingleton<DingTalkGroupDocumentCloudStore>(sp =>
             new DingTalkGroupDocumentCloudStore(sp.GetRequiredService<IAuthenticatedAccountApi>(),
@@ -85,7 +90,8 @@ public static class ServiceRegistry
         services.AddSingleton<FruitService>(sp =>
             new FruitService(
                 sp.GetRequiredService<IAuthSession>(),
-                sp.GetRequiredService<IAuthenticatedAccountApi>()));
+                sp.GetRequiredService<IAuthenticatedAccountApi>(),
+                sp.GetRequiredService<AquariumService>()));
         services.AddSingleton<WildlifeService>(sp =>
             new WildlifeService(
                 sp.GetRequiredService<IAuthSession>(),

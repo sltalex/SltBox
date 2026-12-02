@@ -915,7 +915,7 @@
   "Widget.DragOutTip.AfterCopy.NoModifiers": "Copiado.",
   "Widget.DragOutTip.AfterMove": "Movido. Segure Ctrl ao arrastar para copiar",
   "Widget.DragOutTip.AfterMove.NoModifiers": "Movido.",
-  "Settings.DropAction.Description": "Copiar ou mover o original, ou seguir o padrão do Windows",
+  "Settings.DropAction.Description": "Copiar, mover, seguir o Windows ou mapear ícones da área de trabalho sem mover arquivos.",
   "Settings.DropAction.Move": "Mover",
   "Settings.DropAction.Copy": "Copiar",
   "Settings.AttachmentStorageMode.Title": "Armazenamento de anexos",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "Fruta adicionada à fila de coleta; envio em segundo plano.",
   "Tree.SyncCalibratingCountdown": "Calibrando os dados da árvore (tentativa {0}/{1}, restam {2} segundos)…",
   "Tree.SyncCalibrateRetry": "A sincronização expirou; tentando novamente {0}/{1}…",
-  "Tree.SyncCalibrateNetworkFailed": "A sincronização falhou após várias tentativas. Verifique a rede ou use o reparo da árvore."
+  "Tree.SyncCalibrateNetworkFailed": "A sincronização falhou após várias tentativas. Verifique a rede ou use o reparo da árvore.",
+  "Settings.DropAction.DesktopMap": "Desktop mapping (hide icons only)",
+  "Widget.DesktopMapping.DesktopOnly": "Desktop mapping accepts only files and folders directly on the desktop. Originals stay at their desktop paths.",
+  "Widget.DesktopMapping.RootOnly": "Drop on the widget background. Desktop mappings cannot be placed inside subfolders.",
+  "Widget.DesktopMapping.MixedSelection": "Drag mapped items and regular files separately.",
+  "Widget.DesktopMapping.Failed": "Desktop mapping could not finish. Original files remain in place.",
+  "Widget.DesktopMapping.Completed": "Mapped to the widget. Original files remain at their desktop paths.",
+  "Widget.DesktopMapping.Restore": "Restore to desktop",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

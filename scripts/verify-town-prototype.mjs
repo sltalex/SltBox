@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const base=new URL('../src/DeskBox/Assets/Tree/TownPrototype/',import.meta.url);
-const code=await readFile(new URL('town-rules.js',base),'utf8');
-const {validatePlacement,playerCanStand,protectedAreas,intersects,findStandingPosition}=await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const {validatePlacement,playerCanStand,protectedAreas,intersects,findStandingPosition}=await import(new URL('town-rules.js',base));
 const catalog=JSON.parse(await readFile(new URL('catalog.json',base),'utf8'));
 const empty={placements:[]}, id=catalog.items[0].id;
 assert.equal(catalog.items.length,1500);assert.equal(catalog.terrain_version,5);assert.deepEqual(protectedAreas(catalog),[]);
@@ -17,7 +16,7 @@ assert.equal(validatePlacement(catalog,empty,id,600,600),null);
 assert.equal(playerCanStand(catalog,empty,95*16+8,89*16+8),true);
 assert.equal(playerCanStand(catalog,empty,64*16+8,20*16+8),false);
 const existing={placements:[{instance_id:'a',asset_id:'retired-item',tile_x:110,tile_y:100,footprint:{width:4,height:3}}]};
-assert.notEqual(validatePlacement(catalog,existing,id,112,101),null);
+assert.equal(validatePlacement(catalog,existing,id,112,101),null, 'Materials may overlap during placement.');
 assert.equal(playerCanStand(catalog,existing,112*16+8,101*16+8),false);
 assert.equal(intersects({x:0,y:0,width:1,height:1},{x:1,y:0,width:1,height:1}),false);
 const saved={pixel_x:300*16+8.25,pixel_y:300*16+15.5};

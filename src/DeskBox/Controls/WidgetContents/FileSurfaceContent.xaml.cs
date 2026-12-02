@@ -1211,6 +1211,34 @@ public sealed partial class FileSurfaceContent :
             return;
         }
 
+        if (selectedItems.Any(item => ViewModel.DesktopMappings.IsMapped(item.Path, WidgetId)))
+        {
+            CancelDrag("desktop-mapping-native-drag");
+            if (selectedItems.Any(item => !ViewModel.DesktopMappings.IsMapped(item.Path, WidgetId)))
+            {
+                ShowFeedback(new(T("Widget.DesktopMapping.MixedSelection"), WidgetFeedbackSeverity.Warning));
+                return;
+            }
+            string[] paths = selectedItems.Select(item => item.Path).ToArray();
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                string session = Guid.NewGuid().ToString("N");
+                ActiveDeskBoxDragRegistry.Begin(session, WidgetId, paths, fromStackPopover);
+                try
+                {
+                    int outcome = DesktopMappingService.Drag(paths);
+                    if (outcome == 2) await ViewModel.DesktopMappings.UnmapAsync(paths, WidgetId);
+                }
+                catch (Exception ex)
+                {
+                    App.Log($"[DesktopMapping] Drag failed: {ex}");
+                    ShowFeedback(new(T("Widget.DesktopMapping.Failed"), WidgetFeedbackSeverity.Error));
+                }
+                finally { ActiveDeskBoxDragRegistry.End(session); }
+            });
+            return;
+        }
+
         // The StorageItem broker call below is synchronous on the UI STA, and
         // DragStartingEventArgs gives no reason to defer it. The drag path
         // already bypasses the broker for .lnk payloads, so measure what it
@@ -2933,7 +2961,8 @@ public sealed partial class FileSurfaceContent :
                 // When the ViewModel refused undisplayable entries,
                 // ImportDroppedFilesAsync already explained the skip; a count
                 // toast here would replace that explanation.
-                if (_lastImportSkippedUndisplayableCount == 0)
+                if (_lastImportSkippedUndisplayableCount == 0 &&
+                    _settingsService.Settings.FileWidget.ManagedDropAction != SettingsService.ManagedDropActionDesktopMap)
                 {
                     ShowFeedback(moveWhenMapped == true && completedCount == 0
                         ? new(
@@ -3837,6 +3866,21 @@ public sealed partial class FileSurfaceContent :
         int? nextPreferredManualIndex = preferredManualIndex;
         try
         {
+            if (_settingsService.Settings.FileWidget.ManagedDropAction == SettingsService.ManagedDropActionDesktopMap ||
+                droppedFiles.Count > 0 && droppedFiles.All(file => ViewModel.DesktopMappings.IsMapped(file.Path)))
+            {
+                if (droppedFiles.Any(file => file.ForceManagedCopy))
+                    throw new InvalidOperationException(T("Widget.DesktopMapping.DesktopOnly"));
+                var mapped = await ViewModel.ImportPathsAsync(droppedFiles.Select(file => file.Path),
+                    cancellationToken: ActiveImportCancellationToken,
+                    preferredManualIndex: preferredManualIndex,
+                    activateManualSortOnSuccess: activateManualSortOnSuccess,
+                    preferredStackAnchor: preferredStackAnchor);
+                await CompleteTrackedImportAsync(ImportCompletionState.Completed);
+                ShowFeedback(new(mapped.Count > 0 ? T("Widget.DesktopMapping.Completed") :
+                    T("Widget.DesktopMapping.DesktopOnly"), mapped.Count > 0 ? WidgetFeedbackSeverity.Success : WidgetFeedbackSeverity.Warning));
+                return [];
+            }
             string[] regularPaths = droppedFiles
                 .Where(file => !file.ForceManagedCopy)
                 .Select(file => file.Path)
@@ -4204,7 +4248,8 @@ public sealed partial class FileSurfaceContent :
             App.Log(
                 $"[Import] Native import completed id={importId} widget={WidgetId} " +
                 $"count={droppedFiles.Length} elapsedMs={stopwatch.ElapsedMilliseconds}");
-            if (_lastImportSkippedUndisplayableCount == 0)
+            if (_lastImportSkippedUndisplayableCount == 0 &&
+                _settingsService.Settings.FileWidget.ManagedDropAction != SettingsService.ManagedDropActionDesktopMap)
             {
                 ShowFeedback(new(
                     _localizationService.Format(

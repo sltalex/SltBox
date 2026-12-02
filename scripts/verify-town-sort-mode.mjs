@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {assetSortMode, defaultBuildingSplitLines, objectDepth, splitDisplayMetrics, splitDisplaySegments, splitForegroundDepth, splitSegmentDepth, splitSegmentLayout, TOWN_BACKGROUND_DEPTH, TOWN_FOREGROUND_DEPTH, TOWN_LAYER_STEP, TOWN_PLAYER_LAYER} from '../src/DeskBox/Assets/Tree/TownPrototype/town-depth.js';
-import {validatePlacement} from '../src/DeskBox/Assets/Tree/TownPrototype/town-rules.js';
+import {validatePlacement, playerCanStand} from '../src/DeskBox/Assets/Tree/TownPrototype/town-rules.js';
 
 const code = await readFile(new URL('../src/DeskBox/Assets/Tree/TownPrototype/town.js', import.meta.url), 'utf8');
 const html = await readFile(new URL('../src/DeskBox/Assets/Tree/TownPrototype/index.html', import.meta.url), 'utf8');
 assert.match(code, /clock\.time_zone === 'Asia\/Shanghai'[^\n]+北京时间/,
   'The shared-town clock must label the authoritative Beijing timezone.');
 const stackCatalog = {map_width: 16, map_height: 16, items: [{id: 'base', footprint: {width: 2, height: 2}}], world: {}};
+const backgroundCatalog = {...stackCatalog, items: [
+  {id: 'floor', sort_mode: 'background', footprint: {width: 2, height: 2}},
+  {id: 'chair', sort_mode: 'y_sort', footprint: {width: 1, height: 1}},
+]};
+const backgroundLayout = {objects: [{object_id: 'floor', asset_id: 'floor', tile_x: 4, tile_y: 4, layer: 6}]};
+assert.equal(playerCanStand(backgroundCatalog, backgroundLayout, 72, 79), true, 'A background at the highest placement layer must remain walkable.');
+assert.equal(validatePlacement(backgroundCatalog, backgroundLayout, 'floor', 4, 4, null, {x: 72, y: 79}), null, 'Background can be placed under the character.');
+assert.equal(validatePlacement(backgroundCatalog, backgroundLayout, 'chair', 4, 4), null, 'Other materials can cover a background.');
+const coveredLayout = {objects: [...backgroundLayout.objects, {object_id: 'chair', asset_id: 'chair', tile_x: 4, tile_y: 4, layer: 1}]};
+assert.equal(playerCanStand(backgroundCatalog, coveredLayout, 72, 79), false, 'An object covering the background must still block movement.');
+assert.equal(playerCanStand(backgroundCatalog, coveredLayout, 88, 95), true, 'Uncovered background remains walkable.');
+assert.ok(objectDepth(backgroundCatalog.items[0], {layer: 6}, 12288) < objectDepth(backgroundCatalog.items[1], {layer: 1}, 0), 'Background stays below other materials across the entire map.');
 assert.equal(validatePlacement(stackCatalog, {placements: [{instance_id: 'existing', asset_id: 'base', tile_x: 4, tile_y: 4}]}, 'base', 4, 4), null,
   'Multiple town materials may share the same footprint during layout.');
 assert.match(code, /setDepth\(objectDepth\(item, placement, y\)\)/);
@@ -139,8 +151,11 @@ assert.match(code, /objectForegroundImages\.set\(placement\.instance_id, splitSe
 assert.doesNotMatch(code, /setCrop\(0,\s*segment\.sourceY,\s*item\.width,\s*segment\.sourceHeight\)/);
 assert.match(code, /placeSelectedAsset\(world\)/);
 assert.match(html, /id="brush-toggle"/);
-assert.match(html, /town\.js\?v=20261117-house-split27/);
-assert.match(code, /town-depth\.js\?v=20261117-house-split27/);
+const entryVersion = html.match(/town\.js\?v=([^"']+)/)?.[1];
+assert.ok(entryVersion, 'The town entry script must carry a cache version.');
+const hostCode = await readFile(new URL('../src/DeskBox/Views/TreeTownPrototypeWindow.cs', import.meta.url), 'utf8');
+assert.ok(hostCode.includes(`index.html?v=${entryVersion}`), 'The WebView and entry script must use the same cache version.');
+assert.ok(code.includes(`town-rules.js?v=${entryVersion}`), 'Collision changes must invalidate the cached rules module.');
 assert.match(code, /const sourceHeight = Number\(source\.height\)/,
   'Split textures use the decoded frame height instead of a stale catalog height.');
 assert.match(code, /item\.width = sourceWidth;\s*item\.height = sourceHeight/,

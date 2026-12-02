@@ -73,23 +73,25 @@ public sealed class DingTalkAndTreeSettingsPresentationTests
 
         Assert.Contains("private readonly Button _townPreviewButton", settings, StringComparison.Ordinal);
         Assert.Contains("RefreshTownAccessAsync", settings, StringComparison.Ordinal);
-        Assert.Contains("../../v2/town/world.php", settings, StringComparison.Ordinal);
+        Assert.Contains("GrayTestAccessService", settings, StringComparison.Ordinal);
+        Assert.Contains("../../v2/town/world.php", Read("src/DeskBox/Services/GrayTestAccessService.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("#if DEBUG", settings, StringComparison.Ordinal);
         Assert.DoesNotContain("#if DEBUG", window, StringComparison.Ordinal);
         Assert.DoesNotContain("#if DEBUG", probe, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void SharedTownEntry_UsesTheCurrentHouseSplitRendererVersion()
+    public void SharedTownEntry_UsesTheCurrentEntryAndDepthVersions()
     {
         string window = Read("src/DeskBox/Views/TreeTownPrototypeWindow.cs");
         string index = Read("src/DeskBox/Assets/Tree/TownPrototype/index.html");
         string renderer = Read("src/DeskBox/Assets/Tree/TownPrototype/town.js");
 
-        const string version = "20261120-npc-humanization1";
-        Assert.Contains($"index.html?v={version}", window, StringComparison.Ordinal);
-        Assert.Contains($"town.js?v={version}", index, StringComparison.Ordinal);
-        Assert.Contains($"town-depth.js?v={version}", renderer, StringComparison.Ordinal);
+        const string entryVersion = "20261129-background-walk1";
+        const string depthVersion = "20261120-npc-humanization1";
+        Assert.Contains($"index.html?v={entryVersion}", window, StringComparison.Ordinal);
+        Assert.Contains($"town.js?v={entryVersion}", index, StringComparison.Ordinal);
+        Assert.Contains($"town-depth.js?v={depthVersion}", renderer, StringComparison.Ordinal);
     }
 
     [Fact]

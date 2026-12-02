@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/YYTT20261026/moyu",
+  "commit": "e0e937c014a1a07eacbffcf3a7fe71bdcfa7b4a2",
+  "version": "1.2.8",
+  "licenseReview": "Upstream code license not present; verify permission before distribution. Preserve assets/ARTWORK.md and assets/audio/SOURCES.md.",
+  "modifications": [
+    "app.js: Box save adapter, authoritative replacement, per-view audio ownership and host settings refresh",
+    "audio.js: enable a shared sound preference without resuming a pond that cannot play yet",
+    "app.js / style.css: restore the documented meal leaderboard as a sort toggle in the koi collection",
+    "box-bridge.js / index.html: request the current Box snapshot before starting the original pond",
+    "src/DeskBox.MoYuHost: adapted upstream Windows wallpaper and panel; Box owns process lifetime, persistence and account access"
+  ]
+}

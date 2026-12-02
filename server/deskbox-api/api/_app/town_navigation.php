@@ -126,6 +126,8 @@ function town_navigation_fixed_semantics(int $x, int $y): array
 /** Return the highest-priority object navigation semantic covering a tile. */
 function town_navigation_object_semantics(PDO $pdo, int $x, int $y): ?array
 {
+    $backgroundFilter = town_asset_has_sort_mode_column($pdo)
+        ? " AND COALESCE(i.sort_mode,'')<>'background'" : '';
     try {
         $query = $pdo->prepare('SELECT o.asset_id, i.navigation_json FROM town_objects o '
             . 'LEFT JOIN town_asset_items i ON i.asset_id=o.asset_id '
@@ -133,7 +135,7 @@ function town_navigation_object_semantics(PDO $pdo, int $x, int $y): ?array
             . 'AND o.tile_x<=:x AND o.tile_y<=:y '
             . 'AND o.tile_x+JSON_EXTRACT(o.footprint_json,\'$.width\')>:x2 '
             . 'AND o.tile_y+JSON_EXTRACT(o.footprint_json,\'$.height\')>:y2 '
-            . 'ORDER BY o.layer DESC, o.object_id LIMIT 1');
+            . $backgroundFilter . ' ORDER BY o.layer DESC, o.object_id LIMIT 1');
         $query->execute([':world' => SHARED_TOWN_WORLD_ID, ':x' => $x, ':y' => $y, ':x2' => $x, ':y2' => $y]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
         if (is_array($row)) return town_navigation_normalize_semantics($row['navigation_json'] ?? null);
@@ -147,7 +149,8 @@ function town_navigation_object_semantics(PDO $pdo, int $x, int $y): ?array
         try {
             $query = $pdo->prepare('SELECT o.asset_id,o.tile_x,o.tile_y,o.footprint_json,i.navigation_json FROM town_objects o '
                 . 'LEFT JOIN town_asset_items i ON i.asset_id=o.asset_id '
-                . 'WHERE o.world_id=:world AND o.deleted_at IS NULL ORDER BY o.layer DESC, o.object_id');
+                . 'WHERE o.world_id=:world AND o.deleted_at IS NULL'
+                . $backgroundFilter . ' ORDER BY o.layer DESC, o.object_id');
             $query->execute([':world' => SHARED_TOWN_WORLD_ID]);
             foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $footprint = town_navigation_json($row['footprint_json'] ?? null);

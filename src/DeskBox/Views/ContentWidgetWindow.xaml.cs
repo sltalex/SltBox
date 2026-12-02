@@ -1403,7 +1403,7 @@ IsHideAnimationRunning = true;
 
     private void UpdateWindowOcclusion()
     {
-        if (IsClosing || CurrentContent?.WidgetKind != WidgetKind.Aquarium)
+        if (IsClosing || CurrentContent?.WidgetKind is not (WidgetKind.Aquarium or WidgetKind.MoYu))
         {
             if (_windowOccluded)
             {
@@ -1421,13 +1421,13 @@ IsHideAnimationRunning = true;
         }
 
         _windowOccluded = occluded;
-        App.Log($"[Aquarium] Window occlusion changed occluded={occluded} hwnd=0x{HWnd.ToInt64():X}");
+        App.Log($"[{CurrentContent.WidgetKind}] Window occlusion changed occluded={occluded} hwnd=0x{HWnd.ToInt64():X}");
         _contentHost.OnWindowOcclusionChanged(occluded);
     }
 
     private void UpdateOcclusionMonitoringTimer(IWidgetContent content)
     {
-        if (content.WidgetKind != WidgetKind.Aquarium || IsClosing)
+        if (content.WidgetKind is not (WidgetKind.Aquarium or WidgetKind.MoYu) || IsClosing)
         {
             _occlusionTimer?.Stop();
             _occlusionTimerRunning = false;

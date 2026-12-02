@@ -5,8 +5,7 @@ import vm from 'node:vm';
 // Exercise the actual WebView bridge handlers with rendering stubs. Phaser
 // physics and collision geometry are covered separately by verify-town-prototype.
 const base=new URL('../src/DeskBox/Assets/Tree/TownPrototype/',import.meta.url);
-const rulesCode=await readFile(new URL('town-rules.js',base),'utf8');
-const rules=await import(`data:text/javascript;base64,${Buffer.from(rulesCode).toString('base64')}`);
+const rules=await import(new URL('town-rules.js',base));
 const realtimeCode=await readFile(new URL('town-realtime.js',base),'utf8');
 const realtime=await import(`data:text/javascript;base64,${Buffer.from(realtimeCode).toString('base64')}`);
 const catalog=JSON.parse(await readFile(new URL('catalog.json',base),'utf8'));

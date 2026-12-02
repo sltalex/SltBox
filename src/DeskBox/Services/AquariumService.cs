@@ -85,6 +85,15 @@ internal sealed class AquariumService : IAsyncDisposable
     internal Task<bool> InitializeAsync(CancellationToken cancellationToken = default) =>
         MutateAsync("initialize", null, null, null, 0, cancellationToken);
 
+    internal Task<bool> RefreshAfterFruitSaleAsync(string ownerId, CancellationToken cancellationToken = default) =>
+        RunAsync(async (identity, version, token) =>
+        {
+            AquariumState state = await ReadCloudStateAsync(identity, version, token);
+            Update(identity, version, token, () => { State = state; IsOffline = false; });
+            await SaveCacheAsync(identity, version, token);
+            return true;
+        }, cancellationToken, expectedIdentity: ownerId);
+
     internal Task<bool> BuyAsync(string itemId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(itemId);
@@ -179,7 +188,8 @@ internal sealed class AquariumService : IAsyncDisposable
         return success;
     }, cancellationToken);
 
-    private async Task<bool> RunAsync(Func<string, long, CancellationToken, Task<bool>> action, CancellationToken cancellationToken)
+    private async Task<bool> RunAsync(Func<string, long, CancellationToken, Task<bool>> action,
+        CancellationToken cancellationToken, string? expectedIdentity = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
@@ -187,6 +197,7 @@ internal sealed class AquariumService : IAsyncDisposable
         string? identity;
         long version;
         lock (_identityGate) { identity = _identity; version = _identityVersion; }
+        if (expectedIdentity is not null && identity != expectedIdentity) return false;
         if (identity is null || !IsAvailable) { ErrorCode = "sign_in_required"; return false; }
         await _gate.WaitAsync(token);
         try
@@ -289,12 +300,7 @@ internal sealed class AquariumService : IAsyncDisposable
         using JsonDocument catalogBody = await ReadDocumentAsync(catalogResponse, token);
         IReadOnlyList<AquariumCatalogItem> catalog = AquariumJson.ReadCatalog(catalogBody.RootElement.GetProperty("items"));
         int catalogVersion = catalogBody.RootElement.GetProperty("catalog_version").GetInt32();
-        CheckIdentity(identity, version, token);
-        using HttpResponseMessage stateResponse = await _api.SendAsync(HttpMethod.Get, "../aquarium/state.php", null, null, token);
-        CheckIdentity(identity, version, token);
-        if (!stateResponse.IsSuccessStatusCode) throw await ReadErrorAsync(stateResponse, token);
-        using JsonDocument stateBody = await ReadDocumentAsync(stateResponse, token);
-        AquariumState state = AquariumJson.ReadState(stateBody.RootElement);
+        AquariumState state = await ReadCloudStateAsync(identity, version, token);
         Update(identity, version, token, () =>
         {
             State = state;
@@ -306,6 +312,16 @@ internal sealed class AquariumService : IAsyncDisposable
             ErrorCode = PendingScene is null ? null : "scene_conflict";
         });
         App.Log($"[Aquarium] Cloud state initialized={state.Initialized} inventory={state.Inventory.Count} scene={state.Scene.Count} version={state.SceneVersion}");
+    }
+
+    private async Task<AquariumState> ReadCloudStateAsync(string identity, long version, CancellationToken token)
+    {
+        CheckIdentity(identity, version, token);
+        using HttpResponseMessage response = await _api.SendAsync(HttpMethod.Get, "../aquarium/state.php", null, null, token);
+        CheckIdentity(identity, version, token);
+        if (!response.IsSuccessStatusCode) throw await ReadErrorAsync(response, token);
+        using JsonDocument body = await ReadDocumentAsync(response, token);
+        return AquariumJson.ReadState(body.RootElement);
     }
 
     private static bool MatchesPending(byte[] command, string action, string? itemId, string? packInstanceId,

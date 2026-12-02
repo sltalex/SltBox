@@ -1,4 +1,4 @@
-import { clone, validateLayout, validatePlacement, playerCanStand, findStandingPosition } from './town-rules.js';
+import { clone, validateLayout, validatePlacement, playerCanStand, findStandingPosition } from './town-rules.js?v=20261129-background-walk1';
 import { mergePresenceDelta, expirePresence, presencePosition, mergeNpcDelta } from './town-realtime.js';
 import { createResidents } from './town-residents.js';
 import { assetSortMode, objectDepth, splitDisplaySegments, splitSegmentDepth, splitSegmentLayout, TOWN_LAYER_STEP, TOWN_PLAYER_LAYER, TOWN_TERRAIN_DEPTH } from './town-depth.js?v=20261120-npc-humanization1';

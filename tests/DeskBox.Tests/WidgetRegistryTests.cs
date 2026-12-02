@@ -6,6 +6,22 @@ namespace DeskBox.Tests;
 public sealed class WidgetRegistryTests
 {
     [Fact]
+    public void SavedEnabledPondOnlyRestoresWhileGrayTestAccessIsGranted()
+    {
+        bool allowed = false;
+        var registry = new WidgetRegistry([new(WidgetKind.MoYu, true, true)], isMoYuAvailable: () => allowed);
+        var settings = new AppSettings();
+        var widget = new WidgetConfig { WidgetKind = WidgetKind.MoYu };
+        FeatureWidgetSettings.SetEnabled(settings, WidgetKind.MoYu, true);
+        Assert.False(registry.IsAvailableForSession(widget, settings));
+        allowed = true;
+        Assert.True(registry.IsAvailableForSession(widget, settings));
+        allowed = false;
+        Assert.False(registry.IsAvailableForSession(widget, settings));
+        Assert.True(FeatureWidgetSettings.IsEnabled(settings, WidgetKind.MoYu));
+    }
+
+    [Fact]
     public void SevenPaws_EnableStateSurvivesSettingsRoundTripAndGatesWindowRestore()
     {
         var settings = new AppSettings();

@@ -1,4 +1,4 @@
-﻿﻿using DeskBox.Models;
+using DeskBox.Models;
 using DeskBox.Helpers;
 using DeskBox.Contracts;
 using DeskBox.Controls.WidgetContents;
@@ -629,6 +629,10 @@ public sealed partial class WidgetManager
                 async _ => await CreateSingletonContentFeatureWidgetAsync(WidgetKind.Calendar),
                 (enabled, reveal) => SetContentFeatureWidgetEnabledAsync(WidgetKind.Calendar, enabled, reveal),
                 () => HideAndCloseFeatureWidgetAsync(WidgetKind.Calendar)),
+            new(WidgetKind.MoYu,
+                async _ => { var widget = await CreateSingletonContentFeatureWidgetAsync(WidgetKind.MoYu); await ApplyMoYuStateAsync(true); return widget; },
+                (enabled, reveal) => SetMoYuEnabledAsync(enabled, reveal),
+                () => _ = CloseDisabledMoYuAsync()),
             new(
                 WidgetKind.SevenPaws,
                 OpenSevenPawsDesktopAsync,
@@ -709,6 +713,14 @@ public sealed partial class WidgetManager
                     request.CancellationToken)),
             new(
                 WidgetKind.Aquarium,
+                async request => await CreateContentWidgetFromConfigAsync(
+                    request.Config,
+                    request.KeepPreparedForAnimation,
+                    request.RevealAfterCreate,
+                    request.ShowRaisedWhileInitializing,
+                    request.CancellationToken)),
+            new(
+                WidgetKind.MoYu,
                 async request => await CreateContentWidgetFromConfigAsync(
                     request.Config,
                     request.KeepPreparedForAnimation,
@@ -960,6 +972,8 @@ public sealed partial class WidgetManager
         // complete restore pass has settled so a group cannot silently lose
         // its surface during startup.
         await RestoreVisibleWidgetGroupsAsync();
+        _moYuStartupRestoreCompleted = true;
+        if (GetFeatureWidgetEnabledState(WidgetKind.MoYu)) await ApplyMoYuStateAsync(true);
 
         if (GetFeatureWidgetEnabledState(WidgetKind.SevenPaws))
         {
@@ -1762,6 +1776,7 @@ public sealed partial class WidgetManager
     /// </summary>
     public async Task RemoveWidgetAsync(string widgetId, WidgetRemovalAction removalAction = WidgetRemovalAction.RemoveWidgetOnly)
     {
+        await DesktopMappingService.For(_settingsService).RemoveWidgetAsync(widgetId);
         var config = FindConfig(widgetId);
         if (config is not null)
         {
@@ -2288,6 +2303,7 @@ public sealed partial class WidgetManager
     public void CloseAll()
     {
         _sevenPawsService?.Stop();
+        if (_moYuAccess is { } access) access.Changed -= OnMoYuAccessChanged;
         CancelAllWidgetSurfaceSwitches();
         StopTrayLayerRestoreMonitor();
         DisposeWidgetDetachPlacementPreview();
@@ -2460,6 +2476,7 @@ public sealed partial class WidgetManager
             WidgetKind.Glance => (360, 260),
             WidgetKind.Tree => (300, 340),
             WidgetKind.Aquarium => (420, 300),
+            WidgetKind.MoYu => (960, 600),
             WidgetKind.SystemMonitor => (380, 320),
             WidgetKind.DingTalkGroupDocs => (420, 460),
             WidgetKind.Calendar => (380, 460),
@@ -2636,6 +2653,8 @@ public sealed partial class WidgetManager
                 }
 
                 closedConfig.IsVisible = false;
+                foreach (string closedId in registeredIds)
+                    _ = DesktopMappingService.For(_settingsService).RemoveWidgetAsync(closedId);
                 SetWidgetGroupVisibility(closedConfig, isVisible: false);
                 _settingsService.SaveDebounced();
             };

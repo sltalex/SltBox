@@ -86,7 +86,7 @@ function pet_event(PDO $db, string $sender, string $recipient, string $kind, int
     pets_query($db,'INSERT INTO pet_events VALUES(?,?,?,?,?)',[auth_random_id(),$sender,$recipient,$kind,$now]);
 }
 function pet_care_action(PDO $db, string $id, string $op, array $body, int $now): bool {
-    if (!in_array($op,['buy','feed','play','equip','celebrate'],true)) return false;
+    if (!in_array($op,['buy','feed','feed_fish','play','equip','celebrate'],true)) return false;
     $care=pet_care_ensure($db,$id,$now);
     if ($op==='celebrate') {
         if ((int)$care['experience']<50) pets_error('升到 Lv.2 后解锁开心转圈。',409);
@@ -106,6 +106,13 @@ function pet_care_action(PDO $db, string $id, string $op, array $body, int $now)
             pets_query($db,'INSERT INTO pet_inventory VALUES(?,?,1)',[$id,$item['id']]);
         }
         return true;
+    }
+    if ($op==='feed_fish') {
+        if ((int)$care['hunger']>=100) pets_error('小猫已经吃饱啦，晚点再喂。',409);
+        $spent=pets_query($db,'UPDATE pet_profiles SET coins=coins-1 WHERE user_id=? AND coins>=1',[$id]);
+        if ($spent->rowCount()!==1) pets_error('鱼干不足，签到或完成共同专注可以获得鱼干。',409);
+        pets_query($db,'UPDATE pet_care SET hunger=?,mood=?,experience=experience+5 WHERE user_id=?',[min(100,(int)$care['hunger']+10),min(100,(int)$care['mood']+2),$id]);
+        pet_event($db,$id,$id,'feed_fish',$now); return true;
     }
     if ($op==='feed') {
         if ((int)$care['hunger']>=100) pets_error('小猫已经吃饱啦，晚点再喂。',409);

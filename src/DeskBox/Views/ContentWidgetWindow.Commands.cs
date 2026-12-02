@@ -158,8 +158,9 @@ public sealed partial class ContentWidgetWindow
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         // A feature member inside a group is only the current Surface page.
-        // Closing hides the group and must not disable the global feature.
-        if (App.Current.WidgetManager?.GetWidgetGroupPresentation(_config.Id) is not null)
+        // Closing hides the group, except for MoYu, which can close just its grid.
+        if (_config.WidgetKind != WidgetKind.MoYu &&
+            App.Current.WidgetManager?.GetWidgetGroupPresentation(_config.Id) is not null)
         {
             HideWindow();
             return;
@@ -173,7 +174,7 @@ public sealed partial class ContentWidgetWindow
                 new WidgetCompactConfirmationOptions(
                     localization.Format("Widget.FeatureWidget.DisableConfirmTitle", _config.Name),
                     localization.T("Widget.FeatureWidget.Disable"),
-                    async () => await DisableCurrentFeatureWidgetAsync(widgetManager))
+                    async () => await CloseCurrentFeatureWidgetAsync(widgetManager))
                 {
                     Message = localization.T("Widget.FeatureWidget.DisableConfirmNote"),
                     MessageGlyph = "\uE946",
@@ -677,7 +678,7 @@ public sealed partial class ContentWidgetWindow
                     _isCloseWidgetPending = true;
                     try
                     {
-                        await DisableCurrentFeatureWidgetAsync(widgetManager);
+                        await CloseCurrentFeatureWidgetAsync(widgetManager);
                     }
                     finally
                     {
@@ -692,15 +693,16 @@ public sealed partial class ContentWidgetWindow
             });
     }
 
-    private Task DisableCurrentFeatureWidgetAsync(WidgetManager widgetManager)
-    {
-        return _config.WidgetKind == WidgetKind.Glance
-            ? widgetManager.SetGlanceWidgetInstanceEnabledAsync(_config.Id, enabled: false)
-            : widgetManager.SetFeatureWidgetEnabledAsync(
+    private Task CloseCurrentFeatureWidgetAsync(WidgetManager widgetManager) =>
+        _config.WidgetKind switch
+        {
+            WidgetKind.MoYu => widgetManager.CloseMoYuGridAsync(_config.Id),
+            WidgetKind.Glance => widgetManager.SetGlanceWidgetInstanceEnabledAsync(_config.Id, enabled: false),
+            _ => widgetManager.SetFeatureWidgetEnabledAsync(
                 _config.WidgetKind,
                 enabled: false,
-                reveal: false);
-    }
+                reveal: false)
+        };
 
     private MenuFlyout CreateFileWidgetCloseFlyout(
         WidgetManager widgetManager)

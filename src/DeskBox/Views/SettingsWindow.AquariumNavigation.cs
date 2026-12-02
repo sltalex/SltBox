@@ -8,12 +8,15 @@ public sealed partial class SettingsWindow
     private bool HasAquariumAccess => _aquariumService.IsAvailable;
     private static bool IsAquariumRoute(string sectionTag) =>
         sectionTag is "AquariumSettings" or "Backpack" or "AquariumStore";
-    private bool CanAccessSettingsRoute(string sectionTag) => !IsAquariumRoute(sectionTag) || HasAquariumAccess;
+    private bool CanAccessSettingsRoute(string sectionTag) =>
+        (!IsAquariumRoute(sectionTag) || HasAquariumAccess) &&
+        (sectionTag != "MoYuSettings" || _grayTestAccess.IsAllowed);
 
     private void InitializeAquariumNavigation()
     {
         _authSession.SessionChanged += OnAquariumAccessChanged;
         _aquariumService.Changed += OnAquariumAccessChanged;
+        _grayTestAccess.Changed += OnAquariumAccessChanged;
         RefreshAquariumNavigation();
     }
 
@@ -25,6 +28,8 @@ public sealed partial class SettingsWindow
         bool hasAccess = HasAquariumAccess;
         if (!hasAccess && IsAquariumRoute(_currentSettingsSection))
             NavigateToSettingsSection("General");
+        if (!_grayTestAccess.IsAllowed && _currentSettingsSection == "MoYuSettings")
+            NavigateToSettingsSection("FeatureWidgets");
 
         if (hasAccess)
         {

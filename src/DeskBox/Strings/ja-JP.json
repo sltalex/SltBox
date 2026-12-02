@@ -915,7 +915,7 @@
   "Widget.DragOutTip.AfterCopy.NoModifiers": "コピーしました",
   "Widget.DragOutTip.AfterMove": "移動しました。ドラッグ中に Ctrl を押すとコピーできます",
   "Widget.DragOutTip.AfterMove.NoModifiers": "移動しました",
-  "Settings.DropAction.Description": "元ファイルをコピーまたは移動するか、Windows 既定に従う",
+  "Settings.DropAction.Description": "コピー、移動、Windows の既定動作、またはファイルを移動せずにデスクトップアイコンをマッピングします。",
   "Settings.DropAction.Move": "移動",
   "Settings.DropAction.Copy": "コピー",
   "Settings.AttachmentStorageMode.Title": "添付ファイルの保存方法",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "果物を収穫キューに追加しました。バックグラウンドで送信します。",
   "Tree.SyncCalibratingCountdown": "木のデータを同期調整中（試行 {0}/{1}、残り {2} 秒）…",
   "Tree.SyncCalibrateRetry": "同期がタイムアウトしました。{0}/{1} 回目を再試行しています…",
-  "Tree.SyncCalibrateNetworkFailed": "複数回試行しても同期できませんでした。ネットワークを確認するか、木の異常修復を実行してください。"
+  "Tree.SyncCalibrateNetworkFailed": "複数回試行しても同期できませんでした。ネットワークを確認するか、木の異常修復を実行してください。",
+  "Settings.DropAction.DesktopMap": "Desktop mapping (hide icons only)",
+  "Widget.DesktopMapping.DesktopOnly": "Desktop mapping accepts only files and folders directly on the desktop. Originals stay at their desktop paths.",
+  "Widget.DesktopMapping.RootOnly": "Drop on the widget background. Desktop mappings cannot be placed inside subfolders.",
+  "Widget.DesktopMapping.MixedSelection": "Drag mapped items and regular files separately.",
+  "Widget.DesktopMapping.Failed": "Desktop mapping could not finish. Original files remain in place.",
+  "Widget.DesktopMapping.Completed": "Mapped to the widget. Original files remain at their desktop paths.",
+  "Widget.DesktopMapping.Restore": "Restore to desktop",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { COATS } from "./pet/coats";
 import { defaultSettings } from "./defaults";
+import { createColorPicker } from "./colorPicker";
 import type { AppSettings, CatPattern, CatSpot, CustomCat } from "./types";
 
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
@@ -74,6 +75,8 @@ type ColorSlot = keyof Pick<CustomCat, "fur" | "patch" | "accent" | "eye" | "eye
 
 let settings: AppSettings = { ...defaultSettings };
 let customCats: CustomCat[] = [];
+const pendingCatSaves = new Map<string, CustomCat>();
+let catSaveQueue = Promise.resolve();
 let coatGridKey = "";
 let deleteArmedAt = 0;
 let appVersion = "dev";
@@ -461,12 +464,31 @@ const COLOR_SWATCHES = [
 
 const colorPopup = document.createElement("div");
 colorPopup.className = "color-popup hidden";
-colorPopup.innerHTML = `<div class="color-grid"></div><input class="color-hex" type="text" maxlength="7" spellcheck="false" aria-label="颜色值" />`;
+colorPopup.innerHTML = `<div class="color-picker"></div><div class="color-grid"></div><input class="color-hex" type="text" maxlength="7" spellcheck="false" aria-label="颜色值" />`;
 document.body.appendChild(colorPopup);
 const colorGrid = colorPopup.querySelector<HTMLDivElement>(".color-grid")!;
 const colorHex = colorPopup.querySelector<HTMLInputElement>(".color-hex")!;
 
 let colorSlot: ColorSlot | null = null;
+let colorCatId = "";
+let colorDraft: string | null = null;
+const colorPicker = createColorPicker(colorPopup.querySelector<HTMLDivElement>(".color-picker")!, previewColor, commitColor);
+
+function previewColor(hex: string) {
+  colorHex.value = hex;
+  colorDraft = hex;
+  const dot = colorSlotButtons.find(button => button.dataset.slot === colorSlot)?.querySelector<HTMLElement>(".color-dot");
+  if (dot) dot.style.background = hex;
+}
+
+function commitColor(hex: string) {
+  const cat = activeCat();
+  if (!colorSlot || !cat || cat.id !== colorCatId) return;
+  colorDraft = null;
+  colorHex.value = hex;
+  if (cat[colorSlot].toLowerCase() === hex.toLowerCase()) return;
+  void saveActiveCat({ [colorSlot]: hex } as Partial<CustomCat>);
+}
 
 for (const swatch of COLOR_SWATCHES) {
   const option = document.createElement("button");
@@ -479,15 +501,18 @@ for (const swatch of COLOR_SWATCHES) {
 
 function closeColorPopup() {
   if (!colorSlot) return;
+  colorPicker.stop();
+  applyColorHex();
   colorSlot = null;
+  colorDraft = null;
   colorPopup.classList.add("hidden");
 }
 
 function pickColor(hex: string) {
   if (!colorSlot) return;
-  const slot = colorSlot;
+  colorPicker.setHex(hex);
+  commitColor(hex);
   closeColorPopup();
-  saveActiveCat({ [slot]: hex } as Partial<CustomCat>);
 }
 
 function openColorPopup(button: HTMLButtonElement, slot: ColorSlot) {
@@ -500,7 +525,9 @@ function openColorPopup(button: HTMLButtonElement, slot: ColorSlot) {
   }
   closeColorPopup();
   colorSlot = slot;
+  colorCatId = cat.id;
   colorHex.value = cat[slot];
+  colorPicker.setHex(cat[slot]);
   colorPopup.classList.remove("hidden");
   const rect = button.getBoundingClientRect();
   const width = colorPopup.offsetWidth;
@@ -516,15 +543,24 @@ function openColorPopup(button: HTMLButtonElement, slot: ColorSlot) {
 colorHex.addEventListener("keydown", (e) => {
   if (e.key === "Enter") colorHex.blur();
 });
-colorHex.addEventListener("change", () => {
+function applyColorHex() {
+  if (!colorSlot || activeCat()?.id !== colorCatId) return;
   const raw = colorHex.value.trim();
   const hex = raw.startsWith("#") ? raw : `#${raw}`;
   const cat = activeCat();
   if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
-    pickColor(hex.toLowerCase());
+    colorPicker.setHex(hex.toLowerCase());
+    commitColor(hex.toLowerCase());
   } else if (colorSlot && cat) {
-    colorHex.value = cat[colorSlot];
+    const fallback = colorDraft ?? cat[colorSlot];
+    colorPicker.setHex(fallback);
+    commitColor(fallback);
   }
+}
+colorHex.addEventListener("change", applyColorHex);
+colorHex.addEventListener("input", () => {
+  const hex = colorHex.value.startsWith("#") ? colorHex.value : `#${colorHex.value}`;
+  if (/^#[0-9a-f]{6}$/i.test(hex)) colorPicker.setHex(hex);
 });
 
 function activeCat(): CustomCat | null {
@@ -645,6 +681,7 @@ function flushReminderInputs() {
 function hide() {
   flushReminderInputs();
   closeDropdown();
+  closeColorPopup();
   if (isTauri) {
     void invoke("close_settings");
   } else {
@@ -796,16 +833,22 @@ async function saveActiveCat(patch: Partial<CustomCat>) {
   if (index >= 0) customCats[index] = next;
   syncControls();
   if (!isTauri) return;
-  try {
-    const saved = await invoke<CustomCat>("save_custom_cat", { cat: next, activate: true });
-    const i = customCats.findIndex((c) => c.id === saved.id);
-    if (i >= 0) customCats[i] = saved;
-    else customCats.push(saved);
-    if (settings.coat !== saved.id) settings = { ...settings, coat: saved.id };
-    syncControls();
-  } catch {
-    // Keep the local state; the next save retries.
-  }
+  pendingCatSaves.set(cat.id, next);
+  catSaveQueue = catSaveQueue.then(async () => {
+    // Coalesce rapid picks and keep older responses from replacing the latest edit.
+    if (pendingCatSaves.get(cat.id) !== next) return;
+    try {
+      const saved = await invoke<CustomCat>("save_custom_cat", { cat: next, activate: false });
+      if (pendingCatSaves.get(cat.id) !== next) return;
+      pendingCatSaves.delete(cat.id);
+      const i = customCats.findIndex((c) => c.id === saved.id);
+      if (i >= 0) customCats[i] = saved;
+      syncControls();
+    } catch {
+      // Keep the local state; the next save retries.
+    }
+  });
+  await catSaveQueue;
 }
 
 async function createCat() {
@@ -839,6 +882,8 @@ async function createCat() {
 async function removeActiveCat() {
   const cat = activeCat();
   if (!cat) return;
+  await catSaveQueue;
+  pendingCatSaves.delete(cat.id);
   customCats = customCats.filter((c) => c.id !== cat.id);
   if (settings.coat === cat.id) settings = { ...settings, coat: "tuxedo" };
   syncControls();
@@ -1242,7 +1287,7 @@ async function boot() {
       syncControls();
     });
     await listen<CustomCat[]>("cat-cats", (ev) => {
-      customCats = ev.payload;
+      customCats = ev.payload.map(cat => pendingCatSaves.get(cat.id) ?? cat);
       syncControls();
     });
   }
@@ -1264,7 +1309,10 @@ async function boot() {
     }
     hide();
   });
-  window.addEventListener("blur", flushReminderInputs);
+  window.addEventListener("blur", () => {
+    flushReminderInputs();
+    closeColorPopup();
+  });
   document.addEventListener("pointerdown", (e) => {
     const target = e.target as Node;
     if (openSelect && !(dropdownPopup.contains(target) || openSelect.contains(target))) {

@@ -281,13 +281,15 @@ public sealed class FileSettingsEditorTests : IDisposable
         (_, _, ManagedStorageSettingsViewModel storage) = CreateEditors(_root);
 
         SettingsOption[] options = [.. storage.AvailableDropActionOptions];
-        Assert.Equal(3, options.Length);
+        Assert.Equal(4, options.Length);
         Assert.Equal(ManagedDropActions.Copy, options[0].Value);
         Assert.Equal(ManagedDropActions.Move, options[1].Value);
         Assert.Equal(ManagedDropActions.FollowWindows, options[2].Value);
         Assert.Equal("Settings.DropAction.Copy", options[0].DisplayName);
         Assert.Equal("Settings.DropAction.Move", options[1].DisplayName);
         Assert.Equal("Settings.DropAction.System", options[2].DisplayName);
+        Assert.Equal(ManagedDropActions.DesktopMap, options[3].Value);
+        Assert.Equal("Settings.DropAction.DesktopMap", options[3].DisplayName);
     }
 
     [Fact]

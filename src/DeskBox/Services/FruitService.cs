@@ -11,6 +11,7 @@ internal sealed class FruitService : IAsyncDisposable
 {
     private readonly IAuthSession _auth;
     private readonly IAuthenticatedAccountApi _api;
+    private readonly AquariumService? _aquarium;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _stateGate = new();
     private readonly Dictionary<(string FruitId, long Quantity), string> _pendingSales = new();
@@ -18,7 +19,14 @@ internal sealed class FruitService : IAsyncDisposable
         ? Path.Combine(DeskBoxDataPathService.Current.DataDirectory, "fruit", $"fruit-state-account-{AccountBackupFileCatalog.SafeAccountId(user.Id)}.json")
         : null;
     private readonly Dictionary<long, string> _pendingPicks = new();
-    internal FruitService(IAuthSession auth, IAuthenticatedAccountApi api) { _auth = auth; _api = api; _auth.SessionChanged += OnSessionChanged; TryLoadCache(); }
+    internal FruitService(IAuthSession auth, IAuthenticatedAccountApi api, AquariumService? aquarium = null)
+    {
+        _auth = auth;
+        _api = api;
+        _aquarium = aquarium;
+        _auth.SessionChanged += OnSessionChanged;
+        TryLoadCache();
+    }
     internal event Action? Changed;
     internal IReadOnlyList<FruitCatalogItem> Catalog { get; private set; } = Array.Empty<FruitCatalogItem>();
     internal IReadOnlyList<FruitInventoryItem> Inventory { get; private set; } = Array.Empty<FruitInventoryItem>();
@@ -118,7 +126,11 @@ internal sealed class FruitService : IAsyncDisposable
             if (_auth.CurrentUser?.Id != ownerId) return false;
             _pendingSales.Remove(sale);
         }
-        await RefreshAsync(cancellationToken); return true;
+        // Balance and transaction history come from the shared account wallet,
+        // not the fruit inventory endpoint. A failed read cannot undo a sale.
+        await Task.WhenAll(RefreshAsync(cancellationToken),
+            _aquarium?.RefreshAfterFruitSaleAsync(ownerId, cancellationToken) ?? Task.CompletedTask);
+        return true;
     }
 
     internal async Task<(bool Success, string FruitId, long Quantity)> PickAsync(long pendingId, string? expectedFruitId = null, CancellationToken cancellationToken = default)

@@ -29,6 +29,7 @@ public partial class WidgetViewModel
         try
         {
             EnsureFolderBackedConfig();
+            await DesktopMappings.InitializeAsync();
             cancellationToken.ThrowIfCancellationRequested();
             MappedFolderPath = Config.MappedFolderPath;
             _mappedFolderTraversalPath = ResolveMappedFolderTraversalPath();
@@ -89,6 +90,26 @@ public partial class WidgetViewModel
         if (displayablePaths.Count == 0)
         {
             return [];
+        }
+
+        if (displayablePaths.Any(path => DesktopMappings.IsMapped(path)) &&
+            !displayablePaths.All(path => DesktopMappings.IsMapped(path)) &&
+            _settingsService.Settings.FileWidget.ManagedDropAction != SettingsService.ManagedDropActionDesktopMap)
+            throw new InvalidOperationException(_localizationService.T("Widget.DesktopMapping.MixedSelection"));
+
+        if (_settingsService.Settings.FileWidget.ManagedDropAction == SettingsService.ManagedDropActionDesktopMap ||
+            displayablePaths.All(path => DesktopMappings.IsMapped(path)))
+        {
+            if (!IsAtMappedRoot)
+                throw new InvalidOperationException(_localizationService.T("Widget.DesktopMapping.RootOnly"));
+            if (displayablePaths.Any(path => !DesktopMappingService.IsDesktopChild(path)))
+                throw new InvalidOperationException(_localizationService.T("Widget.DesktopMapping.DesktopOnly"));
+            await DesktopMappings.MapAsync(Config.Id, displayablePaths);
+            await ReloadFolderContentsAsync(CurrentFolderPath!, cancellationToken: cancellationToken);
+            if (preferredManualIndex.HasValue || preferredStackAnchor.HasValue)
+                await ApplyManualInsertionAsync(displayablePaths, preferredManualIndex ?? 0,
+                    activateManualSortOnSuccess, preferredStackAnchor);
+            return displayablePaths;
         }
 
         EnsureFolderBackedConfig();
@@ -482,6 +503,12 @@ public partial class WidgetViewModel
         bool useShellProgress = false,
         IntPtr ownerWindowHandle = default)
     {
+        if (DesktopMappings.IsMapped(item.Path, Config.Id))
+        {
+            int restored = await DesktopMappings.UnmapAsync([item.Path], Config.Id);
+            RemoveItemByPath(item.Path);
+            return restored;
+        }
         if (string.IsNullOrWhiteSpace(MappedFolderPath))
         {
             return 0;
@@ -522,6 +549,11 @@ public partial class WidgetViewModel
             return 0;
         }
 
+        var mappedTargets = targets.Where(item => DesktopMappings.IsMapped(item.Path, Config.Id)).ToArray();
+        int restoredCount = await DesktopMappings.UnmapAsync(mappedTargets.Select(item => item.Path), Config.Id);
+        foreach (var item in mappedTargets) { RemoveItemByPath(item.Path); targets.Remove(item); }
+        if (targets.Count == 0) return restoredCount;
+
         var operation = await _organizerService.MoveItemsBackToDesktopAsync(
             Config,
             Name,
@@ -543,7 +575,7 @@ public partial class WidgetViewModel
 
         RemoveStackMemberOverridePaths(movedSourcePaths);
 
-        return movedSourcePaths.Count;
+        return movedSourcePaths.Count + restoredCount;
     }
 
     public async Task RefreshFromConfigAsync()

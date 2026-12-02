@@ -1,4 +1,4 @@
-﻿﻿// Copyright (c) DeskBox. All rights reserved.
+// Copyright (c) DeskBox. All rights reserved.
 
 using DeskBox.Models;
 using DeskBox.Helpers;
@@ -375,6 +375,7 @@ public sealed partial class WidgetManager
             WidgetKind.Glance => "Glance.Title",
             WidgetKind.Tree => "Tree.Title",
             WidgetKind.Aquarium => "Aquarium.Title",
+            WidgetKind.MoYu => "MoYu.Title",
             WidgetKind.Tags => "Tags.Title",
             WidgetKind.SystemMonitor => "SystemMonitor.Title",
             WidgetKind.DingTalkGroupDocs => "DingTalkGroupDocs.Title",
@@ -413,6 +414,9 @@ public sealed partial class WidgetManager
             .FirstOrDefault(w => w.WidgetKind == kind && !IsDeleted(w.Id));
         if (existingConfig is not null)
         {
+            if (kind == WidgetKind.MoYu)
+                existingConfig.IsDisabled = false;
+
             await ShowWidgetAsync(existingConfig.Id, reveal: true, autoRestoreOnReveal: false);
             if (_contentWidgets.TryGetValue(existingConfig.Id, out var existing))
             {
@@ -434,6 +438,7 @@ public sealed partial class WidgetManager
                 WidgetKind.Glance => 360,
                 WidgetKind.Tree => 300,
                 WidgetKind.Aquarium => 420,
+                WidgetKind.MoYu => 960,
                 WidgetKind.SystemMonitor => 380,
                 WidgetKind.DingTalkGroupDocs => 420,
                 WidgetKind.Calendar => 380,
@@ -448,6 +453,7 @@ public sealed partial class WidgetManager
                 WidgetKind.Glance => 260,
                 WidgetKind.Tree => 340,
                 WidgetKind.Aquarium => 300,
+                WidgetKind.MoYu => 600,
                 WidgetKind.SystemMonitor => 320,
                 WidgetKind.DingTalkGroupDocs => 460,
                 WidgetKind.Calendar => 460,
@@ -458,6 +464,8 @@ public sealed partial class WidgetManager
         ApplyDefaultFeatureWidgetChromeMode(config, kind);
 
         MarkNeedsInitialPlacementIfDisplayUnusable(config);
+        if (kind == WidgetKind.MoYu && !config.NeedsInitialPlacement)
+            PlaceMoYuOnCurrentDisplay(config);
         _settingsService.Settings.Widgets.Add(config);
         await _settingsService.SaveAsync();
 

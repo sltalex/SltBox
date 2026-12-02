@@ -447,7 +447,9 @@ public sealed partial class FileSurfaceContent
     private FileItemMenuActions CreateFileItemMenuActions()
     {
         return new FileItemMenuActions(
-            CreateMenuItem,
+            (key, icon) => CreateMenuItem(key == "Widget.MoveBackToDesktop" &&
+                GetSelectedItems().Any(item => ViewModel.DesktopMappings.IsMapped(item.Path, WidgetId))
+                    ? "Widget.DesktopMapping.Restore" : key, icon),
             ActivateItemAsync,
             cut => RunAsync(
                 () => CopySelectionToClipboardAsync(cut)),

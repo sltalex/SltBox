@@ -58,6 +58,7 @@ internal sealed class SevenPawsDesktopService : IDisposable
             string root = Path.Combine(DeskBoxDataPathService.Current.RootPath, "seven-paws");
             DataRoot = account is null ? Path.Combine(root, "desktop") : Path.Combine(root, "accounts", Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(account)))[..24]);
             Directory.CreateDirectory(DataRoot);
+            DeleteInputActivity(DataRoot);
             string ownerPath = Path.Combine(root, "legacy-owner.json");
             if (account is not null && !File.Exists(ownerPath))
             {
@@ -133,6 +134,9 @@ internal sealed class SevenPawsDesktopService : IDisposable
     {
         if (account is null) return;
         JsonObject? snapshot = null;
+        DateTime snapshotReceived = DateTime.MinValue;
+        string? activityEpoch = null;
+        long activitySequence = -1;
         string message = "";
         int ticks = 10;
         string? resultId = null;
@@ -146,10 +150,24 @@ internal sealed class SevenPawsDesktopService : IDisposable
             {
                 string commandsRoot = Path.Combine(root, "social-commands");
                 string[] commands = Directory.Exists(commandsRoot) ? Directory.GetFiles(commandsRoot, "*.json").OrderBy(File.GetCreationTimeUtc).Take(32).ToArray() : [];
-                if (++ticks >= 5 || commands.Length > 0)
+                double serverNow = (snapshot?["server_time"]?.GetValue<long>() ?? 0) + Math.Max(0, (DateTime.UtcNow - snapshotReceived).TotalSeconds);
+                bool visiting = HasActiveVisit(snapshot, account, serverNow);
+                if (!visiting) DeleteInputActivity(root);
+                if (++ticks >= (visiting ? 1 : 5) || commands.Length > 0)
                 {
                     ticks = 0;
-                    snapshot = await RequestAsync(new JsonObject { ["action"] = "state", ["search"] = directorySearch }, account, token);
+                    var stateRequest = new JsonObject { ["action"] = "state", ["search"] = directorySearch };
+                    JsonObject? activity = visiting && snapshot?["capabilities"]?["visit_input"]?.GetValue<bool>() == true
+                        ? ReadInputActivity(root, account, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null;
+                    if (activity is not null && (activity["epoch"]!.GetValue<string>() != activityEpoch || activity["seq"]!.GetValue<long>() > activitySequence))
+                        stateRequest["activity"] = activity.DeepClone();
+                    snapshot = await RequestAsync(stateRequest, account, token);
+                    snapshotReceived = DateTime.UtcNow;
+                    if (stateRequest["activity"] is not null)
+                    {
+                        activityEpoch = activity!["epoch"]!.GetValue<string>();
+                        activitySequence = activity["seq"]!.GetValue<long>();
+                    }
                     if (token.IsCancellationRequested) break;
                     JsonObject me = snapshot["me"]!.AsObject();
                     JsonObject local = ReadOutfit(root);
@@ -214,6 +232,8 @@ internal sealed class SevenPawsDesktopService : IDisposable
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception error)
             {
+                snapshot = null;
+                DeleteInputActivity(root);
                 if (!token.IsCancellationRequested)
                 {
                     var offline = new JsonObject { ["connected"] = false, ["message"] = error is PetSocialException ? error.Message : "暂时无法连接猫咪服务，稍后自动重试。", ["result_id"] = resultId, ["result_message"] = resultMessage };
@@ -222,6 +242,42 @@ internal sealed class SevenPawsDesktopService : IDisposable
             }
             try { await Task.Delay(1000, token); } catch (OperationCanceledException) { break; }
         }
+    }
+
+    internal static bool HasActiveVisit(JsonObject? snapshot, string account, double serverNow)
+    {
+        if (!double.IsFinite(serverNow) || snapshot?["me"]?["user_id"]?.GetValue<string>() != account || snapshot?["sessions"] is not JsonArray sessions) return false;
+        return sessions.OfType<JsonObject>().Any(session => session["kind"]?.GetValue<string>() == "visit"
+            && session["status"]?.GetValue<string>() == "active" && session["expires_at"]?.GetValue<double>() > serverNow
+            && !string.IsNullOrEmpty(session["sender"]?.GetValue<string>()) && !string.IsNullOrEmpty(session["recipient"]?.GetValue<string>())
+            && session["sender"]?.GetValue<string>() != session["recipient"]?.GetValue<string>()
+            && (session["sender"]?.GetValue<string>() == account || session["recipient"]?.GetValue<string>() == account));
+    }
+
+    internal static JsonObject? ReadInputActivity(string root, string account, long now)
+    {
+        try
+        {
+            string path = Path.Combine(root, "input-activity.json");
+            if (!File.Exists(path) || new FileInfo(path).Length > 1024) return null;
+            JsonObject? record = ReadObject(path);
+            if (record?["user_id"]?.GetValue<string>() != account || record["updated_at"] is not JsonValue updatedValue || !updatedValue.TryGetValue<long>(out long updated)
+                || updated > now + 1 || now - updated >= 4 || record["activity"] is not JsonObject activity || activity.Count != 4
+                || activity.Any(pair => pair.Key is not ("epoch" or "seq" or "typing" or "mouse"))) return null;
+            string? epoch = activity["epoch"]?.GetValue<string>();
+            if (epoch is null || epoch.Length != 32 || !epoch.All(Uri.IsHexDigit)
+                || activity["seq"] is not JsonValue sequenceValue || !sequenceValue.TryGetValue<long>(out long sequence) || sequence is < 0 or > 9_007_199_254_740_991
+                || activity["typing"] is not JsonValue typingValue || !typingValue.TryGetValue<int>(out int typing) || typing is < 0 or > 8
+                || activity["mouse"] is not JsonValue mouseValue || !mouseValue.TryGetValue<int>(out int mouse) || mouse is < 0 or > 4) return null;
+            return (JsonObject)activity.DeepClone();
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static void DeleteInputActivity(string root)
+    {
+        try { SevenPawsFileStore.DeleteInputActivity(root); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private async Task<JsonObject> RequestAsync(JsonObject body, string account, CancellationToken token)

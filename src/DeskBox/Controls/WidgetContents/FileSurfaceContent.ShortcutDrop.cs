@@ -32,6 +32,10 @@ public sealed partial class FileSurfaceContent
             (destination.Length > 0 &&
              FileDropIntentPolicy.AreAllOnSameVolume(sourcePaths, destination));
         string action = _settingsService.Settings.ManagedDropAction;
+        if (action == SettingsService.ManagedDropActionDesktopMap ||
+            sourcePaths.Length > 0 && sourcePaths.All(path => ViewModel.DesktopMappings.IsMapped(path)))
+            return noOperationMetadata || supported.HasFlag(DataPackageOperation.Copy)
+                ? FileDropIntent.Copy : FileDropIntent.None;
         bool followWindows = string.Equals(
             action,
             SettingsService.ManagedDropActionFollowWindows,

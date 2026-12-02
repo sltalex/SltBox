@@ -1192,7 +1192,7 @@ public sealed partial class ContentWidgetWindow
         if (ActiveDeskBoxDragRegistry.TryMatch(
                 args.Paths,
                 out string? selfDragWidget,
-                out _))
+                out _) && !args.Paths.All(DesktopMappingService.IsMappedAnywhere))
         {
             // This drop came from our own file surface: the routed/internal
             // drag handling owns reorder, stack membership, launches and

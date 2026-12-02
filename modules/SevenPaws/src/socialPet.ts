@@ -1,8 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
 import { SevenPawsPet } from "./pet/sevenPaws";
 import { defaultSettings } from "./defaults";
 import { getSocial, type SocialState } from "./socialBridge";
 import type { AppSettings } from "./types";
+import { visitRoster, setVisitActivityState } from "./visitActivity";
+import type { CatInput } from "./types";
+import { VisitScene } from "./visitScene";
 import "./care.css";
 
 export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
@@ -22,6 +26,14 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
   let stopped = false;
   let polling = false;
   let needReminderAt = 0;
+  let visitReadyKey = "";
+  let visitReadyAt = 0;
+  let unlistenVisit: (() => void) | undefined;
+  void listen<{ key: string; ready: boolean }>("visit-presentation", event => {
+    visitReadyKey = event.payload.ready ? event.payload.key : "";
+    visitReadyAt = performance.now();
+    update();
+  }).then(unlisten => { if (stopped) unlisten(); else unlistenVisit = unlisten; });
   const poll = async () => {
     if (polling || stopped) return;
     polling = true;
@@ -44,7 +56,7 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
       stars.classList.toggle('pet-hearts',hearts);
       for(const star of stars.children) if(star.textContent!==(hearts?'♥':'✦')) star.textContent=hearts?'♥':'✦';
       if(!guest && state.connected && care && Date.now()>needReminderAt && (care.hunger<=25 || care.mood<=30)) {
-        notices.push(care.hunger<=25?'肚子有点饿啦，想吃小鱼饭':'想和你玩一会儿毛线球');needReminderAt=Date.now()+600000;
+        notices.push(care.hunger<=25?'肚子有点饿啦，想吃小鱼饭或鱼干':'想和你玩一会儿毛线球');needReminderAt=Date.now()+600000;
       }
       if (guest) {
         const visit = state.sessions?.find(s => s.kind === "visit" && s.status === "active" && s.recipient === state?.me?.user_id);
@@ -63,13 +75,13 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
             gift:`${e.sender_name ?? "另一只小猫"}送来了 3 鱼干`,
             visit_start:`${e.sender_name ?? "另一只小猫"}来串门啦`,
             focus_start:`和${e.sender_name ?? "另一只小猫"}开始一起专注`,
-            focus_done:"专注完成！+10 鱼干，+15 经验", feed:"开饭啦！+10 经验", play:"毛线球真好玩！+5 经验",
+            focus_done:"专注完成！+10 鱼干，+15 经验", feed:"开饭啦！+10 经验", feed_fish:"鱼干真好吃！+5 经验", play:"毛线球真好玩！+5 经验",
             reward_2:"升到 Lv.2！解锁开心转圈",reward_3:"升到 Lv.3！获得贴心伙伴名牌",reward_5:"升到 Lv.5！获得爱心环绕特效"
           };
           if(descriptions[e.kind] && (e.recipient===state.me?.user_id || e.sender===e.recipient)) notices.push(descriptions[e.kind]);
         }
         if (age>8 || age<0) continue;
-        if(['feed','play','celebrate'].includes(e.kind) && e.sender===visitor?.user_id) scene.performSocial(e.kind,Math.min(age,1.2));
+        if(['feed','feed_fish','play','celebrate'].includes(e.kind) && e.sender===visitor?.user_id) scene.performSocial(e.kind==='feed_fish'?'feed':e.kind,Math.min(age,1.2));
         if (e.kind === "wave" || e.kind === "highfive") {
           const incoming=state.sessions?.find(s=>s.kind==='visit' && s.status==='active' && s.recipient===state?.me?.user_id);
           if(!guest || (visitor && [e.sender,e.recipient].includes(visitor.user_id))) scene.performSocial(e.kind,Math.min(age,1.2),guest?1:incoming?-1:1);
@@ -82,12 +94,18 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
       if(notices.length>5) notices.splice(0,notices.length-5);
       if (seen.size > 200) { const keep = [...seen].slice(-100); seen.clear(); keep.forEach(id => seen.add(id)); }
       update();
-    } catch { label.hidden = true; }
+    } catch { state = undefined; update(); }
     finally { polling = false; }
   };
   function update() {
+    const now = (state?.server_time ?? 0) + (Date.now() - received) / 1000;
+    const roster = visitRoster(state, now);
+    const key = roster.length > 1 ? `${state!.me!.user_id}:visitors` : "";
+    setVisitActivityState(state, now);
+    const presented = !!key && key === visitReadyKey && performance.now() - visitReadyAt < 3000;
+    scene.setVisitHidden(presented, false);
+    document.body.classList.toggle("visit-away", roster.length > 1);
     if (!state?.connected) { label.hidden = true; return; }
-    const now = (state.server_time ?? 0) + (Date.now() - received) / 1000;
     if(Date.now()>=toastUntil) {
       const next=notices.shift(); toast.hidden=!next;
       if(next) { toast.textContent=next; toastUntil=Date.now()+6000; }
@@ -103,18 +121,53 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
   }
   const interval = setInterval(() => { void poll(); },1000);
   const timer = setInterval(update,500);
-  window.addEventListener("beforeunload", () => { stopped = true; clearInterval(interval); clearInterval(timer); });
+  window.addEventListener("beforeunload", () => { stopped = true; clearInterval(interval); clearInterval(timer); unlistenVisit?.(); });
   void poll();
 }
 
 export async function bootGuest(stage: HTMLDivElement) {
-  if (!await invoke<boolean>("is_win7_mode").catch(() => false)) document.body.classList.add("social-headroom");
-  const settings = await invoke<AppSettings>("get_settings").catch(() => defaultSettings);
-  const state = await getSocial();
-  const visit = state.sessions?.find(s => s.kind === "visit" && s.status === "active" && s.recipient === state.me?.user_id);
-  if (!visit) return;
-  const scene = new SevenPawsPet(stage, { ...settings, coat: visit.other.outfit.coat, showKeyLabels: false, purrPet: false, purrSleep: false }, visit.other.outfit.cats, () => {});
-  startSocialPresentation(scene, true);
-  window.addEventListener("resize", () => scene.refreshHitRegions());
-  window.addEventListener("beforeunload", () => scene.destroy());
+  document.body.classList.add("social-visit");
+  let scene: VisitScene | undefined;
+  let sceneKey = "";
+  let state: SocialState | undefined;
+  let serverTime = 0, received = performance.now();
+  let stopped = false, polling = false;
+  const now = () => serverTime + (performance.now() - received) / 1000;
+  const dispose = () => {
+    const key = sceneKey;
+    scene?.destroy(); scene = undefined; sceneKey = "";
+    if (key) void emit("visit-presentation", { key, ready: false }).catch(() => undefined);
+  };
+  const poll = async () => {
+    if (polling || stopped) return;
+    polling = true;
+    try {
+      state = await getSocial();
+      if (state.server_time !== serverTime) { serverTime = state.server_time ?? 0; received = performance.now(); }
+      const profiles = visitRoster(state, now());
+      if (profiles.length < 2 || !state.me) { dispose(); return; }
+      const settings = await invoke<AppSettings>("get_settings").catch(() => defaultSettings);
+      if (stopped || visitRoster(state, now()).length < 2) { dispose(); return; }
+      const key = `${state.me.user_id}:visitors`;
+      if (sceneKey !== key) {
+        dispose();
+        scene = new VisitScene(stage, profiles, settings, state.me.user_id);
+        sceneKey = key;
+      } else scene?.update(profiles, settings);
+      await scene?.ready();
+      if (stopped || sceneKey !== key || visitRoster(state, now()).length < 2) { dispose(); return; }
+      scene?.applyActivity(state, now());
+      if (!stopped && scene) await emit("visit-presentation", { key, ready: true });
+    } catch (error) {
+      dispose();
+      console.warn("Visit presentation waiting for recovery", error);
+    } finally { polling = false; }
+  };
+  const unlistenInput = await listen<CatInput>("cat-input", event => scene?.handleInput(event.payload));
+  const interval = setInterval(() => { void poll(); }, 500);
+  const expiry = setInterval(() => { if (visitRoster(state, now()).length < 2) dispose(); }, 250);
+  window.addEventListener("beforeunload", () => {
+    stopped = true; clearInterval(interval); clearInterval(expiry); unlistenInput(); dispose();
+  });
+  await poll();
 }

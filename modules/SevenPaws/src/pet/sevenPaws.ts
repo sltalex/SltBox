@@ -2,10 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AppSettings, CatInput, CustomCat, PawSide } from "../types";
 import { catAudio } from "../audio";
 import { buildCoatPalette, type CoatPalette } from "./catPalette";
+import type { VisitPose } from "../visitMotion";
 
 type Region = [number, number, number, number];
 
 interface RefCatApi {
+  setVisitPose(pose: VisitPose | null): void;
+  setVisitView(scale: number): void;
+  setInputEnabled(enabled: boolean): void;
   setInput(keys: Set<string>, buttons: Set<string>): void;
   tap(side: "Left" | "Right"): void;
   setOptions(options: Record<string, unknown>): void;
@@ -59,6 +63,9 @@ export class SevenPawsPet {
   private lastFrameAt = 0;
   private debugCaptureLogged = false;
   private debugErrorLogged = false;
+  private visitHidden = false;
+  private visitSuspended = false;
+  private visitPose: VisitPose | null = null;
 
   constructor(
     host: HTMLElement,
@@ -95,7 +102,7 @@ export class SevenPawsPet {
 
     this.purrTimer = window.setInterval(() => {
       const state = this.api.state();
-      const target = state === "petting" && this.settings.purrPet
+      const target = this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
         ? 0.85
         : state === "sleeping" && this.settings.purrSleep
           ? 0.4
@@ -108,6 +115,7 @@ export class SevenPawsPet {
   }
 
   handleInput(ev: CatInput) {
+    if (this.visitSuspended || this.visitPose) return;
     switch (ev.kind) {
       case "keyDown":
         if (ev.repeat) return;
@@ -163,6 +171,7 @@ export class SevenPawsPet {
   }
 
   pickHead(clientX: number, clientY: number): PawSide | null {
+    if (this.visitSuspended || this.visitPose) return null;
     const side = this.api.headSideAt(clientX, clientY);
     if (!side) return null;
     return side > 0 ? "R" : "L";
@@ -197,10 +206,35 @@ export class SevenPawsPet {
   clearInput() {
     this.keys.clear();
     this.buttons.clear();
+    this.hasRaw = false;
+    this.lastCursorAt = 0;
+    this.smoothX = this.rawX = 0.5;
+    this.smoothY = this.rawY = 0.5;
     this.api.clear();
   }
 
+  setVisitHidden(hidden: boolean, suspended = hidden) {
+    if (this.visitHidden === hidden && this.visitSuspended === suspended) return;
+    this.visitHidden = hidden;
+    this.visitSuspended = suspended;
+    this.clearInput();
+    this.api.setInputEnabled(!suspended);
+    this.applyOptions(this.settings);
+    this.host.style.visibility = hidden ? "hidden" : "";
+    if (hidden) catAudio.setPurrIntensity(0);
+    this.syncRegions(true);
+  }
+
+  setVisitPose(pose: VisitPose | null) {
+    if (!!pose !== !!this.visitPose) this.clearInput();
+    this.visitPose = pose;
+    this.api.setVisitPose(pose);
+  }
+
+  setVisitView(scale: number) { this.api.setVisitView(scale); }
+
   performSocial(kind: string, elapsed = 0, side = -1) {
+    if (this.visitSuspended || this.visitPose) return;
     this.api.performSocial(kind, elapsed, side);
   }
 
@@ -210,7 +244,6 @@ export class SevenPawsPet {
 
   private syncRegions(force = false) {
     const regions = this.hitRegions();
-    if (!regions.length) return;
     const key = regions.map((r) => r.map((v) => Math.round(v * 200)).join(",")).join("|");
     if (!force && key === this.regionsKey) return;
     this.regionsKey = key;
@@ -218,6 +251,7 @@ export class SevenPawsPet {
   }
 
   hitRegions(): Region[] {
+    if (this.visitSuspended || this.visitHidden) return [];
     const rect = this.host.getBoundingClientRect();
     return this.api.hitRegions().map(([x, y, w, h]) => [
       (rect.left + x * rect.width) / window.innerWidth,
@@ -285,8 +319,8 @@ export class SevenPawsPet {
   private applyOptions(settings: AppSettings) {
     this.host.style.opacity = String(settings.opacity);
     const options: Record<string, unknown> = {
-      showKeyboard: true,
-      showMouse: true,
+      showKeyboard: !this.visitSuspended,
+      showMouse: !this.visitSuspended,
       followKeys: true,
       leftMouse: settings.leftMouse,
       sleepMinutes: settings.sleepMinutes,

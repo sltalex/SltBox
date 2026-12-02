@@ -929,7 +929,7 @@
   "Widget.DragOutTip.AfterCopy.NoModifiers": "Скопировано.",
   "Widget.DragOutTip.AfterMove": "Перемещено. Удерживайте Ctrl при перетаскивании, чтобы скопировать",
   "Widget.DragOutTip.AfterMove.NoModifiers": "Перемещено.",
-  "Settings.DropAction.Description": "Копировать или перемещать оригинал, либо следовать правилу Windows",
+  "Settings.DropAction.Description": "Копировать, перемещать, следовать настройкам Windows или отображать значки рабочего стола в виджете без перемещения файлов.",
   "Settings.DropAction.Move": "Переместить",
   "Settings.DropAction.Copy": "Копировать",
   "Settings.AttachmentStorageMode.Title": "Хранение вложений",
@@ -3624,5 +3624,15 @@
   "Tree.Settings.Leaderboard.VisitFruitPickQueued": "Фрукт добавлен в очередь сбора и будет отправлен в фоновом режиме.",
   "Tree.SyncCalibratingCountdown": "Синхронизация данных дерева (попытка {0}/{1}, осталось {2} с)…",
   "Tree.SyncCalibrateRetry": "Время синхронизации истекло; повторная попытка {0}/{1}…",
-  "Tree.SyncCalibrateNetworkFailed": "Синхронизация не удалась после нескольких попыток. Проверьте сеть или запустите восстановление дерева."
+  "Tree.SyncCalibrateNetworkFailed": "Синхронизация не удалась после нескольких попыток. Проверьте сеть или запустите восстановление дерева.",
+  "Settings.DropAction.DesktopMap": "Desktop mapping (hide icons only)",
+  "Widget.DesktopMapping.DesktopOnly": "Desktop mapping accepts only files and folders directly on the desktop. Originals stay at their desktop paths.",
+  "Widget.DesktopMapping.RootOnly": "Drop on the widget background. Desktop mappings cannot be placed inside subfolders.",
+  "Widget.DesktopMapping.MixedSelection": "Drag mapped items and regular files separately.",
+  "Widget.DesktopMapping.Failed": "Desktop mapping could not finish. Original files remain in place.",
+  "Widget.DesktopMapping.Completed": "Mapped to the widget. Original files remain at their desktop paths.",
+  "Widget.DesktopMapping.Restore": "Restore to desktop",
+  "MoYu.Title": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
 }

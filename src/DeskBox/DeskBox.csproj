@@ -9,10 +9,10 @@
     <Product>SltBox</Product>
     <Title>SltBox</Title>
     <Description>SltBox desktop organizer</Description>
-    <Version>2026112701</Version>
-    <AssemblyVersion>2026.11.27.1</AssemblyVersion>
-    <FileVersion>2026.11.27.1</FileVersion>
-    <InformationalVersion>2026112701</InformationalVersion>
+    <Version>2026120201</Version>
+    <AssemblyVersion>2026.12.2.1</AssemblyVersion>
+    <FileVersion>2026.12.2.1</FileVersion>
+    <InformationalVersion>2026120201</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
@@ -302,6 +302,12 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="Assets\MoYu\default-state.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\modules\MoYu\index.html;..\..\modules\MoYu\style.css;..\..\modules\MoYu\*.js"
+             Link="Assets\MoYu\web\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\modules\MoYu\assets\pond*runtime.png;..\..\modules\MoYu\assets\pond-*-thumb.jpg;..\..\modules\MoYu\assets\pond-data.js;..\..\modules\MoYu\assets\audio-data.js;..\..\modules\MoYu\assets\drifting-flora.*;..\..\modules\MoYu\assets\lotus-original.png;..\..\modules\MoYu\assets\favicon.svg;..\..\modules\MoYu\assets\ARTWORK.md"
+             Link="Assets\MoYu\web\assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\modules\MoYu\assets\audio\SOURCES.md" Link="Assets\MoYu\web\assets\audio\SOURCES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Tree\ThreeD\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -568,4 +574,31 @@
     </ItemGroup>
   </Target>
 
+  <PropertyGroup>
+    <DesktopMappingArchitecture Condition="'$(RuntimeIdentifier)' == 'win-arm64' or '$(Platform)' == 'ARM64'">ARM64</DesktopMappingArchitecture>
+    <DesktopMappingArchitecture Condition="'$(DesktopMappingArchitecture)' == ''">x64</DesktopMappingArchitecture>
+    <DesktopMappingOutput>$(MSBuildProjectDirectory)\obj\desktop-mapping\$(DesktopMappingArchitecture)</DesktopMappingOutput>
+    <MoYuHostRid Condition="'$(RuntimeIdentifier)' == 'win-arm64' or '$(Platform)' == 'ARM64'">win-arm64</MoYuHostRid>
+    <MoYuHostRid Condition="'$(MoYuHostRid)' == ''">win-x64</MoYuHostRid>
+    <MoYuHostOutput>$(MSBuildProjectDirectory)\..\DeskBox.MoYuHost\bin\$(Configuration)\$(TargetFramework)\$(MoYuHostRid)</MoYuHostOutput>
+    <MoYuHostProject>$(MSBuildProjectDirectory)\..\DeskBox.MoYuHost\DeskBox.MoYuHost.csproj</MoYuHostProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(MoYuHostOutput)\DeskBox.MoYuHost.exe;$(MoYuHostOutput)\DeskBox.MoYuHost.dll;$(MoYuHostOutput)\DeskBox.MoYuHost.deps.json;$(MoYuHostOutput)\DeskBox.MoYuHost.runtimeconfig.json;$(MoYuHostOutput)\Microsoft.Web.WebView2.Core.dll;$(MoYuHostOutput)\Microsoft.Web.WebView2.WinForms.dll;$(MoYuHostOutput)\Microsoft.Windows.SDK.NET.dll;$(MoYuHostOutput)\WinRT.Runtime.dll;$(MoYuHostOutput)\WebView2Loader.dll"
+             Link="MoYuHost\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildMoYuHost" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <!-- Restore under a separate project identity so Build reevaluates the generated NuGet imports. -->
+    <MSBuild Projects="$(MoYuHostProject)" Targets="Restore" RemoveProperties="PublishDir;PublishAot;RuntimeIdentifier;Platform;GenerateAppxPackageOnBuild;WindowsAppSDKSelfContained"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=false;MoYuRestoreOnly=true" />
+    <MSBuild Projects="$(MoYuHostProject)" Targets="Build" RemoveProperties="PublishDir;PublishAot;RuntimeIdentifier;Platform;GenerateAppxPackageOnBuild;WindowsAppSDKSelfContained"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=false" />
+  </Target>
+  <ItemGroup>
+    <DesktopMappingInput Include="..\..\native\desktop-mapping\*.cpp;..\..\native\desktop-mapping\*.h;..\..\scripts\build-desktop-mapping.ps1" />
+    <Content Include="$(DesktopMappingOutput)\deskbox_desktop_mapping.dll" Link="deskbox_desktop_mapping.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildDesktopMapping" BeforeTargets="PrepareForBuild" Inputs="@(DesktopMappingInput)" Outputs="$(DesktopMappingOutput)\deskbox_desktop_mapping.dll" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\build-desktop-mapping.ps1&quot; -Platform $(DesktopMappingArchitecture) -OutputDirectory &quot;$(DesktopMappingOutput)&quot;" />
+  </Target>
 </Project>

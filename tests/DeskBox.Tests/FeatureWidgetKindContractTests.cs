@@ -29,6 +29,7 @@ public sealed class FeatureWidgetKindContractTests
                 WidgetKind.Aquarium,
                 WidgetKind.DingTalkGroupDocs,
                 WidgetKind.Calendar,
+                WidgetKind.MoYu,
                 WidgetKind.SevenPaws
             },
             FeatureWidgetSettings.FeatureKinds);

@@ -5,6 +5,7 @@ const stageEl = host, hintEl = document.createElement('div');
 const stubs = {}, $ = id => stubs[id] || (stubs[id] = document.createElement(id.startsWith('btn') ? 'button' : 'div'));
 const offs = [], on = (type, fn, opt) => { window.addEventListener(type, fn, opt); offs.push(() => window.removeEventListener(type, fn, opt)); };
 let dead = false, raf = 0, followKeys = false, showKeyLabels = true, idleActions = options.idleActions !== false, lastStrikeAt = -1e9, afterRender = null;
+let visitPose = null, inputEpoch = 0, inputEnabled = true;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, rnd = (a, b) => a + Math.random() * (b - a);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -44,7 +45,7 @@ const KB = { unit: 0.18, z0: 0.92, x0: 0 }, KEY_TOP = 0.2;
 const DESK_DX = 0.2825;                                  // keyboard + mouse together are centred on the cat
 const roundedSlab = (w, d, r, hgt) => { const sh = new THREE.Shape(), x = w / 2, y = d / 2; sh.moveTo(-x + r, -y); sh.lineTo(x - r, -y); sh.quadraticCurveTo(x, -y, x, -y + r); sh.lineTo(x, y - r); sh.quadraticCurveTo(x, y, x - r, y); sh.lineTo(-x + r, y); sh.quadraticCurveTo(-x, y, -x, y - r); sh.lineTo(-x, -y + r); sh.quadraticCurveTo(-x, -y, -x + r, -y);
   const g = new THREE.ExtrudeGeometry(sh, { depth: hgt, bevelEnabled: false, curveSegments: 6 }); g.rotateX(-Math.PI / 2); return g; };
-const KEYCAP = { plain: new THREE.Color('#fbfbf3'), mod: new THREE.Color('#e3dfce'), accent: new THREE.Color('#f2b25c') };
+const KEYCAP = { plain: new THREE.Color('#f5f2e8'), mod: new THREE.Color('#dcd7c6'), accent: new THREE.Color('#dfa94c') };
 const capColor = new THREE.Color('#fbfbf3'), hitColor = new THREE.Color('#b9d36b');
 
 const baseColorFor = (code, w, accent) => {
@@ -131,22 +132,70 @@ const KEYS_104 = [
 ];
 
 const LAYOUTS = {};
+const legendText = spec => {
+  if (spec.code === 'Space') return '';
+  if (/^Control/.test(spec.code)) return 'Ctrl';
+  if (/^Alt/.test(spec.code)) return 'Alt';
+  if (/^Meta/.test(spec.code)) return 'Win';
+  if (/^Shift/.test(spec.code)) return 'Shift';
+  return ({ Backspace: 'Back', Tab: 'Tab', CapsLock: 'Caps', Enter: 'Enter', NumpadEnter: 'Enter', ContextMenu: 'Menu' })[spec.code] || spec.label;
+};
+// All printed legends share one atlas; the caps keep their existing input and paw coordinates.
+const legendLabels = [...new Set([...specsFromRows(ROWS), ...KEYS_104].map(legendText).filter(Boolean))];
+const legendCanvas = document.createElement('canvas'), LEGEND_CELL = 128, LEGEND_COLUMNS = 16;
+legendCanvas.width = LEGEND_CELL * LEGEND_COLUMNS; legendCanvas.height = LEGEND_CELL * 8;
+const legendContext = legendCanvas.getContext('2d');
+legendContext.fillStyle = '#494b43'; legendContext.textAlign = 'center'; legendContext.textBaseline = 'middle';
+legendLabels.forEach((label, index) => {
+  legendContext.font = `${label.length === 1 ? 500 : 600} ${label.length === 1 ? 60 : label.length === 2 ? 44 : 33}px "Segoe UI", Arial, sans-serif`;
+  legendContext.fillText(label, (index % LEGEND_COLUMNS + .5) * LEGEND_CELL, (Math.floor(index / LEGEND_COLUMNS) + .5) * LEGEND_CELL, 112);
+});
+const legendTexture = new THREE.CanvasTexture(legendCanvas);
+legendTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+const legendMaterial = new THREE.MeshBasicMaterial({ map: legendTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+function makeLegend(spec, width, depth) {
+  const label = legendText(spec); if (!label) return null;
+  const index = legendLabels.indexOf(label), column = index % LEGEND_COLUMNS, row = Math.floor(index / LEGEND_COLUMNS);
+  const geometry = new THREE.PlaneGeometry(Math.min(width - .012, label.length > 1 ? .2 : .13), Math.min(depth - .012, .13));
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (column + uv.getX(i)) / LEGEND_COLUMNS, 1 - (row + 1 - uv.getY(i)) / 8);
+  const legend = new THREE.Mesh(geometry, legendMaterial); legend.name = 'legend';
+  legend.rotation.x = -Math.PI / 2; legend.position.y = .047;
+  return legend;
+}
+function paintKey(key) {
+  key.mesh.material.color.copy(key.base).lerp(hitColor, key.glow).multiplyScalar(.72);
+  key.face.material.color.copy(key.base).lerp(hitColor, key.glow);
+}
 function buildLayout(id, totalUnits, totalRows, specs) {
-  const group = new THREE.Group(); scene.add(group);
+  const group = new THREE.Group(); group.name = `keyboard-${id}`; scene.add(group);
   const baseCenterX = DESK_DX + (7.5 - totalUnits / 2) * KB.unit;
   const baseZ = KB.z0 + totalRows / 2 * KB.unit;
-  const base = new THREE.Mesh(roundedSlab(totalUnits * KB.unit + 0.2, totalRows * KB.unit + 0.2, 0.11, 0.1), flat('#22231f'));
+  const caseWidth = totalUnits * KB.unit + .2, caseDepth = totalRows * KB.unit + .2;
+  const base = new THREE.Mesh(roundedSlab(caseWidth, caseDepth, .09, .055), flat('#242621'));
+  base.name = 'keyboard-case';
   base.position.set(baseCenterX, 0, baseZ); group.add(base);
+  const rim = new THREE.Mesh(roundedSlab(caseWidth - .016, caseDepth - .016, .082, .025), flat('#383b32'));
+  rim.position.y = .05; base.add(rim);
+  const plate = new THREE.Mesh(roundedSlab(caseWidth - .085, caseDepth - .085, .047, .05), flat('#b4b3a5'));
+  plate.position.y = .075; base.add(plate);
+  const frontEdge = new THREE.Mesh(new THREE.BoxGeometry(caseWidth - .18, .012, .008), flat('#171915'));
+  frontEdge.position.set(0, .027, caseDepth / 2 - .009); base.add(frontEdge);
   const keyMap = new Map();
   for (const spec of specs) {
     const span = spec.rowSpan || 1;
     const wx = DESK_DX + (7.5 - (spec.uStart + spec.uWidth / 2)) * KB.unit;
     const wz = KB.z0 + (totalRows - (spec.rowY + span / 2)) * KB.unit;
     const baseColor = baseColorFor(spec.code, spec.uWidth, spec.accent);
-    const mesh = new THREE.Mesh(roundedSlab(spec.uWidth * KB.unit - 0.03, span * KB.unit - 0.03, 0.035, 0.09), flat('#fbfbf3'));
-    mesh.geometry.translate(0, -0.045, 0);
+    const width = spec.uWidth * KB.unit - .024, depth = span * KB.unit - .024;
+    const mesh = new THREE.Mesh(roundedSlab(width, depth, .024, .066), flat('#fbfbf3'));
+    mesh.name = `key-${spec.code}`; mesh.geometry.translate(0, -.021, 0);
     mesh.position.set(wx, 0.145, wz); group.add(mesh);
-    keyMap.set(spec.code, { code: spec.code, label: spec.label, mesh, base: baseColor, ox: wx - baseCenterX, x: wx, z: wz, down: false, glow: 0 });
+    const face = new THREE.Mesh(roundedSlab(width - .01, depth - .01, .018, .007), flat('#fbfbf3'));
+    face.name = 'face'; face.position.y = .039; mesh.add(face);
+    const legend = makeLegend(spec, width, depth); if (legend) mesh.add(legend);
+    const key = { code: spec.code, label: spec.label, mesh, face, base: baseColor, ox: wx - baseCenterX, x: wx, z: wz, down: false, glow: 0, hitAt: -Infinity, releasedAt: -Infinity, releaseFrom: 0 };
+    paintKey(key); keyMap.set(spec.code, key);
   }
   const mouseX = baseCenterX - totalUnits / 2 * KB.unit - 0.445;
   const layout = { id, totalUnits, totalRows, group, base, baseCenterX, keys: keyMap, mouseX, mouseZ: 1.08, mouseAt: V(mouseX, 0, 1.08) };
@@ -159,13 +208,93 @@ let activeLayout = LAYOUTS['65'];
 let board = activeLayout.group;
 let keys = activeLayout.keys;
 let MOUSE_AT = activeLayout.mouseAt.clone();
-let showKeyboard = true;
+let showKeyboard = true, showMouse = true;
 LAYOUTS['104'].group.visible = false;
+/* ---------- keyboard landing bursts ---------- */
+const keyImpacts = new THREE.Group(); keyImpacts.name = 'keyboard-impacts'; keyImpacts.renderOrder = 10; scene.add(keyImpacts);
+const impactTexture = star => {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (star) {
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4, radius = i % 2 ? 8 : 28;
+      const x = 32 + Math.cos(angle) * radius, y = 32 + Math.sin(angle) * radius;
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.closePath(); ctx.fillStyle = '#fff9df'; ctx.fill();
+    ctx.strokeStyle = 'rgba(126,73,23,.5)'; ctx.lineWidth = 2; ctx.stroke();
+  } else {
+    const glow = ctx.createRadialGradient(32, 32, 0, 32, 32, 31);
+    glow.addColorStop(0, 'rgba(255,255,245,1)'); glow.addColorStop(.2, 'rgba(255,246,183,.95)');
+    glow.addColorStop(.5, 'rgba(255,178,53,.65)'); glow.addColorStop(1, 'rgba(255,154,40,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, 64, 64);
+  }
+  return new THREE.CanvasTexture(canvas);
+};
+const impactGlow = impactTexture(false), impactStar = impactTexture(true);
+const impactRing = new THREE.RingGeometry(.078, .094, 32), IMPACT_MS = 520;
+const keyImpactSlots = Array.from({ length: 16 }, (_, index) => {
+  const group = new THREE.Group(); group.name = `key-impact-${index}`; group.visible = false; group.userData.born = -Infinity; keyImpacts.add(group);
+  const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: impactGlow, transparent: true, depthWrite: false, depthTest: false }));
+  core.name = 'core'; group.add(core);
+  const ring = new THREE.Mesh(impactRing, new THREE.MeshBasicMaterial({ color: '#f5ba56', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  ring.name = 'ring'; ring.rotation.x = -Math.PI / 2; group.add(ring);
+  const sparkMaterials = ['#ffb232', '#fff2bf'].map(color => new THREE.SpriteMaterial({ map: impactStar, color, transparent: true, depthWrite: false, depthTest: false }));
+  const sparks = Array.from({ length: 8 }, (_, i) => {
+    const sprite = new THREE.Sprite(sparkMaterials[i % 2]); sprite.name = `spark-${i}`;
+    sprite.userData.angle = i * Math.PI / 4 + index * .37; group.add(sprite); return sprite;
+  });
+  return { group, core, ring, sparks, sparkMaterials };
+});
+function clearKeyImpacts(cancelStrikes = false) {
+  keyImpactSlots.forEach(slot => { slot.group.visible = false; });
+  if (cancelStrikes) {
+    clearChips();
+    for (const p of Object.values(paws)) { p.pending = null; p.landed = true; p.landedAt = -Infinity; }
+    S.jolt = -Infinity;
+    for (const layout of Object.values(LAYOUTS)) {
+      layout.group.position.y = 0;
+      layout.keys.forEach(k => { k.hitAt = k.releasedAt = -Infinity; k.releaseFrom = 0; k.down = false; k.glow = 0; k.mesh.position.y = .145; paintKey(k); });
+    }
+  }
+}
+function spawnKeyImpact(p, t) {
+  if (dead || visitPose || !inputEnabled || !showKeyboard || !activeLayout.group.visible || p.mode !== 'key') return;
+  const slot = keyImpactSlots.find(item => !item.group.visible) || keyImpactSlots.reduce((oldest, item) => item.group.userData.born < oldest.group.userData.born ? item : oldest);
+  slot.group.visible = true; slot.group.userData.born = t;
+  slot.group.position.set(p.to.x, KEY_TOP + .03, p.to.z);
+  slot.core.scale.setScalar(reduceMotion ? .18 : .28); slot.core.material.opacity = 1;
+  slot.ring.visible = !reduceMotion; slot.ring.scale.setScalar(.55); slot.ring.material.opacity = .85;
+  slot.sparkMaterials.forEach(material => { material.opacity = 1; });
+  slot.sparks.forEach(sprite => { sprite.visible = !reduceMotion; sprite.position.set(0, .025, 0); sprite.scale.setScalar(.075); });
+}
+function updateKeyImpacts(t) {
+  if (visitPose || !inputEnabled || !showKeyboard || !activeLayout.group.visible) { clearKeyImpacts(); return; }
+  for (const slot of keyImpactSlots) {
+    if (!slot.group.visible) continue;
+    const progress = (t - slot.group.userData.born) / (reduceMotion ? 150 : IMPACT_MS);
+    if (progress >= 1) { slot.group.visible = false; continue; }
+    slot.core.material.opacity = Math.max(0, 1 - progress * (reduceMotion ? 1 : 3.2));
+    if (reduceMotion) continue;
+    slot.core.scale.setScalar(.28 + progress * .12);
+    slot.ring.scale.setScalar(.55 + (1 - (1 - progress) ** 3) * 3.5);
+    slot.ring.material.opacity = .85 * (1 - progress) ** 2;
+    slot.sparkMaterials.forEach(material => { material.opacity = (1 - progress) ** 1.4; });
+    slot.sparks.forEach((sprite, i) => {
+      const angle = sprite.userData.angle, spread = 1 - (1 - progress) ** 2, travel = .055 + spread * (.43 + (i % 3) * .06);
+      sprite.position.set(Math.cos(angle) * travel, .025 + spread * .18 + Math.sin(angle) * travel * .42 - progress * progress * .2, Math.sin(angle) * travel * .35);
+      sprite.scale.setScalar((.085 + (i % 2) * .025) * (1 - progress * .75));
+      sprite.material.rotation = angle + progress * (i % 2 ? 1 : -1) * 1.5;
+    });
+  }
+}
 const mouseGroup = new THREE.Group(); mouseGroup.position.copy(MOUSE_AT); scene.add(mouseGroup);
 // Which paw works the mouse, and which way the desk set is laid out. The picture mirrors its owner: a mouse in the owner's right
 // hand sits on the left of the picture. For a left-handed mouse the keyboard and mouse swap sides, still centred on the cat together.
 let MOUSE_PAW = 'L', DESK_DIR = 1;
 function setHanded(leftMouse) {
+  clearKeyImpacts(true);
   DESK_DIR = leftMouse ? -1 : 1; MOUSE_PAW = leftMouse ? 'R' : 'L';
   for (const layout of Object.values(LAYOUTS)) {
     layout.base.position.x = layout.baseCenterX * DESK_DIR;
@@ -176,12 +305,13 @@ function setHanded(leftMouse) {
 }
 function applyLayout(id) {
   const next = id === '104' ? LAYOUTS['104'] : LAYOUTS['65'];
-  if (next === activeLayout) { next.group.visible = showKeyboard; return; }
+  if (next === activeLayout) { next.group.visible = !visitPose && showKeyboard; return; }
+  clearKeyImpacts(true);
   [...S.down.keys()].forEach(keyUp);
   shownKeys = new Set(); downAt.clear();
   for (const layout of Object.values(LAYOUTS)) {
-    layout.group.visible = layout === next && showKeyboard;
-    layout.keys.forEach(k => { k.down = false; k.glow = 0; k.mesh.position.y = 0.145; k.mesh.material.color.copy(k.base); });
+    layout.group.visible = !visitPose && layout === next && showKeyboard;
+    layout.keys.forEach(k => { k.down = false; k.glow = 0; k.mesh.position.y = 0.145; paintKey(k); });
   }
   activeLayout = next;
   board = next.group;
@@ -360,7 +490,7 @@ const paws = {};
 for (const side of ['L', 'R']) {
   const rim = makeSausage(M.line, 1), core = makeSausage(M.leg, 2); scene.add(rim, core);
   const root = ball(1, M.fur); scene.add(root);                       // closes the top of the leg inside the chest
-  const foot = new THREE.Group(); scene.add(foot); const fr = add(foot, ball(1, M.line, 0.216, 0.118, 0.325), 0, -0.012, 0.022), ff = add(foot, ball(1, M.patch, 0.2, 0.11, 0.31), 0, 0, 0); fr.renderOrder = 2; ff.renderOrder = 3;
+  const foot = new THREE.Group(); foot.name = `paw-${side}`; scene.add(foot); const fr = add(foot, ball(1, M.line, 0.216, 0.118, 0.325), 0, -0.012, 0.022), ff = add(foot, ball(1, M.patch, 0.2, 0.11, 0.31), 0, 0, 0); fr.renderOrder = 2; ff.renderOrder = 3;
   paws[side] = { side, rim, core, foot, root, pos: REST[side].clone(), to: REST[side].clone(), from: V(0, 0, 0), tapAt: -1e9, landed: true, landedAt: -1e9, pending: null, held: 0, mode: 'rest' };
 }
 const tmpC = V(0, 0, 0), curve = new THREE.QuadraticBezierCurve3(V(0, 0, 0), V(0, 0, 0), V(0, 0, 0));
@@ -434,7 +564,29 @@ $('btnCopy').onclick = () => { const out = $('shapeOut'), note = $('copied'); ou
   (navigator.clipboard ? navigator.clipboard.writeText(out.value) : Promise.reject()).then(() => note.textContent = '已复制，发给我就行', () => note.textContent = '请手动复制下面这行'); };
 
 /* ---------- state ---------- */
-const RISE = 30, FALL = 46, STRIKE = RISE + FALL;
+const RISE = 30, FALL = reduceMotion ? 46 : 34, STRIKE = RISE + FALL;
+const HIT_STOP = 38, KEY_RECOVER = 96, PAW_REBOUND = 100;
+function keyboardKick(t) {
+  const age = t - S.jolt;
+  if (reduceMotion || visitPose || !inputEnabled || !showKeyboard || age < 0 || age >= 180) return 0;
+  if (age <= HIT_STOP) return -.042;
+  const u = (age - HIT_STOP) / (180 - HIT_STOP);
+  return -.042 * (1 - u) ** 2 * Math.cos(u * Math.PI * 2.2);
+}
+function keyTravel(k, t) {
+  if (reduceMotion) return k.down ? .045 : 0;
+  const age = t - k.hitAt;
+  if (age >= 0 && age <= HIT_STOP) return .06;
+  if (k.down) return .045 + .015 * (1 - clamp((age - HIT_STOP) / 75, 0, 1)) ** 3;
+  const releaseAge = t - Math.max(k.releasedAt, k.hitAt + HIT_STOP);
+  if (releaseAge < 0 || releaseAge >= KEY_RECOVER) return 0;
+  const u = releaseAge / KEY_RECOVER, from = k.releasedAt <= k.hitAt + HIT_STOP ? .06 : k.releaseFrom;
+  return from * (1 - u) ** 3 - Math.min(.008, from * .18) * Math.sin(Math.PI * u) * (1 - u);
+}
+function updateKeyboardFeedback(t, dt) {
+  board.position.y = keyboardKick(t);
+  keys.forEach(k => { if (!k.down && k.glow > 0) k.glow = Math.max(0, k.glow - dt * 5); k.mesh.position.y = .145 - keyTravel(k, t); paintKey(k); });
+}
 const S = { last: performance.now(), lastKey: -1e9, lastMouse: -1e9, lastInput: performance.now(), sleepAt: 0, down: new Map(), thump: 0, thumpSide: 0, jolt: -1e9, rate: 0,
   turn: 0, nod: 0, tilt: 0, lid: 0, blinkAt: performance.now() + 2500, blinkUntil: 0, happyUntil: 0, bounceAt: -1e9, act: null, actUntil: 0, nextAct: performance.now() + 6000, loaf: 0, curl: 0,
   gazeX: 0, gazeY: 0, pointer: null, phase: 0, lastSide: 'L', lastGazeOffset: 0, alt: 'L', spin: 0, spinning: false, mouseDown: false, wigX: 0, wigZ: 0, lidDir: 1, mouseLean: 0, sx: 0, fwd: 0, fwdGoal: 0, demoMouse: 0, wheelAt: -1e9, wheelDir: 1, chips: [] };
@@ -446,6 +598,18 @@ for (let i=0;i<8;i++) add(bowl, ball(.06, flat('#f6d293')), Math.cos(i*2.4)*.22,
 const yarn = new THREE.Group(); scene.add(yarn); yarn.visible = false;
 add(yarn, ball(.22, flat('#dc8f9c')), 0, 0, 0);
 for (let i=0;i<3;i++) { const ring=new THREE.Mesh(new THREE.TorusGeometry(.218,.013,6,28),flat('#f6c1c7')); ring.rotation.set(i*.8,i*.6,0); yarn.add(ring); }
+// The sitting model's back paws unfold into articulated thighs and hocks while playing.
+// Both segments share the coat materials; ordinary desktop poses keep them hidden.
+const visitRearLegs = hindFeet.map(() => {
+  const group = new THREE.Group(), haunch = ball(1, M.fur, .28, .34, .3);
+  const thighRim = makeSausage(M.line, 1), thigh = makeSausage(M.leg, 2);
+  const shinRim = makeSausage(M.line, 1), shin = makeSausage(M.leg, 2);
+  group.add(haunch, thighRim, thigh, shinRim, shin); cat.add(group); group.visible = false;
+  return { group, haunch, thighRim, thigh, shinRim, shin,
+    upper: new THREE.QuadraticBezierCurve3(V(0,0,0),V(0,0,0),V(0,0,0)),
+    lower: new THREE.QuadraticBezierCurve3(V(0,0,0),V(0,0,0),V(0,0,0)) };
+});
+const visitBody = { phase: 0, posture: 0, yaw: 0, y: 0 };
 const sleeping = t => S.sleepAt && t > S.sleepAt;
 if (VIEW.get('eyes') === 'shut') { S.blinkUntil = 1e13; S.blinkAt = 1e14; } if (VIEW.get('eyes') === 'happy') S.happyUntil = 1e13; if (VIEW.get('coat')) setTimeout(() => setCoat(+VIEW.get('coat')), 0); if (VIEW.get('wall')) setTimeout(() => setWall(+VIEW.get('wall')), 0);   // preview switches
 let SLEEP_AFTER = VIEW.get('sleep') ? +VIEW.get('sleep') * 1000 : (options.sleepMinutes || 5) * 60000;              // falls asleep by itself after this long without keys or mouse
@@ -453,9 +617,12 @@ const zzz = document.createElement('div'); zzz.className = 'zzz'; zzz.innerHTML 
 const wake = t => { if (S.sleepAt) { S.sleepAt = 0; S.blinkUntil = t + 320; S.blinkAt = t + 620; S.wokeAt = t; S.bounceAt = t + 150; } S.lastInput = t; S.act = null; S.nextAct = t + rnd(6000, 11000); resumeFrameLoop(); };
 
 function land(p, t) {
-  p.landed = true; p.landedAt = t; S.thump = 1; S.thumpSide = p.side === 'L' ? -1 : 1; S.jolt = t;
+  p.landed = true; p.landedAt = t; S.thump = 1; S.thumpSide = p.side === 'L' ? -1 : 1;
+  if (showKeyboard && activeLayout.group.visible && inputEnabled && !visitPose && p.mode === 'key') S.jolt = t;
+  if (!reduceMotion) { p.pos.copy(p.to); p.pos.y -= .055; }
+  spawnKeyImpact(p, t);
   const k = p.pending; p.pending = null; if (!k) return;
-  k.glow = 1; k.down = S.down.has(k.code); if (showKeyLabels) addChip(k); if (!k.down) { const c = S.chips[S.chips.length - 1]; if (c) setTimeout(() => c.gone = performance.now(), 160); }
+  k.glow = 1; k.hitAt = t; k.down = S.down.has(k.code); if (!k.down) { k.releasedAt = t; k.releaseFrom = .06; } if (showKeyLabels) addChip(k, t);
 }
 function strike(side, x, z, t, key) {
   const p = paws[side]; if (!p.landed) land(p, t);
@@ -464,7 +631,7 @@ function strike(side, x, z, t, key) {
   S.lastKey = t; lastStrikeAt = t; S.rate = Math.min(12, S.rate + 1); S.lastSide = side;
 }
 function keyDown(code, t = performance.now()) {
-  if (S.down.has(code)) return; social.action=''; wake(t);
+  if (visitPose || !inputEnabled || S.down.has(code)) return; social.action=''; wake(t);
   const k = keys.get(code); let side, x, z;
   side = code === 'Space' && t - S.lastMouse < 1600 ? (MOUSE_PAW === 'L' ? 'R' : 'L') : pawFor(code);
   if (k) { x = k.x; z = k.z; if (code === 'Space') x += (side === 'L' ? -1 : 1) * 0.3; } else { x = (side === 'L' ? -1 : 1) * 0.8; z = KB.z0 + 0.55; }
@@ -475,11 +642,30 @@ function keyDown(code, t = performance.now()) {
 }
 function keyUp(code) {
   const side = S.down.get(code); if (!side) return; S.down.delete(code);
-  const k = keys.get(code); if (k) k.down = false;
+  const k = keys.get(code); if (k) { const t = performance.now(); k.releaseFrom = keyTravel(k, t); k.releasedAt = t; k.down = false; }
   if (![...S.down.values()].includes(side)) paws[side].held = 0;
-  const c = S.chips.find(c => c.code === code && !c.gone); if (c) c.gone = performance.now();
 }
-function addChip(k) { const el = document.createElement('div'); el.className = 'chip'; el.textContent = k.label; stageEl.appendChild(el); S.chips.push({ el, k, code: k.code, born: performance.now(), gone: 0 }); }
+function clearChips() { S.chips.forEach(c => c.el.remove()); S.chips = []; }
+function addChip(k, t) {
+  if (!showKeyboard || !activeLayout.group.visible || visitPose || !inputEnabled) return;
+  if (S.chips.length >= 24) S.chips.shift().el.remove();
+  const el = document.createElement('div'); el.className = 'chip'; el.textContent = k.label; el.style.opacity = '0';
+  stageEl.appendChild(el);
+  S.chips.push({ el, source: k.mesh, origin: null, born: t });
+}
+function updateChips(t, w, h) {
+  S.chips = S.chips.filter(c => {
+    const progress = clamp((t - c.born) / (reduceMotion ? 220 : 780), 0, 1);
+    if (progress >= 1) { c.el.remove(); return false; }
+    // Sample after keyboard feedback so the first frame starts on the depressed cap, including board recoil.
+    if (!c.origin) { c.origin = c.source.localToWorld(V(0, .046, 0)); c.source = null; }
+    proj.copy(c.origin).project(camera);
+    const rise = clamp(h * .04, 12, 24) + (reduceMotion ? 0 : h * .13 * (1 - (1 - progress) ** 1.6));
+    c.el.style.left = ((proj.x + 1) / 2 * w) + 'px'; c.el.style.top = ((1 - proj.y) / 2 * h - rise) + 'px';
+    c.el.style.opacity = String(.5 * (1 - smooth(reduceMotion ? .3 : .5, 1, progress)));
+    return true;
+  });
+}
 
 /* ---------- click-through hit regions ---------- */
 // Hand-added on top of the generated file: the app toggles window click-through from these
@@ -500,15 +686,15 @@ const hitExpand = objs => { hitBox.makeEmpty(); for (const o of objs) hitBox.exp
 let demo = false;
 const stopDemo = () => { if (!demo) return; demo = false; $('btnDemo').textContent = '播放演示'; hintEl.textContent = '正在跟随你的键盘'; [...S.down.keys()].forEach(keyUp); };
 let lastPointer = null;
-on('pointermove', e => { const r = stageEl.getBoundingClientRect(); S.pointer = { x: (e.clientX - r.left) / r.width * 2 - 1, y: (e.clientY - r.top) / r.height * 2 - 1 };
+on('pointermove', e => { if (visitPose || !inputEnabled) return; const r = stageEl.getBoundingClientRect(); S.pointer = { x: (e.clientX - r.left) / r.width * 2 - 1, y: (e.clientY - r.top) / r.height * 2 - 1 };
   if (e.pointerType === 'touch') return;
   if (lastPointer) { const dx = e.clientX - lastPointer.x, dy = e.clientY - lastPointer.y; if (Math.abs(dx) + Math.abs(dy) > 2) { const t = performance.now(); wake(t); S.lastMouse = t; S.wigX = clamp(S.wigX + dx * 0.004, -0.16, 0.16); S.wigZ = clamp(S.wigZ + dy * 0.004, -0.12, 0.12); } }
   lastPointer = { x: e.clientX, y: e.clientY }; });
 // Only a press on the head is a pet: the eyes arch shut and the head leans into the hand for as long as it is held.
 const petRay = new THREE.Raycaster(), petAt = new THREE.Vector2();
-const onHeadAt = e => { if (!stageEl.contains(e.target) || (e.target.closest && e.target.closest('button, input, a'))) return 0; const r = renderer.domElement.getBoundingClientRect(); petAt.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); petRay.setFromCamera(petAt, camera);
+const onHeadAt = e => { if (visitPose || !inputEnabled || !stageEl.contains(e.target) || (e.target.closest && e.target.closest('button, input, a'))) return 0; const r = renderer.domElement.getBoundingClientRect(); petAt.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); petRay.setFromCamera(petAt, camera);
   if (!petRay.intersectObject(head, true).length) return 0; proj.setFromMatrixPosition(head.matrixWorld).project(camera); return petAt.x > proj.x ? -1 : 1; };
-on('pointerdown', e => { if (e.button !== 0) return; const t = performance.now(), side = onHeadAt(e); wake(t); if (side) { S.pet = true; S.petSide = side; S.happyUntil = 1e15; return; }
+on('pointerdown', e => { if (visitPose || !inputEnabled || e.button !== 0) return; const t = performance.now(), side = onHeadAt(e); wake(t); if (side) { S.pet = true; S.petSide = side; S.happyUntil = 1e15; return; }
 });
 on('pointerout', e => { /* keep the last global cursor position for gaze tracking */ });
 const endPet = () => { if (S.pet) { S.pet = false; S.happyUntil = performance.now() + 900; } };
@@ -539,19 +725,94 @@ function resumeFrameLoop() {
   window.clearTimeout(pauseTimer); pauseTimer = 0; paused = false;
   if (!dead) raf = requestAnimationFrame(frame);
 }
+function drawVisitPose(pose, breath) {
+  const moving = reduceMotion ? 0 : pose.gait, time = pose.phase;
+  const dt = clamp(time - visitBody.phase, 0, .1); visitBody.phase = time;
+  const targetPosture = reduceMotion ? 0 : pose.action === 'chase' ? 1 : pose.action === 'butterfly' ? .72 : 0;
+  visitBody.posture += (targetPosture - visitBody.posture) * (1 - Math.exp(-dt * 9));
+  const posture = visitBody.posture, phase = time * 8.6 + Math.sin(time * 1.3) * .28;
+  const jump = reduceMotion ? 0 : clamp(pose.y / .48, 0, 1);
+  const descending = pose.y < visitBody.y; visitBody.y = pose.y;
+  const crouch = reduceMotion ? 0 : clamp(pose.crouch || 0, 0, 1);
+  const landing = reduceMotion ? 0 : clamp(pose.landing || (descending ? (1 - jump) * pose.reach * .55 : 0), 0, 1);
+  const compress = crouch * .22 + landing * .14;
+  const bounce = (1 - Math.cos(phase * 2)) * .035 * moving;
+  const stride = (.36 + .22 * moving) * moving;
+  const reaching = pose.action === 'butterfly' && !reduceMotion ? pose.reach : 0;
+  const greeting = pose.action === 'greet', side = pose.lookX < 0 ? -1 : 1;
+  // Stance travels backwards with the ground; the return stroke lifts and curls the paw.
+  const step = angle => {
+    const cycle = ((angle / (Math.PI * 2)) % 1 + 1) % 1;
+    if (cycle < .58) return { travel: 1 - 2 * cycle / .58, lift: 0, curl: -.12 * Math.sin(cycle / .58 * Math.PI) };
+    const swing = (cycle - .58) / .42;
+    return { travel: -1 + 2 * smooth(0, 1, swing), lift: Math.sin(swing * Math.PI), curl: Math.sin(swing * Math.PI) * .5 };
+  };
+  const turnDelta = clamp(pose.yaw - visitBody.yaw, -.4, .4); visitBody.yaw = pose.yaw;
+  cat.position.set(pose.x, (reduceMotion ? 0 : pose.y) + bounce, pose.z);
+  cat.rotation.set(-jump * .05, pose.yaw, moving * Math.sin(phase) * .025 - turnDelta * .2);
+  upper.matrix.identity(); headFix.matrix.identity();
+  torso.position.set(0,.34 * posture - compress,-.13 * posture);
+  torso.rotation.set(.43 * posture + Math.sin(phase * 2) * .035 * moving - jump * .12,0,Math.sin(phase) * .018 * moving);
+  torso.scale.set(P.bodyW * (1 + .035 * posture + compress * .18), P.bodyH * (1 - .39 * posture - compress + breath * .008), 1 + .32 * posture + jump * .04);
+  head.position.set(Math.sin(phase) * .018 * moving,(2.3 * P.bodyH + P.neck) * (1 - .22 * posture) + .2 * posture - compress + breath * .012,.1 + .77 * posture + .12 * reaching);
+  head.rotation.set(S.nod - .08 * moving - .13 * reaching,S.turn - turnDelta * .25,greeting && !reduceMotion ? Math.sin(time * 2) * .035 : -Math.sin(phase) * .018 * moving);
+  const earTwitch = reduceMotion ? 0 : Math.sin(time * 2.1 + .7) * .035;
+  ears[0].rotation.set(-.14 * moving,.02 * posture,.24 - .08 * moving + earTwitch);
+  ears[1].rotation.set(-.18 * moving,-.02 * posture,-.24 + .08 * moving + earTwitch * .55);
+  poseTail(0, reduceMotion ? 0 : Math.sin(time * 2.4) * (.16 + .3 * moving) - turnDelta * .8);
+  tail.position.set(0,.48 * posture - compress,-.18 * posture);
+  tail.rotation.set(-.16 * posture,0,reduceMotion ? 0 : Math.sin(time * 2) * .07 + turnDelta * .28);
+  hindFeet.forEach((foot, i) => {
+    const sign = i ? 1 : -1, cycle = step(phase + (i ? Math.PI : 0));
+    const lift = cycle.lift * .31 * moving, tuck = jump * (.2 + .12 * (i ? .75 : 1));
+    foot.position.set(sign * (.6 - .07 * posture) * P.bodyW,.1 + lift + tuck,.25 - 1.04 * posture + cycle.travel * stride - jump * .12);
+    foot.rotation.set(cycle.curl * moving + jump * .3,sign * .035 * posture,0);
+    const leg = visitRearLegs[i]; leg.group.visible = posture > .01;
+    if (!leg.group.visible) return;
+    const hipY = (.36 + .66 * posture) * P.bodyH - compress + Math.sin(phase * 2 + i * Math.PI) * .025 * moving;
+    leg.haunch.position.set(sign * .56 * P.bodyW,hipY,-.57 * posture);
+    leg.haunch.scale.set(.29 * P.legThick,.34 * P.bodyH,.34 + .07 * posture);
+    leg.upper.v0.copy(leg.haunch.position);
+    leg.upper.v2.set(sign * .64 * P.bodyW,.34 + .2 * posture + lift * .6 + tuck * .7,-.85 * posture + cycle.travel * stride * .24 - .1 * crouch);
+    leg.upper.v1.copy(leg.upper.v0).lerp(leg.upper.v2,.5); leg.upper.v1.z += .2 * posture;
+    leg.lower.v0.copy(leg.upper.v2); leg.lower.v2.copy(foot.position); leg.lower.v2.y += .035;
+    leg.lower.v1.copy(leg.lower.v0).lerp(leg.lower.v2,.55); leg.lower.v1.z -= .16 * posture;
+    shapeSausage(leg.thighRim,leg.upper,t => (.26 - .075 * t) * P.legThick + .018,AX);
+    shapeSausage(leg.thigh,leg.upper,t => (.26 - .075 * t) * P.legThick,AX);
+    shapeSausage(leg.shinRim,leg.lower,t => (.18 - .045 * t) * P.legThick + .016,AX);
+    shapeSausage(leg.shin,leg.lower,t => (.18 - .045 * t) * P.legThick,AX);
+  });
+  for (const pawSide of ['L','R']) {
+    const p = paws[pawSide], sign = pawSide === 'L' ? -1 : 1;
+    // Opposite front/back paws share a beat; the hocks push while the forepaws recover.
+    const cycle = step(phase + (sign < 0 ? Math.PI : 0) + .25);
+    p.pos.set(sign * (.23 + .12 * posture) * P.legGap,.11 + cycle.lift * .32 * moving,.76 + .56 * posture + cycle.travel * stride);
+    if (reaching > 0) p.pos.lerp(V(sign * .38 + pose.lookX * .2,1.35 + (sign === side ? .22 : 0),1.25 + .15 * posture),reaching);
+    if (greeting && sign === side) {
+      const wave = reduceMotion ? .65 : .7 + Math.sin(time * 7) * .12;
+      p.pos.lerp(V(sign * .55,wave + .4,.8), pose.reach);
+    }
+    p.mode = 'visit'; p.foot.rotation.set(cycle.curl * moving - reaching * .18,0,reaching * sign * .14);
+    shoulderW.copy(SHOULDER[pawSide]); shoulderW.x *= 1 + .28 * posture;
+    shoulderW.y = shoulderW.y * (1 - .18 * posture) - compress + .03 * jump;
+    shoulderW.z += .72 * posture;
+    drawLimb(p,shoulderW);
+  }
+  cat.updateMatrixWorld(true);
+}
 function frame() {
   const t = performance.now(), realDt = Math.min(1, (t - S.last) / 1000), dt = Math.min(0.05, realDt); S.last = t;
   if (!manualRender && lastDirectFrame > 0 && refreshSamples < 6) { const gap = t - lastDirectFrame; if (gap >= 3.2 && gap <= 25) { refreshMs = refreshSamples === 0 ? gap : Math.min(refreshMs, gap); refreshSamples += 1; } }
   const ease = k => 1 - Math.exp(-dt * k);
-  runDemo(t);
-  if (!S.sleepAt && !demo && t - S.lastInput > SLEEP_AFTER) S.sleepAt = t;
-  if (VIEW.get('pose')) { S.act = VIEW.get('pose'); S.actUntil = t + (+VIEW.get('left') || 900); }   // preview switch: hold one idle action at a chosen moment
+  if (!visitPose && inputEnabled) runDemo(t);
+  if (!visitPose && !S.sleepAt && !demo && t - S.lastInput > SLEEP_AFTER) S.sleepAt = t;
+  if (!visitPose && VIEW.get('pose')) { S.act = VIEW.get('pose'); S.actUntil = t + (+VIEW.get('left') || 900); }   // preview switch: hold one idle action at a chosen moment
   const typing = t - S.lastKey < 3000, hover = VIEW.has('hover') || t - S.lastKey < 900, asleep = sleeping(t);   // hover: paws stay raised only briefly after the last key
   if (demo && t < S.demoMouse) { S.lastMouse = t; S.wigX = Math.sin(t / 170) * 0.12; S.wigZ = Math.cos(t / 230) * 0.08; S.mouseDown = S.demoMouse - t < 900 && S.demoMouse - t > 650; }
   const mouseOn = mouseGroup.visible && t - S.lastMouse < 1600 && !asleep, mousing = mouseGroup.visible && t - S.lastMouse < 2200 && S.lastMouse > S.lastKey && !asleep;   // paw on the mouse / whole attention on the mouse
   if (social.action && (t-social.started>=social.duration || S.down.size || S.mouseDown || S.pet)) social.action='';
   const socialActive=!!social.action, quiet=!typing && !mousing && !asleep && !S.pet && t>S.happyUntil && t-S.lastInput>3500;
-  social.passive=quiet && !socialActive && idleActions && social.care ? (social.care.hunger<=25?'hungry':social.care.mood<=30?'sad':social.care.mood>=80?'happy':'') : '';
+  social.passive=!visitPose && quiet && !socialActive && idleActions && social.care ? (social.care.hunger<=25?'hungry':social.care.mood<=30?'sad':social.care.mood>=80?'happy':'') : '';
   if(social.passive==='sad') { S.act='loaf'; S.actUntil=t+1000; }
   if(social.passive==='hungry') { S.act=Math.sin(t/1800)>0?'lookL':'lookR'; S.actUntil=t+1000; }
   if(social.passive==='happy' && t>social.nextJoy && !reduceMotion) { social.action='joy';social.started=t;social.duration=1600;social.nextJoy=t+45000; }
@@ -565,17 +826,14 @@ function frame() {
   if (dead) return;
   // [7paws] busy drives the frame rate; idle actions, blinks and sleep Zzz stay at the low rate.
   const settling = asleep && t - (S.sleepAt || 0) < 900;
-  const busy = !!social.action || settling || (!asleep && (t - S.lastKey < 3000 || t - S.lastMouse < 2400 || S.pet || t < S.happyUntil || mouseOn || mousing || S.chips.length > 0));
+  const busy = !!visitPose || !!social.action || settling || keyImpactSlots.some(slot => slot.group.visible) || (!asleep && (t - S.lastKey < 3000 || t - S.lastMouse < 2400 || S.pet || t < S.happyUntil || mouseOn || mousing || S.chips.length > 0));
   const w = stageEl.clientWidth, h = stageEl.clientHeight; if (!w || !h) { scheduleFrame(); return; }
   zzz.style.fontSize = (w * 0.063) + 'px';
-  if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w / h < 1 ? 38 : 31; camera.updateProjectionMatrix(); }
+  const fov = visitPose ? 29 : w / h < 1 ? 38 : 31;
+  if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio()) || camera.fov !== fov) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = fov; camera.updateProjectionMatrix(); }
   if (VIEW.has('a')) S.spin = +VIEW.get('a');
   if (S.spinning) { S.spin += dt * 2.4; if (S.spin >= Math.PI * 2) { S.spin = 0; S.spinning = false; } }
   camera.position.set(Math.sin(S.spin) * CAM.z, CAM.y, Math.cos(S.spin) * CAM.z + (1 - Math.cos(S.spin)) * LOOK.z); camera.lookAt(LOOK);
-
-  // keys
-  const jolt = 0.03 * Math.exp(-(t - S.jolt) / 55); board.position.y = -jolt;
-  keys.forEach(k => { if (!k.down && k.glow > 0) k.glow = Math.max(0, k.glow - dt * 5); k.mesh.position.y = 0.145 - (k.down ? 0.045 : 0); k.mesh.material.color.copy(k.base).lerp(hitColor, k.glow); });
 
   // body
   S.phase += dt * (asleep ? 0.9 : 1.7 + Math.min(1.4, S.rate * 0.14));
@@ -601,7 +859,7 @@ function frame() {
   tail.rotation.z = Math.sin(t / 900) * 0.05 * (1 - S.tailDown) + (typing ? Math.sin(t / (160 - 70 * fast)) * (0.02 + 0.07 * fast) : 0);
 
   // head
-  const happy = t < S.happyUntil, calm = (idleActions || VIEW.has('pose')) && !typing && !asleep && !happy && !mousing && t - S.lastInput > 3500;
+  const happy = t < S.happyUntil, calm = !visitPose && (idleActions || VIEW.has('pose')) && !typing && !asleep && !happy && !mousing && t - S.lastInput > 3500;
   if (S.wantStretch) { S.wantStretch = false; if (calm && !reduceMotion) { S.act = 'stretch'; S.actUntil = t + 1700; S.nextAct = t + rnd(6000, 12000); } }
   if (calm && !social.action && !social.passive && idleActions && !reduceMotion && t > S.nextAct) { const pool = ['lookL', 'lookR', 'tilt', 'ear', 'ear', 'lick', 'lick', 'groom', 'groom', 'loaf', 'curl', 'stretch', 'yawn', 'tail']; S.act = pool[Math.floor(Math.random() * pool.length)]; S.actUntil = t + ({ ear: 420, lick: 3200, groom: 4600, loaf: 5200, curl: 5600 }[S.act] || 1700); S.nextAct = t + rnd(7000, 15000); }
   if (S.act && (t > S.actUntil || !calm)) S.act = null;
@@ -613,8 +871,8 @@ function frame() {
   // While the real cursor is moving, the cat watches the cursor itself: direction is measured from the head's place on screen.
   const follow = mousing && S.pointer && !(demo && t < S.demoMouse); let pdx = 0, pdy = 0;
   if (follow) { proj.setFromMatrixPosition(head.matrixWorld).project(camera); pdx = S.pointer.x - proj.x; pdy = S.pointer.y + proj.y; }
-  const turnT = asleep ? 0 : follow ? clamp(pdx * 0.5, -0.4, 0.4) : mousing ? -0.36 * DESK_DIR : looking ? look * 0.3 : grooming ? 0.48 + Math.sin(t / 180) * 0.05 : curling ? -0.14 : loafing ? 0.1 : S.act === 'lookL' ? -0.45 : S.act === 'lookR' ? 0.45 : S.pointer && !typing ? clamp(S.pointer.x, -1, 1) * 0.22 : 0;
-  const nodT = asleep ? 0.5 : yawning ? -0.3 * yawn : crouch ? 0.16 : happy ? -0.12 : grooming ? 0.3 + Math.sin(t / 150) * 0.08 : curling ? 0.2 : loafing ? 0.1 : licking ? 0.34 + Math.sin(t / 140) * 0.09 : stretching ? -0.18 : looking ? 0.3 : follow ? clamp(pdy * 0.5, -0.28, 0.4) : mousing ? 0.22 : S.pointer && !typing ? clamp(S.pointer.y * 0.2, -0.16, 0.2) : 0;
+  const turnT = visitPose ? visitPose.lookX * .38 : asleep ? 0 : follow ? clamp(pdx * 0.5, -0.4, 0.4) : mousing ? -0.36 * DESK_DIR : looking ? look * 0.3 : grooming ? 0.48 + Math.sin(t / 180) * 0.05 : curling ? -0.14 : loafing ? 0.1 : S.act === 'lookL' ? -0.45 : S.act === 'lookR' ? 0.45 : S.pointer && !typing ? clamp(S.pointer.x, -1, 1) * 0.22 : 0;
+  const nodT = visitPose ? visitPose.lookY * .3 : asleep ? 0.5 : yawning ? -0.3 * yawn : crouch ? 0.16 : happy ? -0.12 : grooming ? 0.3 + Math.sin(t / 150) * 0.08 : curling ? 0.2 : loafing ? 0.1 : licking ? 0.34 + Math.sin(t / 140) * 0.09 : stretching ? -0.18 : looking ? 0.3 : follow ? clamp(pdy * 0.5, -0.28, 0.4) : mousing ? 0.22 : S.pointer && !typing ? clamp(S.pointer.y * 0.2, -0.16, 0.2) : 0;
   const tiltT = asleep ? 0.16 : grooming ? -0.28 : curling ? 0.1 : licking ? -0.12 : S.act === 'tilt' ? 0.2 : happy ? (S.petSide || -1) * 0.1 + Math.sin(t / 330) * 0.06 : 0;
   S.turn += (turnT - S.turn) * ease(7); S.nod += (nodT - S.nod) * ease(6); S.tilt += (tiltT - S.tilt) * ease(5);
   { const w = (t - (S.wokeAt || -1e9)) / 750; S.shake = w > 0.15 && w < 1 ? Math.sin(w * 26) * 0.16 * (1 - w) : 0; }
@@ -630,7 +888,7 @@ function frame() {
   if (t > S.blinkAt) { S.blinkUntil = t + 130; S.blinkAt = t + rnd(2600, 5600); }
   S.lidDir = 1;                      // happy: lower lid rises into an arch; blink and sleep: upper lid comes down
   const lidT = asleep || t < S.blinkUntil || happy || grooming ? 1 : curling ? 0.32 : loafing ? 0.22 : licking || stretching || yawn > 0.25 ? 1 : 0; S.lid += (lidT - S.lid) * (1 - Math.exp(-realDt * (lidT > S.lid ? 34 : 16)));   // eyelids keep real time even if frames are dropped
-  const gx = follow ? clamp(pdx * 2.2, -1, 1) : mousing ? -0.8 * DESK_DIR : looking ? look * 0.5 : S.pointer ? clamp(S.pointer.x * 1.2, -1, 1) : 0, gy = follow ? clamp(pdy * 2.2, -1, 1) : looking || mousing ? 1 : S.pointer ? clamp(S.pointer.y * 1.3, -1, 1) : 0;
+  const gx = visitPose ? visitPose.lookX : follow ? clamp(pdx * 2.2, -1, 1) : mousing ? -0.8 * DESK_DIR : looking ? look * 0.5 : S.pointer ? clamp(S.pointer.x * 1.2, -1, 1) : 0, gy = visitPose ? visitPose.lookY : follow ? clamp(pdy * 2.2, -1, 1) : looking || mousing ? 1 : S.pointer ? clamp(S.pointer.y * 1.3, -1, 1) : 0;
   S.gazeX += (gx - S.gazeX) * ease(9); S.gazeY += (gy - S.gazeY) * ease(9);
   const widen = (looking ? 1.25 : pouncing ? 1.9 : 1) * (1 - 0.3 * fast);
   const ex = 0.37 * P.eyeSpread, ey = P.eyeY, er = 0.205 * P.eyeSize, iry = er * 0.74, c = S.lid, dir = S.lidDir || 1;
@@ -649,15 +907,21 @@ function frame() {
     e.blush.visible = joy > 0.02; if (e.blush.visible) fillPatch(e.blush, e.s * ex * 1.42, ey - er * 1.3, er * 0.46 * joy, er * 0.25 * joy, 0, 0.007);
   }
 
-  // paws
-  for (const side of ['L', 'R']) {
+  // Visit paws are posed in the cat's local frame below; avoid drawing them twice.
+  if (!visitPose) for (const side of ['L', 'R']) {
     const p = paws[side], since = t - p.tapAt;
     if (since < STRIKE) {
       const k = 1 - Math.pow(1 - Math.min(1, since / 60), 3); p.pos.lerpVectors(p.from, p.to, k);
-      p.pos.y = since < RISE ? mix(p.from.y, Math.max(p.from.y, p.to.y + 0.7), since / RISE) : mix(Math.max(p.from.y, p.to.y + 0.7), p.to.y - 0.03, Math.pow((since - RISE) / FALL, 2));
+      p.pos.y = since < RISE ? mix(p.from.y, Math.max(p.from.y, p.to.y + 0.7), since / RISE) : mix(Math.max(p.from.y, p.to.y + 0.7), p.to.y - 0.03, Math.pow((since - RISE) / FALL, reduceMotion ? 2 : 3));
     } else {
       if (!p.landed) land(p, t);
-      if (p.held) { p.pos.x += (p.to.x - p.pos.x) * ease(30); p.pos.z += (p.to.z - p.pos.z) * ease(30); p.pos.y += (p.to.y - 0.04 - p.pos.y) * ease(30); }
+      const impactAge = t - p.landedAt;
+      // Plant the paw for two frames, then let its own recovery continue independently of the next strike.
+      if (!reduceMotion && p.mode === 'key' && impactAge >= 0 && impactAge < HIT_STOP + PAW_REBOUND) {
+        const u = clamp((impactAge - HIT_STOP) / PAW_REBOUND, 0, 1), lift = 1 - (1 - u) ** 3;
+        p.pos.copy(p.to); p.pos.y += -.055 + (p.held ? .015 : .32) * lift + keyboardKick(t);
+      }
+      else if (p.held) { p.pos.x += (p.to.x - p.pos.x) * ease(30); p.pos.z += (p.to.z - p.pos.z) * ease(30); p.pos.y += (p.to.y - 0.04 + keyboardKick(t) - p.pos.y) * ease(30); }
       else if (side === MOUSE_PAW && mouseOn && since > STRIKE + 110) { p.mode = 'mouse'; tmpGoal.copy(mouseGroup.position); tmpGoal.y = 0.3 - (S.mouseDown ? 0.05 : 0); tmpGoal.z += 0.02; p.pos.lerp(tmpGoal, ease(16)); }
       else if (licking && side === 'R' && since > STRIKE + 110) { p.mode = 'lick'; head.getWorldPosition(tmpGoal); tmpGoal.x += 0.06; tmpGoal.y += -0.5 * P.headSize - Math.sin(t / 140) * 0.06; tmpGoal.z += 0.66 * P.headSize; p.pos.lerp(tmpGoal, ease(12)); }
       else if (grooming && side === 'R' && since > STRIKE + 110) { p.mode = 'groom'; tmpGoal.set(0.48 * P.bodyW, 1.38 * P.bodyH + Math.sin(t / 170) * 0.035, 0.68); p.pos.lerp(tmpGoal, ease(10)); }
@@ -671,9 +935,9 @@ function frame() {
   }
 
   // Dedicated social poses use world-space paws, so input and hit regions keep working.
-  cat.position.y=0; cat.rotation.y=0;
+  cat.position.set(0,0,.08); cat.rotation.set(0,0,0);
   const action=social.action, a=Math.max(0,(t-social.started)/1000), motion=reduceMotion?0:1;
-  bowl.visible=action==='feed'; yarn.visible=action==='play'; activeLayout.group.visible=showKeyboard && action!=='feed' && action!=='play';
+  bowl.visible=!visitPose && action==='feed'; yarn.visible=!visitPose && action==='play'; activeLayout.group.visible=!visitPose && showKeyboard && action!=='feed' && action!=='play'; mouseGroup.visible=!visitPose && showMouse;
   if(social.passive==='hungry') { head.rotation.x+=.22; head.position.y-=.1; }
   if(social.passive==='sad') { ears[0].rotation.z+=.18;ears[1].rotation.z-=.18; }
   if(action) {
@@ -692,15 +956,17 @@ function frame() {
       shoulderW.copy(SHOULDER[side]);if(action==='celebrate' || action==='joy') shoulderW.applyMatrix4(cat.matrixWorld);drawLimb(p,shoulderW);
     }
   }
-  renderer.domElement.dataset.socialAction=action || social.passive || 'idle';
+  if (visitPose) drawVisitPose(visitPose, breath);
+  renderer.domElement.dataset.socialAction=visitPose ? `visit-${visitPose.action}` : action || social.passive || 'idle';
+  updateKeyboardFeedback(t, dt);
+  updateKeyImpacts(t);
   renderer.render(scene, camera);
   // labels above the keys that were hit
   tongue.visible = (licking && paws.R.mode === 'lick') || (grooming && paws.R.mode === 'groom'); if (tongue.visible) { const k = Math.sin(t / (grooming ? 170 : 140)); tongue.position.y = -0.38 - 0.05 * k; tongue.scale.set(0.06, 0.085 + 0.03 * k, 0.04); }
   mouth.visible = yawn > 0.04; if (mouth.visible) fillPatch(mouth, 0, -0.29 - 0.05 * yawn, 0.03 + 0.085 * yawn, 0.01 + 0.14 * yawn, 0, 0.012);
   zzz.style.display = asleep ? 'block' : 'none';
   if (asleep) { head.getWorldPosition(proj); proj.x += 0.5; proj.y += 0.5; proj.project(camera); zzz.style.left = ((proj.x + 1) / 2 * w) + 'px'; zzz.style.top = ((1 - proj.y) / 2 * h) + 'px'; }
-  S.chips = S.chips.filter(c => { const out = c.gone ? (t - c.gone) / 240 : 0; if (out >= 1) { c.el.remove(); return false; }
-    proj.set(c.k.x, 0.75, c.k.z).project(camera); c.el.style.left = ((proj.x + 1) / 2 * w) + 'px'; c.el.style.top = ((1 - proj.y) / 2 * h - out * 8) + 'px'; c.el.style.opacity = String(Math.min(1, (t - c.born) / 80) * (1 - out)); return true; });
+  updateChips(t, w, h);
   // [7paws] Win7 capture must run before the WebGL drawing buffer is cleared.
   if (afterRender) afterRender();
   if (manualRender) return;
@@ -723,7 +989,7 @@ if (manualRender) renderTimer = setInterval(() => { if (debugTicks < 3 && option
 /* ---------- what the app can ask of the cat ---------- */
 // A press whose key is not being shown (privacy mode, or a key off the little keyboard) still gets a paw tap, with no key attached.
 // The signal names the owner's hand; the keyboard faces the cat, so the owner's left hand is the paw on the right of the picture.
-const plainTap = side => { const t = performance.now(), s = side === 'Left' ? 'R' : 'L'; social.action=''; wake(t); strike(s, (s === 'L' ? -1 : 1) * rnd(0.45, 1.0), KB.z0 + rnd(0.35, 0.7), t, null); };
+const plainTap = side => { if (visitPose || !inputEnabled) return; const t = performance.now(), s = side === 'Left' ? 'R' : 'L'; social.action=''; wake(t); strike(s, (s === 'L' ? -1 : 1) * rnd(0.45, 1.0), KB.z0 + rnd(0.35, 0.7), t, null); };
 let shownKeys = new Set(), buttonsDown = 0, buttonsAt = 0;
 // The system sometimes never reports a key coming back up (on macOS, any key let go while Command is held). A paw therefore
 // lets go by itself after a moment instead of staying planted on a key nobody is pressing.
@@ -731,6 +997,30 @@ const HOLD_MAX = 1400, downAt = new Map();
 const letGo = setInterval(() => { const t = performance.now();
   for (const [code, at] of downAt) if (t - at > HOLD_MAX) { keyUp(code); downAt.delete(code); }
   if (S.mouseDown && buttonsAt && t - buttonsAt > HOLD_MAX) S.mouseDown = false; }, 200);
+function resetVisitInput() {
+  clearKeyImpacts(true);
+  inputEpoch++;
+  [...S.down.keys()].forEach(keyUp); shownKeys.clear(); downAt.clear(); buttonsDown = buttonsAt = 0;
+  S.mouseDown = S.pet = S.spinning = false; S.pointer = lastPointer = null; S.spin = 0;
+  S.lastKey = S.lastMouse = S.bounceAt = S.wokeAt = S.jolt = -1e9;
+  S.lastInput = performance.now(); S.sleepAt = S.happyUntil = 0; S.act = null;
+  S.sx = S.fwd = S.fwdGoal = S.mouseLean = S.loaf = S.curl = S.low = S.thump = S.rate = 0;
+  S.gazeX = S.gazeY = S.turn = S.nod = S.tilt = S.wigX = S.wigZ = 0;
+  social.action = social.passive = ''; stopDemo();
+  clearChips();
+  for (const layout of Object.values(LAYOUTS)) layout.keys.forEach(k => { k.down = false; k.glow = 0; });
+  for (const side of ['L','R']) {
+    const p = paws[side]; p.held = 0; p.pending = null; p.landed = true; p.tapAt = -1e9;
+    p.mode = 'rest'; p.pos.copy(REST[side]); p.foot.rotation.set(0,0,0);
+  }
+  torso.position.set(0,0,0); torso.rotation.set(0,0,0);
+  cat.position.set(0,0,.08); cat.rotation.set(0,0,0);
+  visitRearLegs.forEach(leg => { leg.group.visible = false; });
+  hindFeet.forEach(foot => foot.rotation.set(0,0,0));
+  tail.position.set(0,0,0); tail.rotation.set(0,0,0);
+  visitBody.phase = visitBody.posture = visitBody.yaw = visitBody.y = 0;
+  resumeFrameLoop();
+}
 let captureCanvas = null;
 const roundedRectPath = (ctx, x, y, w, h, r) => {
   const radius = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -802,9 +1092,48 @@ const renderCaptureFrame = opacity => {
   return ctx.getImageData(0, 0, width, height);
 };
 return {
+  // Pose positions share the renderer's world coordinates; look is normalized in the cat's local frame.
+  // Reparenting the procedural front limbs keeps their shoulder, elbow and paw together through turns.
+  setInputEnabled(enabled) {
+    const next = !!enabled;
+    if (inputEnabled === next) return;
+    inputEnabled = next;
+    resetVisitInput();
+  },
+  setVisitView(scale) {
+    camera.zoom = Number.isFinite(scale) ? clamp(scale,.1,1) : 1;
+    camera.updateProjectionMatrix();
+  },
+  setVisitPose(pose) {
+    const active = !!pose, changed = active !== !!visitPose;
+    if (changed) {
+      resetVisitInput();
+      const parent = active ? cat : scene;
+      for (const p of Object.values(paws)) parent.add(p.rim,p.core,p.root,p.foot);
+    }
+    if (!active) {
+      visitPose = null;
+      camera.zoom = 1; camera.updateProjectionMatrix();
+      activeLayout.group.visible = showKeyboard;
+      mouseGroup.visible = showMouse;
+      if (changed) renderer.domElement.dataset.socialAction = 'idle';
+      return;
+    }
+    const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
+    visitPose = {
+      x: finite(pose.x), y: clamp(finite(pose.y),0,1.2), z: finite(pose.z,.08), yaw: finite(pose.yaw),
+      gait: clamp(finite(pose.gait),0,1), phase: finite(pose.phase),
+      lookX: clamp(finite(pose.lookX),-1,1), lookY: clamp(finite(pose.lookY),-1,1),
+      reach: clamp(finite(pose.reach),0,1),
+      crouch: clamp(finite(pose.crouch),0,1), landing: clamp(finite(pose.landing),0,1),
+      action: ['greet','chase','butterfly','rest'].includes(pose.action) ? pose.action : 'rest',
+    };
+    activeLayout.group.visible = mouseGroup.visible = bowl.visible = yarn.visible = false;
+    resumeFrameLoop();
+  },
   performSocial(kind, elapsed = 0, side = -1) {
     const durations={feed:4200,play:4600,wave:2600,highfive:3000,celebrate:2800};
-    if(!durations[kind] || elapsed*1000>=durations[kind] || S.down.size || S.mouseDown || S.pet) return;
+    if(visitPose || !inputEnabled || !durations[kind] || elapsed*1000>=durations[kind] || S.down.size || S.mouseDown || S.pet) return;
     const t=performance.now();wake(t);social.action=kind;social.started=t-Math.max(0,elapsed)*1000;social.duration=durations[kind];social.side=side<0?-1:1;
     S.lastKey=S.lastMouse=-1e9;
   },
@@ -816,7 +1145,7 @@ return {
     return onHeadAt({ target: stageEl, clientX, clientY });
   },
   hitRegions() {
-    if (!stageEl.clientWidth || !stageEl.clientHeight) return [];
+    if (visitPose || !inputEnabled || !stageEl.clientWidth || !stageEl.clientHeight) return [];
     scene.updateMatrixWorld(true);
     return [
       hitExpand([head]),
@@ -827,21 +1156,25 @@ return {
     ];
   },
   setPointerNdc(x, y) {
+    if (visitPose || !inputEnabled) return;
     S.pointer = { x, y };
   },
   setLayout(id) {
     applyLayout(id);
   },
   setMouseActive() {
+    if (visitPose || !inputEnabled) return;
     const t = performance.now();
     wake(t);
     S.lastMouse = t;
   },
   nudgeMouse(dx, dy) {
+    if (visitPose || !inputEnabled) return;
     S.wigX = clamp(S.wigX + dx, -0.16, 0.16);
     S.wigZ = clamp(S.wigZ + dy, -0.12, 0.12);
   },
   setInput(keySet, buttonSet) {
+    if (visitPose || !inputEnabled) return;
     for (const code of shownKeys) if (!keySet.has(code)) { keyUp(code); downAt.delete(code); }
     for (const code of keySet) if (!shownKeys.has(code)) { keyDown(code); downAt.set(code, performance.now()); }
     shownKeys = new Set(keySet);
@@ -849,32 +1182,47 @@ return {
     if (n !== buttonsDown) { wake(t); S.lastMouse = t; S.mouseDown = n > 0; buttonsDown = n; buttonsAt = n > 0 ? t : 0; }
   },
   tap(side) {
+    if (visitPose || !inputEnabled) return;
     if (!followKeys) { plainTap(side); return; }
-    const at = performance.now(); setTimeout(() => { if (!dead && lastStrikeAt < at && !S.down.size && !shownKeys.size) plainTap(side); }, 45);
+    const at = performance.now(), epoch = inputEpoch; setTimeout(() => { if (!dead && !visitPose && epoch === inputEpoch && lastStrikeAt < at && !S.down.size && !shownKeys.size) plainTap(side); }, 45);
   },
   setOptions(o) {
-    if ('showKeyboard' in o) { showKeyboard = !!o.showKeyboard; activeLayout.group.visible = showKeyboard; }
-    if ('showMouse' in o) mouseGroup.visible = !!o.showMouse;
-    if ('followKeys' in o) { followKeys = !!o.followKeys; if (!followKeys) { [...S.down.keys()].forEach(keyUp); shownKeys = new Set(); downAt.clear(); } }
+    if ('showKeyboard' in o) { showKeyboard = !!o.showKeyboard; activeLayout.group.visible = !visitPose && showKeyboard; if (!showKeyboard) clearKeyImpacts(true); }
+    if ('showMouse' in o) { showMouse = !!o.showMouse; mouseGroup.visible = !visitPose && showMouse; }
+    if ('followKeys' in o) { followKeys = !!o.followKeys; if (!followKeys) { clearKeyImpacts(true); [...S.down.keys()].forEach(keyUp); shownKeys = new Set(); downAt.clear(); } }
     if ('leftMouse' in o) setHanded(!!o.leftMouse);
     if ('coat' in o) setCoat(coatIndex(o.coat));
     if ('sleepMinutes' in o && !VIEW.get('sleep')) SLEEP_AFTER = (+o.sleepMinutes > 0 ? clamp(+o.sleepMinutes, 1, 120) : 1e12) * 60000;
     if ('idleActions' in o) { idleActions = !!o.idleActions; S.act = null; S.nextAct = performance.now() + rnd(6000, 11000); }
     if ('showKeyLabels' in o) {
       showKeyLabels = !!o.showKeyLabels;
-      if (!showKeyLabels) { S.chips.forEach(c => c.el.remove()); S.chips = []; }
+      if (!showKeyLabels) clearChips();
     }
   },
   // [7paws] whole-palette coat (photo-derived); takes the same shape as a COATS entry.
   setCustomCoat(c) { applyCoat(c); },
   // The mouse is being moved somewhere on the system. No position is involved; the paw goes to the mouse and nudges it.
-  mouseMoved() { const t = performance.now(); wake(t); S.lastMouse = t; S.wigX = clamp(S.wigX + rnd(-0.07, 0.07), -0.16, 0.16); S.wigZ = clamp(S.wigZ + rnd(-0.06, 0.06), -0.12, 0.12); },
+  mouseMoved() { if (visitPose || !inputEnabled) return; const t = performance.now(); wake(t); S.lastMouse = t; S.wigX = clamp(S.wigX + rnd(-0.07, 0.07), -0.16, 0.16); S.wigZ = clamp(S.wigZ + rnd(-0.06, 0.06), -0.12, 0.12); },
   // [7paws] the scroll wheel turned; roll the desk mouse and let the cat look over.
-  mouseWheel(dir) { const t = performance.now(); wake(t); S.lastMouse = t; S.wheelAt = t; S.wheelDir = Math.sign(dir) || 1; S.wigX = clamp(S.wigX + rnd(-0.02, 0.02), -0.16, 0.16); },
-  clear() { wake(performance.now()); [...S.down.keys()].forEach(keyUp); shownKeys = new Set(); downAt.clear(); buttonsDown = 0; buttonsAt = 0; S.mouseDown = false; },
-  state() { const t = performance.now(); return sleeping(t) ? 'sleeping' : S.pet || t < S.happyUntil ? 'petting' : t - S.lastKey < 3000 ? 'typing' : mouseGroup.visible && t - S.lastMouse < 2200 ? 'mouse' : 'idle'; },
+  mouseWheel(dir) { if (visitPose || !inputEnabled) return; const t = performance.now(); wake(t); S.lastMouse = t; S.wheelAt = t; S.wheelDir = Math.sign(dir) || 1; S.wigX = clamp(S.wigX + rnd(-0.02, 0.02), -0.16, 0.16); },
+  clear() { wake(performance.now()); clearKeyImpacts(true); [...S.down.keys()].forEach(keyUp); shownKeys = new Set(); downAt.clear(); buttonsDown = 0; buttonsAt = 0; S.mouseDown = false; },
+  state() { if (visitPose) return `visit-${visitPose.action}`; const t = performance.now(); return sleeping(t) ? 'sleeping' : S.pet || t < S.happyUntil ? 'petting' : t - S.lastKey < 3000 ? 'typing' : mouseGroup.visible && t - S.lastMouse < 2200 ? 'mouse' : 'idle'; },
   idleAction() { return S.act || ''; },
-  fastForwardToSleep() { S.sleepAt = performance.now(); S.lastKey = S.lastMouse = -1e9; },
-  destroy() { dead = true; afterRender = null; clearInterval(letGo); clearInterval(renderTimer); clearTimeout(pauseTimer); cancelAnimationFrame(raf); offs.forEach(f => f()); S.chips.forEach(c => c.el.remove()); zzz.remove(); renderer.domElement.remove(); renderer.dispose(); },
+  fastForwardToSleep() { if (visitPose || !inputEnabled) return; S.sleepAt = performance.now(); S.lastKey = S.lastMouse = -1e9; },
+  destroy() {
+    dead = true; afterRender = null; clearInterval(letGo); clearInterval(renderTimer); clearTimeout(pauseTimer); cancelAnimationFrame(raf);
+    offs.forEach(f => f()); clearChips(); zzz.remove();
+    const resources = new Set();
+    scene.traverse(object => {
+      if (object.geometry) resources.add(object.geometry);
+      const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
+      for (const material of materials) {
+        resources.add(material);
+        for (const value of Object.values(material)) if (value && value.isTexture) resources.add(value);
+      }
+    });
+    resources.forEach(resource => resource.dispose());
+    renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss();
+  },
 };
 };

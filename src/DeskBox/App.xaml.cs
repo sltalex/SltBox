@@ -984,6 +984,7 @@ public partial class App : Application
             // Phase 1: Load settings (must complete first)
             MarkStartupProgress();
             await RunCriticalStartupStepAsync("settings-load", () => SettingsService.LoadAsync());
+            await RunOptionalStartupStepAsync("desktop-mappings", () => DesktopMappingService.For(SettingsService).InitializeAsync());
             RefreshAutomaticBackupOptionsFromSettings();
             SettingsService.SettingsChanged += OnBackupSettingsChanged;
             SettingsService.SettingsChanged += OnMaterialCapabilitySettingsChanged;
@@ -1123,6 +1124,10 @@ public partial class App : Application
                     themeService, quickCaptureService, localizationService, _todoSettings,
                     _quickCaptureSettings, _searchSettings);
                 WidgetManager.ConfigureSevenPaws(Services.GetRequiredService<SevenPawsDesktopService>());
+                var grayTestAccess = Services.GetRequiredService<GrayTestAccessService>();
+                WidgetRegistry.MoYuAccessResolver = () => grayTestAccess.IsAllowed;
+                WidgetManager.ConfigureMoYu(Services.GetRequiredService<MoYuCoordinator>(), grayTestAccess);
+                grayTestAccess.Start();
                 WidgetManager.TrayLayerStateChanged += UpdateTrayLayerStateText;
                 // Lets a quick-reveal raise promote already-open DeskBox surfaces
                 // (search popup, settings, desktop organization) above the raised
@@ -1186,6 +1191,7 @@ public partial class App : Application
 
             try
             {
+                await Services.GetRequiredService<GrayTestAccessService>().RefreshAsync();
                 await widgetManager.RestoreWidgetsAsync();
             }
             catch (Exception ex)
@@ -1333,6 +1339,7 @@ public partial class App : Application
             EnsureStartupPipeline().WriteSummary();
             Log("OnLaunched completed successfully");
 #if DEBUG
+            _ = RunDesktopMappingSmokeIfRequestedAsync();
             if (Environment.GetEnvironmentVariable("DESKBOX_TOWN_PREVIEW") == "1")
             {
                 TreeTownPrototypeWindow.ShowPreview();
@@ -1557,7 +1564,8 @@ public partial class App : Application
                     trayHwnd,
                     UiDispatcherQueue,
                     OnLifecycleRecoveryRequested,
-                    FlushSettingsForEndSession);
+                    FlushSettingsForEndSession,
+                    locked => Services.GetService<MoYuCoordinator>()?.SetLocked(locked));
             }
         }
         catch (Exception ex)
@@ -5041,6 +5049,8 @@ public partial class App : Application
                 AquariumWallpaperService?.Dispose();
                 AquariumWallpaperService = null;
             }),
+            ShutdownStep.Bounded("moyu", () =>
+                Services.GetService<MoYuCoordinator>()?.ShutdownAsync() ?? Task.CompletedTask, shutdownGrace),
             ShutdownStep.Bounded("account-cloud-services", async () =>
             {
                 await DingTalkGroupDocumentSyncService.DisposeAsync();
@@ -5051,6 +5061,7 @@ public partial class App : Application
                 await FruitService.DisposeAsync();
                 await WildlifeService.DisposeAsync();
                 WidgetRegistry.AquariumAccessResolver = () => false;
+                WidgetRegistry.MoYuAccessResolver = () => false;
                 await AccountCloudBackupService.DisposeAsync();
             }, shutdownGrace),
             ShutdownStep.Bounded("todo-settings", () =>
@@ -5115,6 +5126,7 @@ public partial class App : Application
                 shutdownGrace),
             // Hooks must be removed while their owning tray window still exists.
             ShutdownStep.Sync("global-hotkey", () => { GlobalHotkeyService?.Dispose(); GlobalHotkeyService = null; }),
+            new("desktop-mappings", () => DesktopMappingService.StopAllAsync()),
             ShutdownStep.Sync("widgets", () => WidgetManager?.CloseAll()),
             ShutdownStep.Sync("desktop-organization-window", () => { _desktopOrganizationWindow?.CloseForShutdown(); _desktopOrganizationWindow = null; }),
             ShutdownStep.Sync("settings-window", () => { _settingsWindow?.CloseForShutdown(); _settingsWindow = null; }),

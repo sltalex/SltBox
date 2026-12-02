@@ -214,7 +214,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
         Unloaded += (_, _) =>
         {
             HidePackReveal();
-            Unsubscribe();
+            if (!_storeActive && !_backpackActive) Unsubscribe();
             _preview.SetVisible(false);
         };
     }
@@ -265,6 +265,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
     {
         bool becameActive = active && !_backpackActive;
         _backpackActive = active && !_disposed;
+        UpdateDataSubscription();
         if (becameActive) RenderExternalBackpack();
         if (becameActive && !_disposed) _ = RefreshBackpackDataAsync();
     }
@@ -273,10 +274,18 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
     {
         bool becameActive = active && !_storeActive;
         _storeActive = active && !_disposed;
+        UpdateDataSubscription();
         if (becameActive) RenderStore();
         if (becameActive && !_disposed) _ = RefreshAsync();
         if (becameActive && !_disposed && _treeDecorations?.IsAvailable == true)
             _ = _treeDecorations.RefreshAsync();
+    }
+
+    private void UpdateDataSubscription()
+    {
+        if (_disposed) return;
+        if (IsLoaded || _storeActive || _backpackActive) Subscribe();
+        else Unsubscribe();
     }
 
     internal void AttachExternalBackpack(AquariumBackpackSection page)
@@ -353,7 +362,16 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
         _subscribed = false;
     }
 
-    private void OnChanged() => _queue.TryEnqueue(() => { if (!_disposed && IsLoaded) Render(); });
+    private void OnChanged() => _queue.TryEnqueue(() =>
+    {
+        if (_disposed) return;
+        if (IsLoaded) Render();
+        else
+        {
+            if (_storeActive) RenderStore();
+            if (_backpackActive) RenderExternalBackpack();
+        }
+    });
 
     private void OnExternalDecorationChanged() => _queue.TryEnqueue(() =>
     {

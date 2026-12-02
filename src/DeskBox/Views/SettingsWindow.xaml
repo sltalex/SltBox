@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Window
     x:Class="DeskBox.Views.SettingsWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -2463,6 +2463,9 @@ svc:Localized.DescriptionKey="Settings.DefaultWidth.Description"
                     </DataTemplate>
                     <DataTemplate x:Key="TreeSettingsSectionTemplate" x:DataType="viewModels:SettingsViewModel">
                         <sections:TreeSettingsSection x:Name="TreeSettingsSection" Visibility="Collapsed" NavigationRequested="SettingsSection_NavigationRequested" />
+                    </DataTemplate>
+                    <DataTemplate x:Key="MoYuSettingsSectionTemplate" x:DataType="viewModels:SettingsViewModel">
+                        <sections:MoYuSettingsSection x:Name="MoYuSettingsSection" Visibility="Collapsed" />
                     </DataTemplate>
                     <DataTemplate x:Key="AquariumSettingsSectionTemplate" x:DataType="viewModels:SettingsViewModel">
                         <sections:AquariumSettingsSection x:Name="AquariumSettingsSection" Visibility="Collapsed" />

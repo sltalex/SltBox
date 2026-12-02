@@ -134,6 +134,7 @@ public static class WidgetTitleIconKindNames
             WidgetKind.SystemMonitor => SystemMonitor,
             WidgetKind.Tree => Tree,
             WidgetKind.Aquarium => Aquarium,
+            WidgetKind.MoYu => Aquarium,
             WidgetKind.DingTalkGroupDocs => DingTalkGroupDocs,
             WidgetKind.Calendar => Calendar,
             WidgetKind.SevenPaws => SevenPaws,

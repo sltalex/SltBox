@@ -35,6 +35,7 @@ public partial class WidgetViewModel : ObservableObject, IDisposable
     private readonly FolderWatcherService _folderWatcher;
     private readonly FolderWatcherService _publicFolderWatcher;
     private readonly SettingsService _settingsService;
+    internal DesktopMappingService DesktopMappings => DesktopMappingService.For(_settingsService);
     private readonly LocalizationService _localizationService;
     private readonly SemaphoreSlim _folderRefreshGate = new(1, 1);
     private readonly WidgetSurfaceActivityTracker _surfaceActivity = new();
@@ -411,6 +412,7 @@ public partial class WidgetViewModel : ObservableObject, IDisposable
         _publicFolderWatcher.FolderIconChanged += OnFolderIconChanged;
 
         _settingsService.SettingsChanged += OnSettingsChanged;
+        DesktopMappings.Changed += OnDesktopMappingsChanged;
         _localizationService.LanguageChanged += OnLanguageChanged;
         InitializeStacks();
         AttachRenderWindowTracking();
@@ -453,6 +455,7 @@ public partial class WidgetViewModel : ObservableObject, IDisposable
         // Do not dispose it underneath that continuation; the view-model is
         // short-lived after this point and the waiter exits via _isDisposed.
         _settingsService.SettingsChanged -= OnSettingsChanged;
+        DesktopMappings.Changed -= OnDesktopMappingsChanged;
         _localizationService.LanguageChanged -= OnLanguageChanged;
     }
 

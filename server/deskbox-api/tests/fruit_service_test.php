@@ -94,6 +94,9 @@ fruit_check((int)$pdo->query('SELECT COUNT(*) FROM user_fruit_discoveries')->fet
     'Selling fruit does not darken its encyclopedia entry.');
 fruit_check((int)$pdo->query("SELECT COUNT(*) FROM aquarium_wallet_entries WHERE reason='fruit_atlas_sale'")->fetchColumn() === 1,
     'Typed fruit sale records a wallet entry.');
+$walletState = aquarium_read_state($pdo, $user);
+fruit_check($walletState['coins'] === 100 + $price && $walletState['wallet'][0]['delta'] === $price,
+    'The shared wallet state reports the credited proceeds exactly once.');
 fruit_check((int)$pdo->query("SELECT sale_sequence FROM fruit_sale_operations WHERE operation_id='fruit-sale-test-0001'")->fetchColumn() === 1,
     'A sale receives a per-user monotonic sequence for same-second ordering.');
 $saleInsert = $pdo->prepare('INSERT INTO fruit_sale_operations (user_id,operation_id,fruit_id,quantity,unit_price,total,created_at) VALUES (?,?,?,?,?,?,?)');

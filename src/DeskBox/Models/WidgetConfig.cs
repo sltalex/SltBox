@@ -263,7 +263,10 @@ public enum WidgetKind
     Calendar,
 
     /// <summary>Local 7paws interactive 3D cat.</summary>
-    SevenPaws
+    SevenPaws,
+
+    /// <summary>MoYu koi pond, independent of the aquarium.</summary>
+    MoYu = 16
 }
 
 public sealed class WidgetKindJsonConverter : JsonConverter<WidgetKind>

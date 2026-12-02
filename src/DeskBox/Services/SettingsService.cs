@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -225,6 +225,7 @@ public sealed class SettingsService
     public const string ManagedDropActionMove = Contracts.ManagedDropActions.Move;
     public const string ManagedDropActionCopy = Contracts.ManagedDropActions.Copy;
     public const string ManagedDropActionFollowWindows = Contracts.ManagedDropActions.FollowWindows;
+    public const string ManagedDropActionDesktopMap = Contracts.ManagedDropActions.DesktopMap;
     public const string ManagedDragOutActionMove = Contracts.ManagedDropActions.Move;
     public const string ManagedDragOutActionCopy = Contracts.ManagedDropActions.Copy;
     public const string ManagedDragOutActionFollowWindows = Contracts.ManagedDropActions.FollowWindows;
@@ -415,6 +416,11 @@ public const int DefaultSearchMaxResults = 100;
             };
 
     private readonly string _settingsPath;
+    internal string DesktopMappingStorePath => Path.Combine(
+        string.Equals(Path.GetDirectoryName(_settingsPath), DeskBoxDataPathService.Current.DataDirectory,
+            StringComparison.OrdinalIgnoreCase)
+                ? DeskBoxDataPathService.Current.RootPath : Path.GetDirectoryName(_settingsPath)!,
+        "machine-local", "desktop-mappings.json");
     private AppSettings _settings = new();
     private readonly object _lock = new();
 
@@ -2546,7 +2552,7 @@ settings.FocusClickedWidgetOnRaise = false;
                 changed = true;
             }
 
-            if (widget.IsDisabled && widget.WidgetKind != WidgetKind.Glance)
+            if (widget.IsDisabled && widget.WidgetKind is not (WidgetKind.Glance or WidgetKind.MoYu))
             {
                 widget.IsDisabled = false;
                 changed = true;
@@ -2709,7 +2715,8 @@ settings.FocusClickedWidgetOnRaise = false;
             changed = true;
         }
 
-        if (!string.Equals(settings.ManagedDropAction, ManagedDropActionMove, StringComparison.Ordinal) &&
+        if (!string.Equals(settings.FileWidget.ManagedDropAction, ManagedDropActionDesktopMap, StringComparison.Ordinal) &&
+            !string.Equals(settings.ManagedDropAction, ManagedDropActionMove, StringComparison.Ordinal) &&
             !string.Equals(settings.ManagedDropAction, ManagedDropActionCopy, StringComparison.Ordinal) &&
             !string.Equals(settings.ManagedDropAction, ManagedDropActionFollowWindows, StringComparison.Ordinal))
         {

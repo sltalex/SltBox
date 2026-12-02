@@ -507,6 +507,11 @@ public partial class WidgetViewModel
         string path,
         int? preferredManualIndex = null)
     {
+        if (DesktopMappings.IsMapped(path) && !DesktopMappings.IsMapped(path, Config.Id))
+        {
+            RemoveItemByPath(path);
+            return false;
+        }
         var item = await _fileService.TryCreateWidgetItemAsync(
             path,
             hideShortcutArrowOverlay: _hideShortcutArrowOverlay,
