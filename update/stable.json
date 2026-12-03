@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026120201",
-  "releaseDate": "2026-12-02",
+  "version": "2026120301",
+  "releaseDate": "2026-12-03",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120201/SltBox_Setup_2026120201_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120201_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120301/SltBox_Setup_2026120301_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120301_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "263f4b4bdcb237a553cb13d2d72044658cf7454c9ed201ea2b13b30be9203c71",
-  "size": 196251750,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120201",
+  "sha256": "3c68ad4126a601e98bea28075ffd6bedb6a0741bfb62b0c31d254f1f78751b3b",
+  "size": 251605895,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120301",
   "summary": {
-    "zh-CN": "SltBox 2026120201：桌面映射收纳、多人键盘小猫、调色盘与鱼干喂食；锦鲤池塘仅灰度开放。",
-    "en-US": "SltBox 2026120201: desktop file mapping, multi-cat keyboard visits, color picker and fish feeding; koi pond remains in limited testing."
+    "zh-CN": "SltBox 2026120301：恢复完整运行环境随包交付，修复安装时要求额外安装 App Runtime 与 Desktop Runtime 的问题。",
+    "en-US": "SltBox 2026120301 restores bundled runtimes and fixes additional App Runtime and Desktop Runtime installation requirements."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026120201\n\n## 桌面文件映射收纳\n\n- 文件格子的「拖入格子时」新增「桌面映射（仅隐藏图标）」。桌面文件和文件夹保留原路径及属性，在格子中显示，桌面图标暂时隐藏。\n- 拖回桌面或右键选择「还原到桌面」即可恢复显示；格子之间转移映射项目时只改变所属格子。\n- 双击、重命名、查看属性和删除仍作用于原文件；正常退出时恢复桌面图标，下次启动继续收纳。映射记录仅保存在本机。\n\n## 小猫串门与键盘效果\n\n- 主人同时最多接待 5 位访客，每位独立计时、离开和结束，最多六只小猫并排陪伴。\n- 串门恢复原版键盘和鼠标小猫，可看到同屋其他人的敲击与鼠标活动；移除追逐、扑蝶、四足走动等串门动画，以及场景中的姓名、动作说明和管理提示。\n- 远端活动只分享有频率限制的匿名次数，不发送按键标识、输入文本或鼠标位置。离开、过期、断线和切换账号后停止分享。\n- 重绘键盘外观，增加敲击落点闪光、星屑、短暂停顿和回弹。字母从对应按键上方飞升，字号更小，最高 50% 透明度。\n- 自定义毛色增加调色盘和色相滑块，选色自动生成 HEX 色码，保留手动输入和预设颜色；修复小猫控制面板显示问题。\n- 鱼干可直接喂猫：每次消耗 1 鱼干，增加 10 饱食、2 心情和 5 经验。保留小鱼饭喂食，吃饱或鱼干不足时不扣除，重试不重复扣除。\n\n## 锦鲤池塘灰度功能\n\n- 新增 MoYu 锦鲤池塘格子，保留池塘的主要功能与样式，支持独立开启桌面动态壁纸；关闭格子后壁纸可继续运行。\n- 本机存档、恢复副本和账号云同步共用同一池塘状态，不同账号独立保存；格子、壁纸及面板协调声音播放。\n- 锦鲤池塘与小镇共用灰度名单。普通账号和未登录用户隐藏入口；退出登录、换号或撤销资格后关闭池塘及壁纸，保留存档。\n\n## 修复与安装\n\n- 修复出售果实后账户金币和消费流水未及时刷新的问题。\n- 修复 Web 管理端保存用户金币时报「The management service is temporarily unavailable」的问题。\n- 安装器明确 .NET 10 Desktop Runtime 依赖提示，缺少运行环境时自动下载安装；本次提供 Windows x64 安装包。\n- 东部小镇继续作为独立应用，不随 Box 安装包分发。\n\n验证范围以本机 Windows 10 x64 为主。Windows 11、ARM64、多屏与混合 DPI、物理桌面映射拖拽及两台真实设备的串门/池塘同步仍待现场验收；当前系统默认代理下实时天气仍可能超时。\n\n发布验证：完整 x64 测试 5406/5406 通过；宠物 PHP 167 项、池塘网页 171 项、池塘 HTTP 权限 12 项、小猫动作 19 项和 Rust 11 项通过。主程序、桌宠及安装器构建成功。\n",
-    "en-US": "Adds desktop file mapping without moving files, visits with up to five guests and anonymous keyboard/mouse activity, a coat color picker, refreshed keyboard effects and fish feeding. Fixes fruit coin refresh and admin coin saving. Adds the MoYu pond and optional wallpaper for authorized test accounts. Windows x64, with missing Desktop Runtime dependencies downloaded during setup. Full x64 suite: 5406 passed."
+    "zh-CN": "# SltBox 2026120301\n\n本次为 Windows x64 安装环境修复版，修复 2026120201 改用外部运行环境后，安装时要求额外安装 Windows App Runtime 2.4 和 .NET Desktop Runtime 的问题。\n\n## 安装与运行\n\n- 恢复此前正式版的 Full Native AOT 交付方式，主程序和更新器使用原生编译，并随安装包提供私有 Windows App Runtime 组件。\n- 锦鲤池塘宿主和硬件监测助手分别携带所需的 .NET 运行环境，使用这些功能时无需另行安装 .NET 10 Desktop Runtime。\n- 完整安装包跳过系统共享运行环境的检测与下载；无需因本次更新升级系统已安装的 Windows App Runtime。\n- 增加发布产物完整性检查，确认主程序、更新器和辅助进程的运行组件齐全后才生成安装包。\n- 更新版号为 2026120301，已安装 2026120201 的用户可通过自动更新或完整安装包升级。数据和账号存档沿用现有位置。\n- 修复升级时旧安装清单可能遗漏托管 DLL 的清理问题，仅清除已知旧组件，保留当前组件和用户自行添加的文件。\n\n## 保留的功能\n\n- 桌面文件映射收纳，保留原路径，拖回桌面即可恢复图标。\n- 最多 5 位访客的小猫串门与匿名键鼠活动、毛色调色盘、键盘打击效果、鱼干喂食和控制面板修复。\n- 仅向灰度用户开放的 MoYu 锦鲤池塘格子、动态壁纸和账号存档同步。\n- 出售果实后金币刷新和 Web 管理端金币保存修复。\n- 东部小镇继续独立分发，不包含在 Box 安装包中。\n\n本次不提高 Windows App SDK 版本，继续使用 2.4.0；改变的是运行组件随软件交付的方式。本包适用于 Windows 10 21H2（19044）及以上 x64 系统；Windows 11、多屏混合 DPI、物理桌面拖拽及两台真实设备联动仍需现场验收。ARM64 与 Microsoft Store 包不在本次发布范围内。\n",
+    "en-US": "Restores the x64 Full Native AOT package with private Windows App Runtime components. The pond host and hardware monitor carry their own .NET runtimes. Fixes cleanup of old managed components during upgrades. Existing desktop mapping, cat visits and limited-test pond features are retained. 5422 tests passed. Upgrade from 2026120201, installed-file parity, and private runtime loading were verified on Windows 10 x64; a clean machine without shared runtimes was not available."
   }
 }
