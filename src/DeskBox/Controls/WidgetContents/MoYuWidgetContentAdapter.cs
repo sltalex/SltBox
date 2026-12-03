@@ -21,7 +21,7 @@ internal sealed class MoYuWidgetContentAdapter(WidgetConfig config, MoYuCoordina
     protected override void Dispose(bool disposing) { if (MaterializedView is MoYuView view) view.Dispose(); }
 }
 
-internal sealed class MoYuView : Grid, IDisposable
+internal sealed partial class MoYuView : Grid, IDisposable
 {
     private const string Host = "deskbox-moyu.local";
     private static readonly Uri Entry = new($"https://{Host}/index.html");

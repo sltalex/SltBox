@@ -291,7 +291,7 @@ internal sealed class DesktopMappingService
     {
         var values = new JsonArray();
         lock (_entries)
-            foreach (var entry in _entries) values.Add(new JsonObject
+            foreach (var entry in _entries) values.Add((JsonNode)new JsonObject
             {
                 ["widget"] = entry.WidgetId, ["path"] = entry.Path,
                 ["volume"] = entry.Identity.VolumeSerialNumber, ["high"] = entry.Identity.FileIdHigh, ["low"] = entry.Identity.FileIdLow

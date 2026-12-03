@@ -418,6 +418,7 @@ foreach ($requiredFile in $requiredFiles) {
 }
 
 $symbolFiles = @(Get-ChildItem -LiteralPath $symbolsDir -File -Recurse)
+& (Join-Path $PSScriptRoot "audit-bundled-runtime-payload.ps1") -PublishDirectory $publishDir -SummaryPath (Join-Path $runRoot "bundled-runtime-audit.json") | Out-Host
 foreach ($requiredSymbolFile in @(
         "DeskBox.pdb",
         "DeskBox.Updater.pdb",

@@ -50,6 +50,26 @@ public sealed class FullInstallerUpgradeContractTests : IDisposable
     }
 
     [Fact]
+    public async Task RetainedOldManifest_AlsoCleansKnownManagedEntrypoints()
+    {
+        string installRoot = CreateInstallRoot("retained-manifest");
+        string currentManifest = Path.Combine(_tempRoot, "current-manifest.txt");
+        string previousManifest = Path.Combine(installRoot, "DeskBox.InstallManifest.txt");
+        File.WriteAllLines(currentManifest, ["DeskBox.exe", "DeskBox.InstallManifest.txt"]);
+        File.WriteAllLines(previousManifest, ["DeskBox.exe", "DeskBox.InstallManifest.txt"]);
+        string staleEntry = WriteFile(Path.Combine(installRoot, "DeskBox.runtimeconfig.json"));
+        string staleAssembly = WriteFile(Path.Combine(installRoot, "DeskBox.dll"));
+        string userFile = WriteFile(Path.Combine(installRoot, "user-note.txt"));
+
+        CleanupResult result = await RunCleanupAsync(installRoot, currentManifest, previousManifest);
+
+        Assert.True(result.ExitCode == 0, result.ToString());
+        Assert.False(File.Exists(staleEntry));
+        Assert.False(File.Exists(staleAssembly));
+        Assert.True(File.Exists(userFile));
+    }
+
+    [Fact]
     public async Task LegacyCleanup_UsesExactAllowlistAndPreservesCurrentOrUnknownFiles()
     {
         string installRoot = CreateInstallRoot("legacy-upgrade");

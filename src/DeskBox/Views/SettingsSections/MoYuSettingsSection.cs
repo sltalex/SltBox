@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DeskBox.Views.SettingsSections;
 
-public sealed class MoYuSettingsSection : UserControl
+public sealed partial class MoYuSettingsSection : UserControl
 {
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _actionError = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };

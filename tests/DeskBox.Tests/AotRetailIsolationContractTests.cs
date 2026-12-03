@@ -133,7 +133,7 @@ public sealed class AotRetailIsolationContractTests
     }
 
     [Fact]
-    public void DirectDistribution_RequiresSelfContainedProbeButRejectsRuntimeFilesElsewhere()
+    public void DirectDistribution_AllowsPrivateHelperRuntimesButRejectsThemElsewhere()
     {
         string distribution = Read("scripts/build-stage-7c1-distribution.ps1");
 
@@ -151,9 +151,14 @@ public sealed class AotRetailIsolationContractTests
         }
 
         Assert.Contains(
-            "'^(?!TemperatureProbe/)(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\\.dll$'",
+            "'^(?!(?:TemperatureProbe|MoYuHost)/)(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\\.dll$'",
             distribution,
             StringComparison.Ordinal);
+        const string forbiddenRuntime = @"^(?!(?:TemperatureProbe|MoYuHost)/)(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\.dll$";
+        Assert.False(Regex.IsMatch("MoYuHost/coreclr.dll", forbiddenRuntime));
+        Assert.False(Regex.IsMatch("TemperatureProbe/hostfxr.dll", forbiddenRuntime));
+        Assert.True(Regex.IsMatch("coreclr.dll", forbiddenRuntime));
+        Assert.True(Regex.IsMatch("OtherHost/hostfxr.dll", forbiddenRuntime));
     }
 
     [Fact]

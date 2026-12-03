@@ -170,6 +170,11 @@ $hasPreviousManifest = -not [string]::IsNullOrWhiteSpace($PreviousManifestPath) 
 if ($hasPreviousManifest) {
     $previousEntries = Read-ManifestEntries -Path $PreviousManifestPath
     Remove-StaleInstallEntries -Root $root -Candidates $previousEntries -CurrentEntries $currentEntries
+    # A framework-dependent release can retain an older bundled manifest while
+    # adding managed entrypoints. Also remove exact known compatibility files;
+    # never infer ownership from filename patterns or remove current payload files.
+    $legacyEntries = Read-ManifestEntries -Path $legacyManifest
+    Remove-StaleInstallEntries -Root $root -Candidates $legacyEntries -CurrentEntries $currentEntries
     Write-Output "DeskBox install cleanup completed using the previous manifest."
 }
 else {

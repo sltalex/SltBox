@@ -9,10 +9,10 @@
     <Product>SltBox</Product>
     <Title>SltBox</Title>
     <Description>SltBox desktop organizer</Description>
-    <Version>2026120201</Version>
-    <AssemblyVersion>2026.12.2.1</AssemblyVersion>
-    <FileVersion>2026.12.2.1</FileVersion>
-    <InformationalVersion>2026120201</InformationalVersion>
+    <Version>2026120301</Version>
+    <AssemblyVersion>2026.12.3.1</AssemblyVersion>
+    <FileVersion>2026.12.3.1</FileVersion>
+    <InformationalVersion>2026120301</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
@@ -582,6 +582,7 @@
     <MoYuHostRid Condition="'$(MoYuHostRid)' == ''">win-x64</MoYuHostRid>
     <MoYuHostOutput>$(MSBuildProjectDirectory)\..\DeskBox.MoYuHost\bin\$(Configuration)\$(TargetFramework)\$(MoYuHostRid)</MoYuHostOutput>
     <MoYuHostProject>$(MSBuildProjectDirectory)\..\DeskBox.MoYuHost\DeskBox.MoYuHost.csproj</MoYuHostProject>
+    <MoYuHostGlobalPropertiesToRemove>RuntimeIdentifier;Platform;GenerateAppxPackageOnBuild;WindowsAppSDKSelfContained;DeskBoxAotAudit;DeskBoxAotSmokeHarness;IlcUseEnvironmentalTools;JsonSerializerIsReflectionEnabledByDefault;NuGetLockFilePath</MoYuHostGlobalPropertiesToRemove>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="$(MoYuHostOutput)\DeskBox.MoYuHost.exe;$(MoYuHostOutput)\DeskBox.MoYuHost.dll;$(MoYuHostOutput)\DeskBox.MoYuHost.deps.json;$(MoYuHostOutput)\DeskBox.MoYuHost.runtimeconfig.json;$(MoYuHostOutput)\Microsoft.Web.WebView2.Core.dll;$(MoYuHostOutput)\Microsoft.Web.WebView2.WinForms.dll;$(MoYuHostOutput)\Microsoft.Windows.SDK.NET.dll;$(MoYuHostOutput)\WinRT.Runtime.dll;$(MoYuHostOutput)\WebView2Loader.dll"
@@ -589,10 +590,22 @@
   </ItemGroup>
   <Target Name="BuildMoYuHost" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <!-- Restore under a separate project identity so Build reevaluates the generated NuGet imports. -->
-    <MSBuild Projects="$(MoYuHostProject)" Targets="Restore" RemoveProperties="PublishDir;PublishAot;RuntimeIdentifier;Platform;GenerateAppxPackageOnBuild;WindowsAppSDKSelfContained"
-             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=false;MoYuRestoreOnly=true" />
-    <MSBuild Projects="$(MoYuHostProject)" Targets="Build" RemoveProperties="PublishDir;PublishAot;RuntimeIdentifier;Platform;GenerateAppxPackageOnBuild;WindowsAppSDKSelfContained"
-             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=false" />
+    <MSBuild Projects="$(MoYuHostProject)" Targets="Restore" RemoveProperties="$(MoYuHostGlobalPropertiesToRemove);PublishDir"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);OutputPath=$(MoYuHostOutput)\;AppendTargetFrameworkToOutputPath=false;AppendRuntimeIdentifierToOutputPath=false;SelfContained=false;PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;MoYuRestoreOnly=true" />
+    <MSBuild Projects="$(MoYuHostProject)" Targets="Build" RemoveProperties="$(MoYuHostGlobalPropertiesToRemove);PublishDir"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);OutputPath=$(MoYuHostOutput)\;AppendTargetFrameworkToOutputPath=false;AppendRuntimeIdentifierToOutputPath=false;SelfContained=false;PublishAot=false;PublishTrimmed=false;PublishSingleFile=false" />
+  </Target>
+  <Target Name="PublishMoYuHost" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <MoYuHostPublishOutput>$([System.IO.Path]::Combine('$(PublishDir)', 'MoYuHost'))\</MoYuHostPublishOutput>
+    </PropertyGroup>
+    <!-- The WinForms host carries its own Desktop Runtime, independent of the parent AOT application. -->
+    <MSBuild Projects="$(MoYuHostProject)" Targets="Restore" RemoveProperties="$(MoYuHostGlobalPropertiesToRemove);OutputPath;AppendTargetFrameworkToOutputPath;AppendRuntimeIdentifierToOutputPath"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=true;PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;PublishDir=$(MoYuHostPublishOutput);MoYuRestoreOnly=true" />
+    <MSBuild Projects="$(MoYuHostProject)" Targets="Publish" RemoveProperties="$(MoYuHostGlobalPropertiesToRemove);OutputPath;AppendTargetFrameworkToOutputPath;AppendRuntimeIdentifierToOutputPath"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=true;PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;PublishDir=$(MoYuHostPublishOutput)" />
+    <Error Condition="!Exists('$(MoYuHostPublishOutput)DeskBox.MoYuHost.exe') or !Exists('$(MoYuHostPublishOutput)coreclr.dll') or !Exists('$(MoYuHostPublishOutput)hostfxr.dll') or !Exists('$(MoYuHostPublishOutput)System.Windows.Forms.dll')"
+           Text="MoYuHost publish must include its private .NET Desktop Runtime." />
   </Target>
   <ItemGroup>
     <DesktopMappingInput Include="..\..\native\desktop-mapping\*.cpp;..\..\native\desktop-mapping\*.h;..\..\scripts\build-desktop-mapping.ps1" />
