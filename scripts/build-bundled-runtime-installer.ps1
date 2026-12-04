@@ -13,6 +13,27 @@ $publishPath = (Resolve-Path -LiteralPath $PublishDirectory).Path
 $outputPath = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
 
+# Carry the signed offline installer so a machine without Edge WebView2 can
+# install every required runtime without a second download or manual setup.
+$webViewArchitecture = if ($Platform -eq "ARM64") { "ARM64" } else { "X64" }
+$webViewLink = if ($Platform -eq "ARM64") { "2099617" } else { "2124701" }
+$webViewInstaller = Join-Path $outputPath "MicrosoftEdgeWebView2RuntimeInstaller$webViewArchitecture.exe"
+if (-not (Test-Path -LiteralPath $webViewInstaller)) {
+    & curl.exe --fail --location --retry 3 --output $webViewInstaller "https://go.microsoft.com/fwlink/p/?LinkId=$webViewLink"
+    if ($LASTEXITCODE -ne 0) { throw "WebView2 offline installer download failed." }
+}
+$webViewSignature = Get-AuthenticodeSignature -LiteralPath $webViewInstaller
+if ($webViewSignature.Status -ne "Valid" -or $webViewSignature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    throw "WebView2 offline installer must have a valid Microsoft signature."
+}
+[ordered]@{
+    file = [IO.Path]::GetFileName($webViewInstaller)
+    bytes = (Get-Item -LiteralPath $webViewInstaller).Length
+    sha256 = (Get-FileHash -LiteralPath $webViewInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+    signature = [string]$webViewSignature.Status
+    signer = $webViewSignature.SignerCertificate.Subject
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $outputPath "webview2-offline-runtime.json") -Encoding UTF8
+
 # Fail before invoking Inno if any process would need a shared machine runtime.
 & (Join-Path $PSScriptRoot "audit-bundled-runtime-payload.ps1") -PublishDirectory $publishPath -SummaryPath (Join-Path $outputPath "bundled-runtime-audit.json") | Out-Host
 
@@ -31,6 +52,7 @@ $arguments = @(
     "/Qp",
     "/DDeskBoxNativeAot=1",
     "/DDeskBoxBundledRuntime=1",
+    "/DDeskBoxWebView2Installer=$webViewInstaller",
     "/DMyAppReleaseDir=$publishPath",
     "/O$outputPath",
     $installerScript

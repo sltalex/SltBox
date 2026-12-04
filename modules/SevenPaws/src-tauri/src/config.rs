@@ -37,6 +37,7 @@ pub struct AppSettings {
     pub privacy_mode: bool,
     pub left_mouse: bool,
     pub coat: String,
+    pub render_mode: String,
     pub sleep_minutes: u32,
     pub idle_actions: bool,
     pub show_key_labels: bool,
@@ -55,7 +56,7 @@ impl Default for AppSettings {
             y: None,
             scale: 0.6,
             opacity: 1.0,
-            always_on_top: true,
+            always_on_top: false,
             click_through_locked: false,
             purr_pet: true,
             purr_sleep: false,
@@ -64,6 +65,7 @@ impl Default for AppSettings {
             privacy_mode: false,
             left_mouse: false,
             coat: "tuxedo".to_string(),
+            render_mode: "3d".to_string(),
             sleep_minutes: 5,
             idle_actions: true,
             show_key_labels: true,
@@ -91,6 +93,7 @@ pub(crate) fn is_hex_color(value: &str) -> bool {
 
 impl AppSettings {
     pub fn normalize(&mut self) {
+        if self.render_mode != "2d" { self.render_mode = "3d".to_string(); }
         self.scale = self.scale.clamp(MIN_SCALE, MAX_SCALE);
         self.opacity = self.opacity.clamp(0.1, 1.0);
         self.sleep_minutes = self.sleep_minutes.min(120);
@@ -168,12 +171,62 @@ pub fn load_settings() -> AppSettings {
 }
 
 pub fn save_settings(settings: &AppSettings) {
-    let path = config_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+    let _ = try_save_settings(settings);
+}
+
+pub fn try_save_settings(settings: &AppSettings) -> Result<(), String> {
+    atomic_json_write(&config_path(), &serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?)
+}
+
+pub(crate) fn atomic_json_write(path: &std::path::Path, json: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    let temp = path.with_extension(format!("{}.{}.tmp", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(json.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result.map_err(|e: std::io::Error| e.to_string())
+}
+
+#[cfg(test)]
+mod defaults_tests {
+    use super::AppSettings;
+
+    #[test]
+    fn atomic_settings_replace_existing_file_and_report_invalid_targets() {
+        let root = std::env::temp_dir().join(format!("sevenpaws-write-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        super::atomic_json_write(&path, r#"{"coat":"first"}"#).unwrap();
+        super::atomic_json_write(&path, r#"{"coat":"second"}"#).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"coat":"second"}"#);
+        assert!(super::atomic_json_write(&path.join("invalid.json"), "{}").is_err());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
-    if let Ok(json) = serde_json::to_string_pretty(settings) {
-        let _ = fs::write(path, json);
+
+    #[test]
+    fn new_and_partial_settings_do_not_enable_topmost() {
+        assert!(!AppSettings::default().always_on_top);
+        let partial: AppSettings = serde_json::from_str(r#"{"scale":0.35}"#).unwrap();
+        assert!(!partial.always_on_top);
+        assert_eq!(partial.scale, 0.35);
+    }
+
+    #[test]
+    fn explicit_topmost_opt_in_survives_normalization() {
+        let mut settings: AppSettings = serde_json::from_str(r#"{"alwaysOnTop":true}"#).unwrap();
+        settings.normalize();
+        let saved = serde_json::to_string(&settings).unwrap();
+        let restored: AppSettings = serde_json::from_str(&saved).unwrap();
+        assert!(restored.always_on_top);
     }
 }
 
@@ -271,7 +324,7 @@ pub fn create_desktop_shortcut() -> Result<String, String> {
         .map(|path| path.to_string_lossy().replace('\'', "''"))
         .unwrap_or_default();
     let script = format!(
-        "$ErrorActionPreference = 'Stop'; $desktop = [Environment]::GetFolderPath('Desktop'); $lnk = Join-Path $desktop '7paws.lnk'; $ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut($lnk); $s.TargetPath = '{exe}'; $s.WorkingDirectory = '{work_dir}'; $s.IconLocation = '{exe},0'; $s.Description = '7paws 桌面小猫'; $s.Save(); if (-not (Test-Path $lnk)) {{ throw 'Shortcut file was not created' }}",
+        "$ErrorActionPreference = 'Stop'; $desktop = [Environment]::GetFolderPath('Desktop'); $lnk = Join-Path $desktop '喵咪.lnk'; $ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut($lnk); $s.TargetPath = '{exe}'; $s.WorkingDirectory = '{work_dir}'; $s.IconLocation = '{exe},0'; $s.Description = '喵咪桌面小猫'; $s.Save(); if (-not (Test-Path $lnk)) {{ throw 'Shortcut file was not created' }}",
         exe = exe,
         work_dir = work_dir,
     );

@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/patch-gg/pixelfx",
+  "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
+  "license": "MIT",
+  "included": ["src/core", "src/fx/impacts/hit-spark.js", "src/fx/weather/fireflies.js", "src/fx/weather/_lib.js"],
+  "localChanges": [
+    "Added minimal TypeScript declaration files.",
+    "fireflies.js accepts meadow=false to omit the night haze and grass; original insect paths, colors, glow and animation are preserved. No gallery fonts are included."
+  ],
+  "notices": ["LICENSE", "NOTICE.md"]
+}

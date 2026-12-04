@@ -62,7 +62,7 @@ pub fn setup_tray(app: &AppHandle, settings: Arc<Mutex<AppSettings>>) -> tauri::
     let event_show = show_pet.clone();
     let tray = TrayIconBuilder::with_id("cat-tray")
         .icon(icon)
-        .tooltip("7paws")
+        .tooltip("喵咪")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(move |tray, event| {

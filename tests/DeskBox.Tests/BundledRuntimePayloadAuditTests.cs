@@ -97,7 +97,7 @@ public sealed class BundledRuntimePayloadAuditTests : IDisposable
                      "DeskBox.exe", "DeskBox.Updater.exe", "DeskBox.ThumbnailProxy.exe", "DeskBox.pri",
                      "DeskBox.InstallManifest.txt", "Microsoft.UI.Xaml.dll", "Microsoft.UI.Input.dll",
                      "Microsoft.WindowsAppRuntime.dll", "Microsoft.WindowsAppRuntime.Insights.Resource.dll",
-                     "deskbox_native.dll", "deskbox_desktop_mapping.dll", "Assets/SevenPaws/native/7paws.exe",
+                     "deskbox_native.dll", "deskbox_desktop_mapping.dll", "Assets/SevenPaws/native/喵咪.exe",
                      "Assets/SevenPaws/LICENSE.txt", "Assets/MoYu/web/index.html", "Assets/MoYu/web/assets/audio/SOURCES.md",
                      "MoYuHost/DeskBox.MoYuHost.exe", "MoYuHost/DeskBox.MoYuHost.dll", "MoYuHost/System.Windows.Forms.dll",
                      "MoYuHost/Microsoft.Web.WebView2.WinForms.dll", "TemperatureProbe/DeskBox.TemperatureProbe.exe",

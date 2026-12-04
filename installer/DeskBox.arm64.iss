@@ -5,8 +5,8 @@
 ; ISCC /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=1 /DMyAppReleaseDir=<publish 目录> DeskBox.arm64.iss
 
 #define MyAppName "SltBox"
-#define MyAppVersion "2026120301"
-#define MyAppVersionInfo "2026.12.3.1"
+#define MyAppVersion "2026120401"
+#define MyAppVersionInfo "2026.12.4.1"
 #define MyAppPublisher "sltalex"
 #define MyAppExeName "DeskBox.exe"
 #define MyAppOutputBaseName "SltBox_Setup"
@@ -258,6 +258,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 #include "DeskBox.Installation.iss"
 #include "DeskBox.Migration.iss"
+#include "DeskBox.WebView2.iss"
 #include "DeskBox.Dependencies.arm64.iss"
 #include "DeskBox.Uninstall.iss"
 

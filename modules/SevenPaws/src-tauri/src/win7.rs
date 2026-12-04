@@ -86,7 +86,7 @@ fn hub() -> &'static Hub {
     HUB.get_or_init(|| Hub {
         hwnd: AtomicIsize::new(0),
         visible: AtomicBool::new(true),
-        always_on_top: AtomicBool::new(true),
+        always_on_top: AtomicBool::new(false),
         click_through: AtomicBool::new(false),
         over_head: AtomicBool::new(false),
         present_queued: AtomicBool::new(false),
@@ -587,7 +587,7 @@ pub fn init(app: AppHandle, x: i32, y: i32, width: u32, height: u32, always_on_t
         .name("7paws-win7-layered".to_string())
         .spawn(move || {
             let class_name: Vec<u16> = "SevenPawsWin7LayeredClass\0".encode_utf16().collect();
-            let title: Vec<u16> = "7paws\0".encode_utf16().collect();
+            let title: Vec<u16> = "喵咪\0".encode_utf16().collect();
             unsafe {
                 let instance = GetModuleHandleW(std::ptr::null());
                 let class = WNDCLASSEXW {

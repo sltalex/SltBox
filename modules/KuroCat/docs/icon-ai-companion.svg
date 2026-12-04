@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b2230"/>
+      <stop offset="100%" stop-color="#0d1118"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="6" y1="6" x2="25" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ecff6e"/>
+      <stop offset="55%" stop-color="#c8f538"/>
+      <stop offset="100%" stop-color="#4ee3ff"/>
+    </linearGradient>
+    <linearGradient id="subSpark" x1="19" y1="5" x2="27" y2="13" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#72e8ff"/>
+    </linearGradient>
+  </defs>
+  <!-- Soft rounded dark badge with subtle lime-tinted rim (crisp on both GitHub Dark & Light) -->
+  <rect x="1" y="1" width="30" height="30" rx="8.5" fill="url(#bg)" stroke="#334155" stroke-width="1.2"/>
+  <rect x="1.6" y="1.6" width="28.8" height="28.8" rx="7.9" stroke="#c8f538" stroke-opacity="0.22" stroke-width="0.8"/>
+  <!-- Primary 4-point modern AI sparkle -->
+  <path d="M14.2 6.4C14.65 11.45 16.55 13.35 21.6 13.8C16.55 14.25 14.65 16.15 14.2 21.2C13.75 16.15 11.85 14.25 6.8 13.8C11.85 13.35 13.75 11.45 14.2 6.4Z" fill="url(#spark)"/>
+  <!-- Secondary accent star -->
+  <path d="M22.8 17.5C23.08 20.1 24.1 21.12 26.7 21.4C24.1 21.68 23.08 22.7 22.8 25.3C22.52 22.7 21.5 21.68 18.9 21.4C21.5 21.12 22.52 20.1 22.8 17.5Z" fill="url(#subSpark)"/>
+  <!-- Tiny precision gleam dot -->
+  <circle cx="22.4" cy="9.2" r="1.45" fill="#d4f044" opacity="0.9"/>
+</svg>

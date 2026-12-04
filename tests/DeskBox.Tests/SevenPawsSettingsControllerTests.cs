@@ -1,0 +1,114 @@
+using System.Text.Json.Nodes;
+using DeskBox.Services;
+
+namespace DeskBox.Tests;
+
+public sealed class SevenPawsSettingsControllerTests
+{
+    private static JsonObject Snapshot(string session = "a", string account = "one") => new()
+    {
+        ["box_session"] = session, ["connected"] = true, ["message"] = "已同步", ["server_time"] = 1000L,
+        ["me"] = new JsonObject { ["user_id"] = account, ["revision"] = 2, ["outfit"] = new JsonObject { ["coat"] = "orange" } }
+    };
+
+    [Theory]
+    [InlineData("profile", "{\"name\":\"中文小猫\",\"revision\":2,\"outfit\":{\"coat\":\"orange\"}}")]
+    [InlineData("browse", "{\"search\":\"邻居\"}")]
+    [InlineData("daily", "{}")]
+    [InlineData("gift", "{\"target\":\"two\"}")]
+    [InlineData("visit", "{\"target\":\"two\"}")]
+    [InlineData("focus", "{\"target\":\"two\"}")]
+    [InlineData("wave", "{\"target\":\"two\"}")]
+    [InlineData("highfive", "{\"target\":\"two\"}")]
+    [InlineData("feed", "{}")]
+    [InlineData("feed_fish", "{}")]
+    [InlineData("play", "{}")]
+    [InlineData("buy", "{\"item\":\"fish_meal\",\"currency\":\"account_coins\"}")]
+    [InlineData("equip", "{\"slot\":\"effect\",\"item\":\"\"}")]
+    [InlineData("configure_effect", "{\"item\":\"fireflies\",\"palette\":[\"#110022\",\"#330044\",\"#660088\",\"#9900bb\",\"#cc66dd\",\"#ffffff\"]}")]
+    [InlineData("configure_effect", "{\"item\":\"hit_spark\",\"palette\":[]}")]
+    [InlineData("celebrate", "{}")]
+    [InlineData("session_end", "{\"session\":\"visit-one\"}")]
+    public void NativeCommandsKeepArgumentsAndAwaitMatchingAcknowledgement(string action, string json)
+    {
+        JsonObject snapshot = Snapshot();
+        var sent = new List<JsonObject>();
+        var editor = new SevenPawsSettingsController(() => snapshot, (command, session) => { Assert.Equal("a", session); sent.Add(command); });
+        editor.Refresh();
+        var args = JsonNode.Parse(json)!.AsObject();
+        editor.Send(action, args, "a");
+        JsonObject command = Assert.Single(sent);
+        Assert.Equal(action, command["action"]!.GetValue<string>());
+        Assert.True(Guid.TryParseExact(command["operation_id"]!.GetValue<string>(), "N", out _));
+        foreach (var argument in args) Assert.True(JsonNode.DeepEquals(argument.Value, command[argument.Key]));
+        Assert.False(args.ContainsKey("operation_id"));
+        Assert.Throws<InvalidOperationException>(() => editor.Send(action, args, "a"));
+        snapshot["result_id"] = "unrelated"; editor.Refresh(); Assert.NotNull(editor.Pending);
+        snapshot["result_id"] = editor.Pending; snapshot["result_message"] = "已完成";
+        editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal("已完成", editor.Status);
+        Assert.Single(sent);
+    }
+
+    [Fact]
+    public void AccountSwitchBetweenRefreshAndClickRejectsTheOldControl()
+    {
+        JsonObject snapshot = Snapshot();
+        int submitted = 0;
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++);
+        editor.Refresh(); editor.Send("gift", new JsonObject { ["target"] = "two" }, "a");
+        snapshot = Snapshot("b", "two");
+        Assert.Throws<InvalidOperationException>(() => editor.Send("gift", new JsonObject { ["target"] = "three" }, "a"));
+        Assert.Equal("b", editor.Session); Assert.Null(editor.Pending); Assert.Equal(1, submitted);
+        editor.Send("daily", null, "b"); Assert.Equal(2, submitted);
+    }
+
+    [Fact]
+    public void DisconnectHidesOldSuccessAndRejectsWrites()
+    {
+        JsonObject snapshot = Snapshot();
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { });
+        editor.Refresh(); editor.Send("daily", null, "a");
+        snapshot["result_id"] = editor.Pending; snapshot["result_message"] = "成功"; editor.Refresh();
+        snapshot = new JsonObject { ["box_session"] = "a", ["connected"] = false, ["message"] = "网络已断开" };
+        editor.Refresh(); Assert.False(editor.Connected); Assert.Null(editor.Pending);
+        Assert.Equal("网络已断开", editor.Status);
+        Assert.Throws<InvalidOperationException>(() => editor.Send("daily", null, "a"));
+    }
+
+    [Fact]
+    public void FailedSubmissionCanBeRetriedButTimedOutSubmissionIsNeverAutomaticallyReplayed()
+    {
+        JsonObject snapshot = Snapshot();
+        var now = DateTimeOffset.UtcNow; bool fail = true; int submitted = 0;
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { submitted++; if (fail) throw new IOException("写入失败"); }, () => now);
+        editor.Refresh(); Assert.Throws<IOException>(() => editor.Send("daily", null, "a")); Assert.Null(editor.Pending);
+        fail = false; editor.Send("daily", null, "a");
+        now += TimeSpan.FromSeconds(121); editor.Refresh();
+        Assert.Null(editor.Pending); Assert.Contains("超时", editor.Status); Assert.Equal(2, submitted);
+        Assert.Equal(1121, editor.ServerNow);
+    }
+
+    [Fact]
+    public void RefreshDoesNotSubmitAndDoesNotMutateSharedSnapshot()
+    {
+        JsonObject snapshot = Snapshot(); int submitted = 0;
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++);
+        Assert.True(editor.Refresh()); Assert.False(editor.Refresh());
+        editor.State["me"]!["user_id"] = "changed";
+        Assert.Equal("one", snapshot["me"]!["user_id"]!.GetValue<string>());
+        Assert.Equal(0, submitted);
+    }
+
+    [Fact]
+    public void TemporaryDisconnectKeepsPendingCommandUntilTheServerAcknowledgesIt()
+    {
+        JsonObject snapshot = Snapshot(); int submitted = 0;
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++);
+        editor.Refresh(); editor.Send("feed_fish", null, "a"); string? pending = editor.Pending;
+        snapshot = new JsonObject { ["box_session"] = "a", ["connected"] = false, ["message"] = "断线" };
+        editor.Refresh(); Assert.Equal(pending, editor.Pending);
+        snapshot = Snapshot(); editor.Refresh();
+        Assert.Throws<InvalidOperationException>(() => editor.Send("feed_fish", null, "a"));
+        snapshot["result_id"] = pending; editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal(1, submitted);
+    }
+}

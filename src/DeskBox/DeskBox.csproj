@@ -9,10 +9,10 @@
     <Product>SltBox</Product>
     <Title>SltBox</Title>
     <Description>SltBox desktop organizer</Description>
-    <Version>2026120301</Version>
-    <AssemblyVersion>2026.12.3.1</AssemblyVersion>
-    <FileVersion>2026.12.3.1</FileVersion>
-    <InformationalVersion>2026120301</InformationalVersion>
+    <Version>2026120401</Version>
+    <AssemblyVersion>2026.12.4.1</AssemblyVersion>
+    <FileVersion>2026.12.4.1</FileVersion>
+    <InformationalVersion>2026120401</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
@@ -282,6 +282,9 @@
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </Content>
+      <!-- Retain legacy fruit artwork for authoring, outside both WinUI's
+           implicit content and the explicit output/publish content above. -->
+      <Content Remove="Assets\Tree\fruits-atlas.png;Assets\Tree\fruits-silhouette.png;Assets\Tree\Fruits\*.png" />
       <Content Include="Assets\Tree\Wildlife\**\*.png">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -298,7 +301,7 @@
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </Content>
-    <Content Include="Assets\SevenPaws\native\**\*;Assets\SevenPaws\LICENSE.txt;Assets\SevenPaws\UPSTREAM.json">
+    <Content Include="Assets\SevenPaws\native\**\*;Assets\SevenPaws\LICENSE.txt;Assets\SevenPaws\UPSTREAM.json;Assets\SevenPaws\KuroCat-*;Assets\SevenPaws\PixelFX-*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
@@ -614,4 +617,8 @@
   <Target Name="BuildDesktopMapping" BeforeTargets="PrepareForBuild" Inputs="@(DesktopMappingInput)" Outputs="$(DesktopMappingOutput)\deskbox_desktop_mapping.dll" Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\build-desktop-mapping.ps1&quot; -Platform $(DesktopMappingArchitecture) -OutputDirectory &quot;$(DesktopMappingOutput)&quot;" />
   </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/SevenPaws/appearance-schema.json" />
+    <EmbeddedResource Include="Assets/SevenPaws/kurocat-presets.json" />
+  </ItemGroup>
 </Project>

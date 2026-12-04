@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using CommunityToolkit.WinUI.Controls;
 using DeskBox.Services;
 using DeskBox.Views.SettingsSections;
@@ -40,6 +40,9 @@ public sealed partial class SettingsWindow
 
     private void UpdateSearchSettingsActivity()
     {
+        if (_settingsSectionElements.TryGetValue("SevenPawsSettings", out FrameworkElement? catElement) &&
+            catElement is SevenPawsSettingsSection cat)
+            cat.SetActive(!_isClosed && IsVisibleToUser && _currentSettingsSection == "SevenPawsSettings");
         if (_settingsSectionElements.TryGetValue("SearchSettings", out FrameworkElement? element) &&
             element is SearchSettingsSection section)
         {

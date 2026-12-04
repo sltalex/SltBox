@@ -1,0 +1,91 @@
+using System.Text.Json.Nodes;
+using DeskBox.Core.Persistence;
+using DeskBox.Services;
+
+namespace DeskBox.Tests;
+
+public sealed class SevenPawsAppearanceTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "box-cat-" + Guid.NewGuid().ToString("N"));
+    public SevenPawsAppearanceTests() => Directory.CreateDirectory(_root);
+    public void Dispose() => Directory.Delete(_root, true);
+
+    [Fact]
+    public void MultipleCatsKeepSeparateNamesColorsAndSelectionAcrossReads()
+    {
+        var first = SevenPawsAppearanceStore.Create("black", new());
+        first["name"] = "小墨"; first["kuro"]!["furColor"] = "#553388";
+        SevenPawsAppearanceStore.Save(_root, first, true);
+        var second = SevenPawsAppearanceStore.Create("ragdoll", new());
+        second["name"] = "小雪";
+        Assert.NotEqual(first["id"]!.ToString(), second["id"]!.ToString());
+        SevenPawsAppearanceStore.Save(_root, second, true);
+        var saved = SevenPawsAppearanceStore.Read(_root);
+        Assert.Equal(2, saved["cats"]!.AsArray().Count);
+        Assert.Equal(second["id"]!.ToString(), saved["settings"]!["coat"]!.ToString());
+        Assert.Equal("#553388", saved["cats"]![0]!["kuro"]!["furColor"]!.ToString());
+        SevenPawsAppearanceStore.Save(_root, first, true);
+        SevenPawsAppearanceStore.Delete(_root, second["id"]!.ToString());
+        Assert.Equal(first["id"]!.ToString(), SevenPawsAppearanceStore.Read(_root)["settings"]!["coat"]!.ToString());
+        SevenPawsAppearanceStore.Delete(_root, first["id"]!.ToString());
+        Assert.Equal("tuxedo", SevenPawsAppearanceStore.Read(_root)["settings"]!["coat"]!.ToString());
+    }
+
+    [Fact]
+    public void LegacySpotsAndMissingSecondEyeSurviveAnEdit()
+    {
+        var cat = SevenPawsAppearanceStore.Create("calico", new());
+        cat.Remove("kuro"); cat.Remove("eye2");
+        var spots = cat["spots"]!.AsArray();
+        for (int i = 0; i < 24; i++) spots.Add(JsonNode.Parse("""{"part":"head","x":0.5,"y":0.4,"rx":0.05,"ry":0.06,"rotation":10,"opacity":0.8,"color":"#ffeeaa"}"""));
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        var saved = SevenPawsAppearanceStore.Read(_root)["cats"]![0]!;
+        Assert.Equal(24, saved["spots"]!.AsArray().Count);
+        Assert.Equal(saved["eye"]!.ToString(), saved["eye2"]!.ToString());
+        Assert.Null(saved["kuro"]);
+        cat["spots"]!.AsArray().Add(null);
+        Assert.Throws<InvalidOperationException>(() => SevenPawsAppearanceStore.Save(_root, cat, true));
+    }
+
+    [Fact]
+    public void CatLimitAndInvalidAppearanceDoNotOverwriteDisk()
+    {
+        for (int i = 0; i < 16; i++) SevenPawsAppearanceStore.Save(_root, SevenPawsAppearanceStore.Create("black", new()), false);
+        var before = File.ReadAllText(Path.Combine(_root, "cats.json"));
+        Assert.Throws<InvalidOperationException>(() => SevenPawsAppearanceStore.Save(_root, SevenPawsAppearanceStore.Create("black", new()), true));
+        var cat = SevenPawsAppearanceStore.Read(_root)["cats"]![0]!.AsObject();
+        cat["kuro"]!["headWidth"] = 100;
+        Assert.Throws<InvalidOperationException>(() => SevenPawsAppearanceStore.Save(_root, cat, true));
+        Assert.Equal(before, File.ReadAllText(Path.Combine(_root, "cats.json")));
+    }
+
+    [Fact]
+    public void SyncReplacementCannotDiscardEditsMadeDuringRequest()
+    {
+        var cat = SevenPawsAppearanceStore.Create("black", new());
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        string oldHash = SevenPawsDesktopService.OutfitHash(SevenPawsDesktopService.ReadOutfit(_root));
+        cat["name"] = "请求期间的新名字";
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        var remote = new JsonObject { ["coat"] = "orange", ["cats"] = new JsonArray() };
+        Assert.False(SevenPawsDesktopService.TryApplyOutfit(_root, remote, oldHash, true));
+        var current = SevenPawsDesktopService.ReadOutfit(_root);
+        Assert.True(SevenPawsDesktopService.HasKuroAppearance(current));
+        Assert.True(SevenPawsDesktopService.TryApplyOutfit(_root, remote, SevenPawsDesktopService.OutfitHash(current), true));
+        var backup = Directory.GetFiles(_root, "outfit-conflict-*.json").Single();
+        Assert.Equal("请求期间的新名字", JsonNode.Parse(File.ReadAllText(backup))!["cats"]![0]!["name"]!.ToString());
+    }
+
+    [Fact]
+    public void CloudRoundtripKeepsExtensionAndHashIgnoresPropertyOrder()
+    {
+        var cat = SevenPawsAppearanceStore.Create("siamese", new());
+        cat["kuro"]!["headphones"] = true;
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        var outfit = SevenPawsDesktopService.ReadOutfit(_root);
+        var reordered = new JsonObject { ["cats"] = outfit["cats"]!.DeepClone(), ["coat"] = outfit["coat"]!.DeepClone() };
+        Assert.Equal(SevenPawsDesktopService.OutfitHash(outfit), SevenPawsDesktopService.OutfitHash(reordered));
+        SevenPawsDesktopService.ApplyOutfit(_root, outfit);
+        Assert.True(SevenPawsAppearanceStore.Read(_root)["cats"]![0]!["kuro"]!["headphones"]!.GetValue<bool>());
+    }
+}

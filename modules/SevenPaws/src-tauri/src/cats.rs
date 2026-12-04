@@ -68,6 +68,8 @@ pub struct CustomCat {
     pub eye2: String,
     pub pattern: String,
     pub spots: Vec<CatSpot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kuro: Option<serde_json::Value>,
 }
 
 impl Default for CustomCat {
@@ -82,6 +84,7 @@ impl Default for CustomCat {
             eye2: "#e2b93b".to_string(),
             pattern: "bicolor".to_string(),
             spots: Vec::new(),
+            kuro: None,
         }
     }
 }
@@ -136,6 +139,7 @@ impl CustomCat {
         if !PATTERNS.contains(&self.pattern.as_str()) {
             self.pattern = fallback.pattern;
         }
+        self.kuro = self.kuro.take().and_then(normalize_kuro);
         self.spots.truncate(MAX_SPOTS);
         for spot in &mut self.spots {
             spot.normalize();
@@ -176,13 +180,11 @@ pub fn try_load_custom_cats() -> Option<Vec<CustomCat>> {
 }
 
 pub fn save_custom_cats(cats: &[CustomCat]) {
-    let path = cats_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(cats) {
-        let _ = fs::write(path, json);
-    }
+    let _ = try_save_custom_cats(cats);
+}
+
+pub fn try_save_custom_cats(cats: &[CustomCat]) -> Result<(), String> {
+    crate::config::atomic_json_write(&cats_path(), &serde_json::to_string_pretty(cats).map_err(|e| e.to_string())?)
 }
 
 pub fn unique_cat_id(base: &str, cats: &[CustomCat]) -> String {
@@ -224,4 +226,42 @@ pub fn delete_custom_cat(cats: &mut Vec<CustomCat>, id: &str) -> bool {
     }
     save_custom_cats(cats);
     true
+}
+// Shared whitelist also drives Box native controls and server validation.
+fn normalize_kuro(raw: serde_json::Value) -> Option<serde_json::Value> {
+    let source = raw.as_object()?;
+    let schema: serde_json::Value = serde_json::from_str(include_str!("../../appearance-schema.json")).ok()?;
+    let mut result = serde_json::Map::new();
+    for (key, rule) in schema.as_object()? {
+        let Some(value) = source.get(key) else { continue };
+        let valid = match rule["kind"].as_str().unwrap_or("") {
+            "color" => value.as_str().map(is_hex_color).unwrap_or(false),
+            "bool" => value.is_boolean(),
+            "enum" => rule["values"].as_array().map(|v| v.contains(value)).unwrap_or(false),
+            "number" => value.as_f64().map(|n| n.is_finite() && n >= rule["min"].as_f64().unwrap() && n <= rule["max"].as_f64().unwrap()).unwrap_or(false),
+            _ => false,
+        };
+        if valid { result.insert(key.clone(), value.clone()); }
+    }
+    result.insert("version".into(), serde_json::json!(1));
+    Some(serde_json::Value::Object(result))
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+    #[test]
+    fn extension_and_legacy_spots_survive_roundtrip() {
+        let mut cat = CustomCat::default();
+        cat.id = "my-kuro".into();
+        cat.spots = vec![CatSpot::default(); 24];
+        cat.kuro = Some(serde_json::json!({"version":1,"preset":"black","furColor":"#553388","headphones":true}));
+        cat.normalize();
+        let saved = serde_json::to_string(&cat).unwrap();
+        let restored: CustomCat = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored, cat);
+        assert_eq!(restored.spots.len(), 24);
+        let normalized = normalize_kuro(serde_json::json!({"version":1,"headWidth":99,"headphones":"yes","secret":true})).unwrap();
+        assert_eq!(normalized, serde_json::json!({"version":1}));
+    }
 }

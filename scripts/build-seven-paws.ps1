@@ -2,6 +2,7 @@ param([switch]$UseMirror)
 
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
+& (Join-Path $PSScriptRoot 'prepare-seven-paws-kurocat.ps1')
 $source = Join-Path $repository 'modules\SevenPaws'
 $assets = Join-Path $repository 'src\DeskBox\Assets\SevenPaws'
 # Vite treats # in filesystem paths as URL fragments. Build a source snapshot in a plain path.
@@ -38,5 +39,9 @@ registry = "sparse+https://rsproxy.cn/index/"
 if ($LASTEXITCODE -ne 0) { throw '7paws desktop runtime build failed.' }
 $nativeAssets = Join-Path $assets 'native'
 New-Item -ItemType Directory -Force -Path $nativeAssets | Out-Null
-Copy-Item -LiteralPath (Join-Path $source 'src-tauri\target\release\7paws.exe') -Destination (Join-Path $nativeAssets '7paws.exe') -Force
+# Keep the upstream Cargo target internal; ship under the display name on Windows.
+$runtimeFileName = [string]::Concat([char]0x55B5, [char]0x54AA, '.exe')
+Copy-Item -LiteralPath (Join-Path $source 'src-tauri\target\release\7paws.exe') -Destination (Join-Path $nativeAssets $runtimeFileName) -Force
+$legacyRuntime = Join-Path $nativeAssets '7paws.exe'
+if (Test-Path -LiteralPath $legacyRuntime -PathType Leaf) { Remove-Item -LiteralPath $legacyRuntime -Force }
 Write-Output "7paws desktop runtime built: $nativeAssets"

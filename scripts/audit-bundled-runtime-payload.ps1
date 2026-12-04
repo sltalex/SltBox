@@ -11,6 +11,7 @@ if (-not (Test-Path -LiteralPath $publishRoot -PathType Container)) {
     throw "Bundled runtime publish directory does not exist: '$publishRoot'."
 }
 
+$catRuntimeName = [string]::Concat([char]0x55B5, [char]0x54AA, '.exe')
 $requiredFiles = @(
     "DeskBox.exe",
     "DeskBox.Updater.exe",
@@ -23,7 +24,7 @@ $requiredFiles = @(
     "Microsoft.WindowsAppRuntime.Insights.Resource.dll",
     "deskbox_native.dll",
     "deskbox_desktop_mapping.dll",
-    "Assets/SevenPaws/native/7paws.exe",
+    "Assets/SevenPaws/native/$catRuntimeName",
     "Assets/SevenPaws/LICENSE.txt",
     "Assets/MoYu/web/index.html",
     "Assets/MoYu/web/assets/audio/SOURCES.md",
@@ -105,7 +106,7 @@ $hostResults = @(
     }
 )
 
-$installManifest = @(Get-Content -LiteralPath (Join-Path $publishRoot "DeskBox.InstallManifest.txt") |
+$installManifest = @(Get-Content -Encoding UTF8 -LiteralPath (Join-Path $publishRoot "DeskBox.InstallManifest.txt") |
     ForEach-Object { $_.Trim().Replace('\', '/') } |
     Where-Object { $_ })
 $unlistedFiles = @($relativeFiles | Where-Object { $_ -notin $installManifest })

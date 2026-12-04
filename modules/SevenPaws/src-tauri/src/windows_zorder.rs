@@ -367,7 +367,7 @@ pub fn start_guard(app: AppHandle, settings: Arc<Mutex<AppSettings>>, dragging: 
             let always_on_top = settings
                 .lock()
                 .map(|settings| settings.always_on_top)
-                .unwrap_or(true);
+                .unwrap_or(false);
             if !always_on_top || !presenter_is_visible(&app) {
                 last_foreground = 0;
                 foreground_attempts = 0;

@@ -205,7 +205,11 @@ public sealed class InstallerUninstallContractTests
         }
 
         string distribution = ReadRepositoryFile("scripts/build-stage-7c1-distribution.ps1");
-        Assert.Contains("\"/DDeskBoxBundledRuntime=1\"", distribution, StringComparison.Ordinal);
+        Assert.Contains("build-bundled-runtime-installer.ps1", distribution, StringComparison.Ordinal);
+        string installerBuilder = ReadRepositoryFile("scripts/build-bundled-runtime-installer.ps1");
+        Assert.Contains("\"/DDeskBoxBundledRuntime=1\"", installerBuilder, StringComparison.Ordinal);
+        Assert.Contains("Get-AuthenticodeSignature", installerBuilder, StringComparison.Ordinal);
+        Assert.Contains("/DDeskBoxWebView2Installer=", installerBuilder, StringComparison.Ordinal);
         Assert.Contains(
             "$installerOutputBaseName = \"{0}_{1}_{2}\"",
             distribution,
@@ -221,6 +225,7 @@ public sealed class InstallerUninstallContractTests
             string content = ReadRepositoryFile(dependencyScript);
             Assert.Contains("#if DeskBoxBundledRuntime", content, StringComparison.Ordinal);
             Assert.Contains("external runtime dependency setup skipped", content, StringComparison.Ordinal);
+            Assert.Contains("PrepareDeskBoxWebView2(NeedsRestart)", content, StringComparison.Ordinal);
         }
     }
 

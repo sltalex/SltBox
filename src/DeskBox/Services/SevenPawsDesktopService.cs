@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Security.Cryptography;
@@ -8,8 +8,9 @@ using System.Text;
 
 namespace DeskBox.Services;
 
-internal sealed class SevenPawsDesktopService : IDisposable
+internal sealed partial class SevenPawsDesktopService : IDisposable
 {
+    internal event Action<CancellationToken>? SettingsRequested;
     private Process? _process;
     private readonly IAuthSession _auth;
     private readonly IAuthenticatedAccountApi _api;
@@ -18,6 +19,7 @@ internal sealed class SevenPawsDesktopService : IDisposable
     private bool _enabled;
     private string? _account;
     private bool _subscribed;
+    private string _settingsSession = Guid.NewGuid().ToString("N");
     internal SevenPawsDesktopService(IAuthSession auth, IAuthenticatedAccountApi api)
     {
         _auth = auth;
@@ -54,6 +56,7 @@ internal sealed class SevenPawsDesktopService : IDisposable
             string? account = _auth?.CurrentUser?.Id;
             if (IsRunning && _account == account && _lifetime is { IsCancellationRequested: false }) return;
             StopProcess();
+            _settingsSession = Guid.NewGuid().ToString("N");
             _account = account;
             string root = Path.Combine(DeskBoxDataPathService.Current.RootPath, "seven-paws");
             DataRoot = account is null ? Path.Combine(root, "desktop") : Path.Combine(root, "accounts", Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(account)))[..24]);
@@ -75,6 +78,7 @@ internal sealed class SevenPawsDesktopService : IDisposable
             AtomicWrite(Path.Combine(DataRoot, "social.json"), new JsonObject { ["connected"] = false, ["message"] = account is null ? "在 Box 中登录后，可直接与其他猫咪串门、送礼和双人专注。" : "正在同步猫咪…" }.ToJsonString());
             StartProcess();
             _lifetime = new CancellationTokenSource();
+            _ = WatchSettingsRequestsAsync(DataRoot, _lifetime.Token);
             _ = RunSocialAsync(DataRoot, account, _lifetime.Token);
         }
         finally { _gate.Release(); }
@@ -84,18 +88,9 @@ internal sealed class SevenPawsDesktopService : IDisposable
     {
         _process?.Dispose();
         _process = null;
-        string executable = Path.Combine(AppContext.BaseDirectory, "Assets", "SevenPaws", "native", "7paws.exe");
-        if (!File.Exists(executable)) throw new FileNotFoundException("7paws desktop runtime is missing.", executable);
-        Directory.CreateDirectory(DataRoot);
-        string settingsPath = Path.Combine(DataRoot, "settings.json");
-        if (!File.Exists(settingsPath))
-        {
-            File.WriteAllText(settingsPath, new JsonObject
-            {
-                ["alwaysOnTop"] = true, ["showTrayIcon"] = false, ["autostart"] = false,
-                ["privacyMode"] = false, ["showKeyLabels"] = true, ["mcpEnabled"] = false, ["scale"] = 0.6
-            }.ToJsonString());
-        }
+        string executable = Path.Combine(AppContext.BaseDirectory, "Assets", "SevenPaws", "native", "喵咪.exe");
+        if (!File.Exists(executable)) throw new FileNotFoundException("喵咪桌面程序缺失。", executable);
+        SevenPawsFileStore.PrepareDesktopSettings(DataRoot);
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = Path.GetDirectoryName(executable)!,
@@ -105,7 +100,7 @@ internal sealed class SevenPawsDesktopService : IDisposable
         start.Environment["DESKBOX_SEVENPAWS_HOME"] = DataRoot;
         start.Environment["DESKBOX_SEVENPAWS_PARENT_PID"] = Environment.ProcessId.ToString();
         start.Environment["WEBVIEW2_USER_DATA_FOLDER"] = Path.Combine(DataRoot, "webview2");
-        _process = Process.Start(start) ?? throw new InvalidOperationException("7paws desktop process did not start.");
+        _process = Process.Start(start) ?? throw new InvalidOperationException("喵咪桌面程序启动失败。");
         App.Log($"[SevenPawsDesktop] Started pid={_process.Id} path={executable}");
     }
 
@@ -128,6 +123,60 @@ internal sealed class SevenPawsDesktopService : IDisposable
         try { if (!process.HasExited) { process.Kill(entireProcessTree: true); process.WaitForExit(5000); } }
         catch (InvalidOperationException) { }
         finally { process.Dispose(); }
+    }
+
+    private async Task WatchSettingsRequestsAsync(string root, CancellationToken token)
+    {
+        string path = Path.Combine(root, "open-box-settings.request");
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    bool recent = new FileInfo(path).Length <= 32 &&
+                        long.TryParse(File.ReadAllText(path), out long timestamp) &&
+                        timestamp >= now - 15 && timestamp <= now + 1;
+                    SevenPawsFileStore.DeleteCommand(path);
+                    if (recent) SettingsRequested?.Invoke(token);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { App.Log($"[SevenPawsDesktop] Settings navigation: {error.Message}"); }
+            try { await Task.Delay(250, token); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    internal JsonObject ReadSettingsSnapshot()
+    {
+        JsonObject state = new() { ["connected"] = false, ["message"] = "请先启用喵咪，并在 Box 登录账号。" };
+        string path = Path.Combine(DataRoot, "social.json");
+        if (_enabled && IsRunning && _account == _auth.CurrentUser?.Id && File.Exists(path) &&
+            DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromSeconds(20))
+        {
+            JsonObject? snapshot = ReadObject(path);
+            if (snapshot is not null && (snapshot["connected"]?.GetValue<bool>() != true ||
+                snapshot["me"]?["user_id"]?.GetValue<string>() == _account)) state = snapshot;
+        }
+        state["box_session"] = _settingsSession;
+        return state;
+    }
+
+    internal void SubmitSettingsCommand(JsonObject command, string session)
+    {
+        if (session != _settingsSession || _account is null || _account != _auth.CurrentUser?.Id ||
+            ReadSettingsSnapshot()["connected"]?.GetValue<bool>() != true)
+            throw new InvalidOperationException("账号或连接已变化，请刷新后重试。");
+        string id = command["operation_id"]?.GetValue<string>() ?? "";
+        if (id.Length != 32 || !id.All(Uri.IsHexDigit) || Encoding.UTF8.GetByteCount(command.ToJsonString()) > 32768)
+            throw new InvalidOperationException("猫咪操作无效。");
+        string directory = Path.Combine(DataRoot, "social-commands");
+        Directory.CreateDirectory(directory);
+        if (Directory.GetFiles(directory, "*.json").Length >= 32)
+            throw new InvalidOperationException("请等待之前的操作完成。");
+        AtomicWrite(Path.Combine(directory, id + ".json"), command.ToJsonString());
     }
 
     private async Task RunSocialAsync(string root, string? account, CancellationToken token)
@@ -175,22 +224,27 @@ internal sealed class SevenPawsDesktopService : IDisposable
                     int remoteRevision = me["revision"]!.GetValue<int>();
                     int knownRevision = baseline?["revision"]?.GetValue<int>() ?? -1;
                     bool dirty = baseline is not null && baseline["hash"]?.GetValue<string>() != localHash;
-                    if ((baseline is null && remoteRevision == 0) || (dirty && knownRevision == remoteRevision))
+                    bool supported = snapshot["capabilities"]?["kuro_appearance_v1"]?.GetValue<bool>() == true;
+                    bool blocked = HasKuroAppearance(local) && !supported;
+                    if (blocked) message = "外观已保存在本机；云端需升级后才能同步新版外观。";
+                    else if ((baseline is null && remoteRevision == 0) || (dirty && knownRevision == remoteRevision))
                     {
-                        snapshot = await RequestAsync(new JsonObject { ["action"] = "profile", ["operation_id"] = Guid.NewGuid().ToString("N"), ["revision"] = remoteRevision, ["outfit"] = local.DeepClone(), ["name"] = me["name"]!.DeepClone() }, account, token);
+                        snapshot = await RequestAsync(new JsonObject { ["action"] = "profile", ["appearance_version"] = 1, ["operation_id"] = Guid.NewGuid().ToString("N"), ["revision"] = remoteRevision, ["outfit"] = local.DeepClone(), ["name"] = me["name"]!.DeepClone() }, account, token);
                         me = snapshot["me"]!.AsObject();
+                        // A local edit during the request must remain dirty for the next upload.
+                        baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = localHash };
                     }
                     else if (knownRevision != remoteRevision)
                     {
-                        if (dirty)
+                        token.ThrowIfCancellationRequested();
+                        if (_auth.CurrentUser?.Id != account) throw new OperationCanceledException(token);
+                        if (TryApplyOutfit(root, me["outfit"]!.AsObject(), localHash, dirty))
                         {
-                            AtomicWrite(Path.Combine(root, $"outfit-conflict-{DateTime.UtcNow:yyyyMMddHHmmssfff}.json"), local.ToJsonString());
-                            message = "另一台设备已更新外观；已同步云端版本，本机修改已保留备份。";
+                            baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = OutfitHash(me["outfit"]!.AsObject()) };
+                            if (dirty) message = "另一台设备已更新外观；已同步云端版本，本机修改已保留备份。";
                         }
-                        ApplyOutfit(root, me["outfit"]!.AsObject());
                     }
-                    baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = OutfitHash(ReadOutfit(root)) };
-                    AtomicWrite(cachePath, baseline.ToJsonString());
+                    if (baseline is not null && !blocked) AtomicWrite(cachePath, baseline.ToJsonString());
                     foreach (string path in commands)
                     {
                         token.ThrowIfCancellationRequested();
@@ -204,14 +258,23 @@ internal sealed class SevenPawsDesktopService : IDisposable
                         try
                         {
                             if (command["action"]?.GetValue<string>() == "browse") directorySearch = command["search"]?.GetValue<string>() ?? "";
-                            command["search"] = directorySearch;
-                            snapshot = await RequestAsync(command, account, token);
-                            resultId = id; resultMessage = "操作成功";
+                            if (command["search"] is null) command["search"] = directorySearch;
+                            JsonObject? submitted = null;
                             if (command["action"]?.GetValue<string>() == "profile")
                             {
+                                submitted = command["outfit"]?.DeepClone().AsObject() ?? ReadOutfit(root);
+                                bool canUpload = snapshot?["capabilities"]?["kuro_appearance_v1"]?.GetValue<bool>() == true || !HasKuroAppearance(submitted);
+                                command["outfit"] ??= canUpload ? submitted.DeepClone() : snapshot!["me"]!["outfit"]!.DeepClone();
+                                command["appearance_version"] = 1;
+                                if (!canUpload) submitted = null;
+                            }
+                            AtomicWrite(path, command.ToJsonString());
+                            snapshot = await RequestAsync(command, account, token);
+                            resultId = id; resultMessage = "操作成功";
+                            if (submitted is not null)
+                            {
                                 var updated = snapshot["me"]!.AsObject();
-                                ApplyOutfit(root, updated["outfit"]!.AsObject());
-                                baseline = new JsonObject { ["revision"] = updated["revision"]!.DeepClone(), ["hash"] = OutfitHash(ReadOutfit(root)) };
+                                baseline = new JsonObject { ["revision"] = updated["revision"]!.DeepClone(), ["hash"] = OutfitHash(submitted) };
                                 AtomicWrite(cachePath, baseline.ToJsonString());
                             }
                             SevenPawsFileStore.DeleteCommand(path);
@@ -297,23 +360,51 @@ internal sealed class SevenPawsDesktopService : IDisposable
 
     internal static JsonObject ReadOutfit(string root)
     {
+        lock (SevenPawsAppearanceStore.Gate)
+        {
         string settingsPath = Path.Combine(root, "settings.json");
         JsonObject? settings = File.Exists(settingsPath) ? JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject() : null;
         string catsPath = Path.Combine(root, "cats.json");
         JsonArray cats = File.Exists(catsPath) ? JsonNode.Parse(File.ReadAllText(catsPath))!.AsArray() : [];
         return new JsonObject { ["coat"] = settings?["coat"]?.GetValue<string>() ?? "tuxedo", ["cats"] = cats.DeepClone() };
+        }
     }
 
     internal static void ApplyOutfit(string root, JsonObject outfit)
     {
+        lock (SevenPawsAppearanceStore.Gate)
+        {
         string settingsPath = Path.Combine(root, "settings.json");
         JsonObject settings = File.Exists(settingsPath) ? JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject() : new();
         settings["coat"] = outfit["coat"]!.DeepClone();
         AtomicWrite(Path.Combine(root, "cats.json"), outfit["cats"]!.ToJsonString());
         AtomicWrite(Path.Combine(root, "settings.json"), settings.ToJsonString());
+        }
     }
 
-    private static string OutfitHash(JsonObject outfit) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(outfit.ToJsonString())));
+    internal static bool HasKuroAppearance(JsonObject outfit) => outfit["cats"] is JsonArray cats && cats.Any(cat => cat?["kuro"] is JsonObject);
+
+    internal static bool TryApplyOutfit(string root, JsonObject outfit, string expectedHash, bool backup)
+    {
+        lock (SevenPawsAppearanceStore.Gate)
+        {
+            var current = ReadOutfit(root);
+            if (OutfitHash(current) != expectedHash) return false;
+            if (backup) AtomicWrite(Path.Combine(root, $"outfit-conflict-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.json"), current.ToJsonString());
+            ApplyOutfit(root, outfit);
+            return true;
+        }
+    }
+    internal static string OutfitHash(JsonObject outfit)
+    {
+        static JsonNode? Canonical(JsonNode? node) => node switch
+        {
+            JsonObject obj => new JsonObject(obj.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new KeyValuePair<string, JsonNode?>(p.Key, Canonical(p.Value)))),
+            JsonArray array => new JsonArray(array.Select(Canonical).ToArray()),
+            _ => node?.DeepClone()
+        };
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(outfit)!.ToJsonString())));
+    }
     private static JsonObject? ReadObject(string path)
     {
         try { return JsonNode.Parse(File.ReadAllText(path))?.AsObject(); } catch { return null; }

@@ -5,6 +5,10 @@ use tauri::{AppHandle, Manager};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn has_active_visit(data: &Value, age: f64) -> bool {
+    has_visit_role(data, age, false)
+}
+
+fn has_visit_role(data: &Value, age: f64, incoming_only: bool) -> bool {
     if data["connected"] != true || !(0.0..20.0).contains(&age) { return false; }
     let me = data["me"]["user_id"].as_str().unwrap_or("");
     let Some(server_time) = data["server_time"].as_f64().filter(|t| t.is_finite() && *t > 0.0) else { return false; };
@@ -13,6 +17,7 @@ fn has_active_visit(data: &Value, age: f64) -> bool {
             && session["id"].as_str().is_some_and(|id| !id.is_empty())
             && session["expires_at"].as_f64().is_some_and(|t| t.is_finite() && t > server_time + age)
             && (session["sender"].as_str() == Some(me) || session["recipient"].as_str() == Some(me))
+            && (!incoming_only || session["recipient"].as_str() == Some(me))
             && session["sender"].as_str().is_some_and(|s| !s.is_empty())
             && session["recipient"].as_str().is_some_and(|s| !s.is_empty())
             && session["sender"] != session["recipient"]
@@ -42,11 +47,7 @@ pub fn set_social_activity(window: tauri::WebviewWindow, activity: Value) -> Res
     let updated = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
     let record = serde_json::json!({"user_id":data["me"]["user_id"],"activity":activity,"updated_at":updated});
     let root = app_data_dir();
-    let temp = root.join(format!("input-activity-{}-{}.tmp", activity["epoch"].as_str().unwrap(), activity["seq"].as_u64().unwrap()));
-    std::fs::write(&temp, serde_json::to_vec(&record).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let result = std::fs::rename(&temp, root.join("input-activity.json")).map_err(|e| e.to_string());
-    if result.is_err() { let _ = std::fs::remove_file(temp); }
-    result
+    crate::config::atomic_json_write(&root.join("input-activity.json"), &record.to_string())
 }
 fn snapshot_age() -> Option<Duration> {
     let path = app_data_dir().join("social.json");
@@ -64,7 +65,7 @@ fn snapshot() -> Value {
 }
 
 fn incoming_visitor_count(data: &Value, snapshot_age_seconds: f64) -> usize {
-    if !has_active_visit(data, snapshot_age_seconds) { return 0; }
+    if !has_visit_role(data, snapshot_age_seconds, true) { return 0; }
     let me = data["me"]["user_id"].as_str().unwrap_or("");
     let mut peers = std::collections::BTreeSet::new();
     if let Some(roster) = data["visit_roster"].as_array() {
@@ -114,6 +115,7 @@ fn visit_bounds(anchor: VisitBounds, work: VisitBounds, scale: f64, dpi: f64, vi
 }
 
 fn position_visit(app: &AppHandle, guest: &tauri::WebviewWindow, visitor_count: usize) {
+    if app.state::<AppState>().dragging.load(std::sync::atomic::Ordering::Relaxed) { return; }
     let Some(main) = app.get_webview_window("main") else { return; };
     let (Ok(position), Ok(size)) = (main.outer_position(), main.outer_size()) else { return; };
     let monitor = main.current_monitor().ok().flatten()
@@ -140,6 +142,19 @@ fn position_visit(app: &AppHandle, guest: &tauri::WebviewWindow, visitor_count: 
 #[tauri::command]
 pub fn get_social() -> Value { snapshot() }
 
+pub(crate) fn update_guest_hit_test(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("guest") else { return; };
+    let (Some((cx, cy)), Ok(position), Ok(size)) = (crate::cursor_pos_for(&win), win.outer_position(), win.outer_size()) else { return; };
+    let state = app.state::<AppState>();
+    let locked = state.settings.lock().map(|s| s.click_through_locked).unwrap_or(false)
+        && !crate::input_hook::is_alt_pressed();
+    let rx = (cx - position.x as f64) / size.width.max(1) as f64;
+    let ry = (cy - position.y as f64) / size.height.max(1) as f64;
+    let over = state.dragging.load(std::sync::atomic::Ordering::Relaxed) || (!locked && state.guest_hit_regions.lock().map(|regions| regions.iter()
+        .any(|[x,y,w,h]| rx >= *x && rx <= x+w && ry >= *y && ry <= y+h)).unwrap_or(false));
+    let _ = win.set_ignore_cursor_events(!over);
+}
+
 #[tauri::command]
 pub fn submit_social(command: Value) -> Result<(), String> {
     if std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_none() { return Err("请从 Box 启动小猫。".into()); }
@@ -158,6 +173,15 @@ pub fn submit_social(command: Value) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn open_social(app: AppHandle) -> Result<(),String> {
+    if std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_some() {
+        let root = app_data_dir();
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        let temp = root.join("open-box-settings.tmp");
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+        std::fs::write(&temp, timestamp.to_string()).map_err(|e| e.to_string())?;
+        std::fs::rename(temp, root.join("open-box-settings.request")).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     if let Some(win)=app.get_webview_window("social") { let _=win.show(); let _=win.set_focus(); return Ok(()); }
     tauri::WebviewWindowBuilder::new(&app,"social",tauri::WebviewUrl::App("social.html".into()))
         .title("Box · 猫咪互动").inner_size(620.0,680.0).min_inner_size(440.0,460.0)
@@ -178,6 +202,7 @@ pub fn start(app: AppHandle) {
             let id = incoming_visit_key(&data, age);
             if id != active || (!id.is_empty() && app.get_webview_window("guest").is_none()) {
                 if let Some(win)=app.get_webview_window("guest") { let _=win.destroy(); }
+                app.state::<AppState>().guest_hit_regions.lock().unwrap().clear();
                 active.clear();
                 if !id.is_empty() {
                     let s=app.state::<AppState>().settings.lock().unwrap().clone();
@@ -273,6 +298,18 @@ mod tests {
         data["me"]["user_id"] = json!("other");
         data["sessions"][0]["recipient"] = json!("other");
         assert_eq!(incoming_visit_key(&data, 0.0), "other:visitors");
+    }
+
+    #[test]
+    fn outgoing_visit_shares_activity_without_creating_a_local_scene() {
+        let mut data = active_visit();
+        data["visit_roster"] = json!([{"user_id":"host"},{"user_id":"friend-1"}]);
+        assert_eq!(incoming_visitor_count(&data, 0.0), 1);
+        data["me"]["user_id"] = json!("friend-1");
+        assert!(has_active_visit(&data, 0.0));
+        assert_eq!(incoming_visitor_count(&data, 0.0), 0);
+        assert!(incoming_visit_key(&data, 0.0).is_empty());
+        assert!(!has_active_visit(&data, 10.0));
     }
 
     #[test]

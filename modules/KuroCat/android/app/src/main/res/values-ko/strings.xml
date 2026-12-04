@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KuroCat</string>
+    <string name="accessibility_service_label">KuroCat 타이핑 연동 및 비밀번호 보호</string>
+    <string name="accessibility_service_desc">타이핑 리듬에 맞춰 플로팅 펫이 키보드를 누르며 비밀번호 입력창에서 자동으로 눈을 가립니다. 텍스트나 비밀번호를 읽거나 저장·전송하지 않습니다.</string>
+    <string name="treat_chicken">닭고기 간식</string>
+    <string name="treat_salmon">연어 간식</string>
+    <string name="treat_lobster">랍스터 간식</string>
+    <string name="fishing_title">돛단배 낚시</string>
+    <string name="fishing_start">낚시 시작</string>
+    <string name="fishing_stop">낚시 종료</string>
+    <string name="fishing_mode_auto">자동 동행</string>
+    <string name="fishing_mode_manual">수동 낚시</string>
+    <string name="fishing_typing_cast">500타 = 낚시 1회</string>
+    <string name="fishing_crown">황금 왕관</string>
+    <string name="fishing_gold_rod">황금 낚싯대</string>
+</resources>

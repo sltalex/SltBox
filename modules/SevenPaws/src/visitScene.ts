@@ -1,13 +1,16 @@
 import "./visit.css";
 import { SevenPawsPet } from "./pet/sevenPaws";
 import { replayVisitActivity, type ActivityPlayback } from "./visitActivity";
-import type { AppSettings, CatInput } from "./types";
+import type { AppSettings, CatInput, CustomCat } from "./types";
 import type { PetProfile, SocialState } from "./socialBridge";
+import { PetAdornments } from "./petAdornments";
 
 interface Actor {
   id: string;
   pet: SevenPawsPet;
   layer: HTMLDivElement;
+  name: HTMLDivElement;
+  adornments: PetAdornments;
   appearance: string;
   playback: ActivityPlayback;
 }
@@ -16,12 +19,14 @@ interface Actor {
 export class VisitScene {
   private actors: Actor[] = [];
   private destroyed = false;
-  constructor(private readonly stage: HTMLElement, profiles: PetProfile[], settings: AppSettings, private readonly localId: string) {
+  private seenEvents = new Set<string>();
+  constructor(private readonly stage: HTMLElement, profiles: PetProfile[], settings: AppSettings, private readonly localId: string,
+    cats: CustomCat[], private readonly onRegions: (regions: [number, number, number, number][]) => void = () => {}) {
     stage.classList.add("visit-keyboard-stage");
-    try { this.update(profiles, settings); }
+    try { this.update(profiles, settings, cats); }
     catch (error) { this.destroy(); throw error; }
   }
-  update(profiles: PetProfile[], settings: AppSettings) {
+  update(profiles: PetProfile[], settings: AppSettings, cats: CustomCat[]) {
     const roster = profiles.slice(0, 6);
     const ids = new Set(roster.map(profile => profile.user_id));
     for (const actor of this.actors.filter(actor => !ids.has(actor.id))) this.removeActor(actor);
@@ -30,27 +35,42 @@ export class VisitScene {
     for (const profile of roster) {
       let actor = this.actors.find(actor => actor.id === profile.user_id);
       const local = profile.user_id === this.localId;
-      const options = { ...settings, coat: profile.outfit.coat, showKeyLabels: local && settings.showKeyLabels,
+      // The home actor must use the same local selection as the main window, including unsynced edits.
+      const outfit = local ? { coat: settings.coat, cats } : profile.outfit;
+      const options = { ...settings, coat: outfit.coat, showKeyLabels: local && settings.showKeyLabels, privacyMode: local && settings.privacyMode,
         idleActions: false, purrPet: false, purrSleep: false, reminderEnabled: false };
-      const appearance = JSON.stringify([options, profile.outfit.cats]);
+      const appearance = JSON.stringify([options, outfit.cats]);
       if (!actor) {
         const layer = document.createElement("div");
         layer.className = "visit-keyboard-actor"; layer.dataset.userId = profile.user_id;
+        const surface = document.createElement("div"); surface.className = "visit-keyboard-pet";
+        const name = document.createElement("div"); name.className = "visit-cat-name";
+        layer.append(surface, name);
         this.stage.append(layer);
         try {
-          actor = { id: profile.user_id, pet: new SevenPawsPet(layer, options, profile.outfit.cats, () => {}), layer, appearance,
+          actor = { id: profile.user_id, pet: new SevenPawsPet(surface, options, outfit.cats, () => this.syncRegions(), false, false), layer, name, appearance,
+            adornments: new PetAdornments(layer),
             playback: { key: "", timers: new Set() } };
           this.actors.push(actor);
         } catch (error) { layer.remove(); throw error; }
       } else if (actor.appearance !== appearance) {
-        actor.pet.applySettings(options, profile.outfit.cats); actor.appearance = appearance;
+        actor.pet.applySettings(options, outfit.cats); actor.appearance = appearance;
       }
+      actor.name.textContent = profile.name;
+      actor.name.title = profile.name;
+      actor.pet.setCare(profile.care ?? null);
+      actor.adornments.update(profile);
       ordered.push(actor);
     }
     this.actors = ordered;
     this.stage.dataset.visitCount = String(ordered.length);
     this.stage.style.setProperty("--visit-columns", String(ordered.length));
-    for (const actor of ordered) this.stage.append(actor.layer);
+    // Reparenting an existing canvas releases its active pointer capture.
+    for (let index = 0; index < ordered.length; index++) {
+      const layer = ordered[index].layer;
+      if (this.stage.children[index] !== layer) this.stage.insertBefore(layer, this.stage.children[index] ?? null);
+    }
+    for (const actor of ordered) actor.pet.refreshHitRegions();
   }
   async ready() {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -65,14 +85,37 @@ export class VisitScene {
       replayVisitActivity(actor.pet, actor.playback, state.input_activity?.find(activity => activity.user_id === actor.id), now);
     }
   }
+  applyEvents(state: SocialState, now: number) {
+    for (const event of [...state.events ?? []].reverse()) {
+      if (this.seenEvents.has(event.id)) continue;
+      this.seenEvents.add(event.id);
+      const age = now - Number(event.created_at);
+      if (age < 0 || age > 8) continue;
+      const sender = this.actors.find(actor => actor.id === event.sender);
+      const recipient = this.actors.find(actor => actor.id === event.recipient);
+      if (event.kind === "wave" || event.kind === "highfive") {
+        if (!sender || !recipient) continue;
+        const side = this.actors.indexOf(sender) < this.actors.indexOf(recipient) ? 1 : -1;
+        sender.pet.performSocial(event.kind, Math.min(age, 1.2), side);
+        recipient.pet.performSocial(event.kind, Math.min(age, 1.2), -side);
+      } else if (["feed", "feed_fish", "play", "celebrate"].includes(event.kind)) {
+        sender?.pet.performSocial(event.kind === "feed_fish" ? "feed" : event.kind, age);
+      }
+    }
+    if (this.seenEvents.size > 200) this.seenEvents = new Set([...this.seenEvents].slice(-100));
+  }
+  private syncRegions() {
+    if (!this.destroyed) this.onRegions(this.actors.flatMap(actor => actor.pet.hitRegions()));
+  }
   private removeActor(actor: Actor) {
     actor.playback.timers.forEach(clearTimeout); actor.playback.timers.clear();
-    actor.pet.destroy(); actor.layer.remove();
+    actor.adornments.destroy(); actor.pet.destroy(); actor.layer.remove();
   }
   destroy() {
     this.destroyed = true;
     this.actors.forEach(actor => this.removeActor(actor)); this.actors = [];
     this.stage.classList.remove("visit-keyboard-stage");
     delete this.stage.dataset.visitCount;
+    this.onRegions([]);
   }
 }

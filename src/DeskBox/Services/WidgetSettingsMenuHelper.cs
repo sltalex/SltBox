@@ -28,6 +28,7 @@ internal static class WidgetSettingsMenuHelper
         WidgetKind.Glance => "GlanceSettings",
         WidgetKind.Search => "SearchSettings",
         WidgetKind.Tree => "TreeSettings",
+        WidgetKind.SevenPaws => "SevenPawsSettings",
         WidgetKind.Aquarium => "AquariumSettings",
         WidgetKind.SystemMonitor => "FeatureWidgets",
         WidgetKind.DingTalkGroupDocs => "DingTalkGroupDocsSettings",

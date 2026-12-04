@@ -123,6 +123,7 @@ public sealed partial class SettingsWindow : Window
             ["GlanceSettings"] = new("GlanceSettings", "Glance.Settings.Title", "FeatureWidgets", "FeatureWidgets"),
             ["SearchSettings"] = new("SearchSettings", "Settings.Search.Title", "FeatureWidgets", "FeatureWidgets"),
             ["TreeSettings"] = new("TreeSettings", "Tree.Title", "FeatureWidgets", "FeatureWidgets"),
+            ["SevenPawsSettings"] = new("SevenPawsSettings", "SevenPaws.Title", "FeatureWidgets", "FeatureWidgets"),
             ["MoYuSettings"] = new("MoYuSettings", "MoYu.Title", "FeatureWidgets", "FeatureWidgets"),
             ["AquariumSettings"] = new("AquariumSettings", "Aquarium.Title", "FeatureWidgets", "FeatureWidgets"),
             ["DingTalkGroupDocsSettings"] = new("DingTalkGroupDocsSettings", "DingTalkGroupDocs.Settings.Title", "FeatureWidgets", "FeatureWidgets"),

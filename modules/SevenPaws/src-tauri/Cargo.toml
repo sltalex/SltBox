@@ -1,7 +1,7 @@
 [package]
 name = "seven-paws"
 version = "0.4.2"
-description = "7paws desktop cat companion"
+description = "喵咪桌面小猫"
 authors = ["7paws"]
 license = "MIT"
 edition = "2021"

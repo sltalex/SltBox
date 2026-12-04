@@ -32,8 +32,8 @@ pub const BASE_WIDTH: f64 = 660.0;
 pub const BASE_HEIGHT: f64 = 480.0;
 pub const BASE_WIDTH_104: f64 = 740.0;
 pub const BASE_HEIGHT_104: f64 = 520.0;
-pub const SETTINGS_WIDTH: f64 = 244.0;
-pub const SETTINGS_HEIGHT: f64 = 516.0;
+pub const SETTINGS_WIDTH: f64 = 920.0;
+pub const SETTINGS_HEIGHT: f64 = 680.0;
 /// Safety cap for the server-side modal guard: even if the webview never
 /// reports the picker closing, outside clicks close the window again after this.
 const SETTINGS_MODAL_TIMEOUT_MS: u64 = 10 * 60 * 1000;
@@ -77,6 +77,7 @@ pub struct AppState {
     custom_cats: Arc<Mutex<Vec<cats::CustomCat>>>,
     dragging: Arc<AtomicBool>,
     hit_regions: Arc<Mutex<Vec<[f64; 4]>>>,
+    guest_hit_regions: Mutex<Vec<[f64; 4]>>,
     /// Epoch millis until which the settings window hosts a native dialog
     /// (file picker) and must not be auto-closed by the global mouse hook.
     settings_modal_until: Arc<AtomicU64>,
@@ -346,6 +347,8 @@ fn start_hit_test_loop(
         loop {
             thread::sleep(Duration::from_millis(sleep_ms));
 
+            social::update_guest_hit_test(&app);
+
             let Some(win) = app.get_webview_window("main") else {
                 sleep_ms = 120;
                 continue;
@@ -450,7 +453,7 @@ fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     mut patch: AppSettings,
-) -> AppSettings {
+) -> Result<AppSettings, String> {
     let mut s = state.settings.lock().unwrap();
     let prev_scale = s.scale;
     let prev_layout = s.keyboard_layout.clone();
@@ -459,6 +462,7 @@ fn update_settings(
     patch.normalize();
     s.scale = patch.scale;
     s.opacity = patch.opacity;
+    s.render_mode = patch.render_mode;
     s.always_on_top = patch.always_on_top;
     s.click_through_locked = patch.click_through_locked;
     s.purr_pet = patch.purr_pet;
@@ -518,17 +522,36 @@ fn update_settings(
         }
     }
 
-    save_settings(&s);
+    config::try_save_settings(&s)?;
     let out = s.clone();
     drop(s);
 
     let _ = app.emit("cat-settings", out.clone());
-    out
+    Ok(out)
 }
 
 #[tauri::command]
 fn set_dragging(state: State<'_, AppState>, dragging: bool) {
     state.dragging.store(dragging, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn move_pet_window(app: AppHandle, window: WebviewWindow, state: State<'_, AppState>, dx: f64, dy: f64) -> Result<(), String> {
+    if !matches!(window.label(), "main" | "guest") || !state.dragging.load(Ordering::Relaxed)
+        || !dx.is_finite() || !dy.is_finite() || dx.abs() > 10000.0 || dy.abs() > 10000.0 {
+        return Err("无效的猫咪拖动。".into());
+    }
+    let main = app.get_webview_window("main").ok_or("猫咪窗口已关闭。")?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let offset_x = (dx * scale).round() as i32;
+    let offset_y = (dy * scale).round() as i32;
+    let position = main.outer_position().map_err(|e| e.to_string())?;
+    main.set_position(PhysicalPosition::new(position.x.saturating_add(offset_x), position.y.saturating_add(offset_y))).map_err(|e| e.to_string())?;
+    if let Some(guest) = app.get_webview_window("guest") {
+        let p = guest.outer_position().map_err(|e| e.to_string())?;
+        guest.set_position(PhysicalPosition::new(p.x.saturating_add(offset_x), p.y.saturating_add(offset_y))).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 fn place_settings_window(app: &AppHandle, win: &WebviewWindow) {
@@ -539,21 +562,6 @@ fn place_settings_window(app: &AppHandle, win: &WebviewWindow) {
         .get_webview_window("main")
         .and_then(|pet| pet.scale_factor().ok())
         .unwrap_or(1.0);
-    let (sw, sh) = win
-        .outer_size()
-        .map(|size| {
-            #[cfg(target_os = "macos")]
-            let size = size
-                .to_logical::<f64>(win.scale_factor().unwrap_or(sf))
-                .to_physical::<u32>(sf);
-            (size.width as i32, size.height as i32)
-        })
-        .unwrap_or_else(|_| {
-            (
-                (SETTINGS_WIDTH * sf).round() as i32,
-                (SETTINGS_HEIGHT * sf).round() as i32,
-            )
-        });
     let gap = (4.0 * sf).round() as i32;
     let monitor = app
         .get_webview_window("main")
@@ -570,6 +578,10 @@ fn place_settings_window(app: &AppHandle, win: &WebviewWindow) {
     } else {
         (0, 0, 1920, 1080)
     };
+    // Fit the editor to the current work area, including small and high-DPI displays.
+    let sw = ((SETTINGS_WIDTH * sf).round() as i32).min(aw.max(1));
+    let sh = ((SETTINGS_HEIGHT * sf).round() as i32).min(ah.max(1));
+    let _ = win.set_size(tauri::PhysicalSize::new(sw as u32, sh as u32));
     // Anchor to the visible cat/keyboard/mouse bounds instead of the window edge:
     // both layouts leave a wide transparent margin around the drawing.
     let regions = app
@@ -654,6 +666,8 @@ fn settings_window_disabled(win: &WebviewWindow) -> bool {
 /// settings window; destroying the webview underneath a live file picker can
 /// corrupt the heap.
 fn settings_auto_close_allowed(app: &AppHandle, win: &WebviewWindow) -> bool {
+    // The appearance editor owns an unsaved draft; close it explicitly.
+    if win.label() == "settings" { return false; }
     if settings_modal_active(app) {
         return false;
     }
@@ -761,7 +775,7 @@ fn show_settings_window_blocking(app: &AppHandle) {
         "settings",
         tauri::WebviewUrl::App("settings.html".into()),
     )
-    .title("7paws 设置")
+    .title("喵咪设置")
     .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
     .resizable(false)
     .decorations(false)
@@ -815,36 +829,45 @@ fn save_custom_cat(
     state: State<'_, AppState>,
     mut cat: cats::CustomCat,
     activate: bool,
-) -> cats::CustomCat {
+) -> Result<cats::CustomCat, String> {
     let mut list = state.custom_cats.lock().unwrap();
     if cat.id.trim().is_empty() {
         cat.id = cats::unique_cat_id(&cat.name, &list);
     }
-    let saved = cats::upsert_custom_cat(&mut list, cat);
-    let snapshot = list.clone();
+    cat.normalize();
+    if cats::is_builtin_coat(&cat.id) { cat.id = cats::unique_cat_id(&format!("{}-custom", cat.id), &list); }
+    let saved = cat;
+    let mut snapshot = list.clone();
+    if let Some(existing) = snapshot.iter_mut().find(|c| c.id == saved.id) { *existing = saved.clone(); }
+    else {
+        if snapshot.len() >= 16 { return Err("最多保存 16 只我的猫".into()); }
+        snapshot.push(saved.clone());
+    }
+    cats::try_save_custom_cats(&snapshot)?;
+    *list = snapshot.clone();
     drop(list);
 
     if activate {
         let mut s = state.settings.lock().unwrap();
-        s.coat = saved.id.clone();
-        save_settings(&s);
-        let out = s.clone();
+        let mut out = s.clone();
+        out.coat = saved.id.clone();
+        config::try_save_settings(&out)?;
+        *s = out.clone();
         drop(s);
         let _ = app.emit("cat-settings", out);
     }
     let _ = app.emit("cat-cats", snapshot);
-    saved
+    Ok(saved)
 }
 
 #[tauri::command]
-fn delete_custom_cat(app: AppHandle, state: State<'_, AppState>, id: String) -> bool {
+fn delete_custom_cat(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<bool, String> {
     let mut list = state.custom_cats.lock().unwrap();
-    let removed = cats::delete_custom_cat(&mut list, &id);
-    let snapshot = list.clone();
+    let snapshot: Vec<_> = list.iter().filter(|c| c.id != id).cloned().collect();
+    if snapshot.len() == list.len() { return Ok(false); }
+    cats::try_save_custom_cats(&snapshot)?;
+    *list = snapshot.clone();
     drop(list);
-    if !removed {
-        return false;
-    }
     let fallback = {
         let mut s = state.settings.lock().unwrap();
         if s.coat == id {
@@ -859,14 +882,14 @@ fn delete_custom_cat(app: AppHandle, state: State<'_, AppState>, id: String) -> 
         let _ = app.emit("cat-settings", out);
     }
     let _ = app.emit("cat-cats", snapshot);
-    true
+    Ok(true)
 }
 
 #[tauri::command]
 fn get_mcp_command() -> String {
     std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "7paws.exe".to_string())
+        .unwrap_or_else(|_| "喵咪.exe".to_string())
 }
 
 #[tauri::command]
@@ -912,10 +935,19 @@ fn open_release_page() {
 }
 
 #[tauri::command]
-fn set_hit_regions(state: State<'_, AppState>, regions: Vec<[f64; 4]>) {
+fn set_hit_regions(window: WebviewWindow, state: State<'_, AppState>, regions: Vec<[f64; 4]>) {
+    if window.label() == "guest" {
+        *state.guest_hit_regions.lock().unwrap() = sanitize_hit_regions(regions);
+    } else if window.label() == "main" {
+        *state.hit_regions.lock().unwrap() = sanitize_hit_regions(regions);
+    }
+}
+
+fn sanitize_hit_regions(regions: Vec<[f64; 4]>) -> Vec<[f64; 4]> {
     let explicitly_empty = regions.is_empty();
     let mut sanitized: Vec<[f64; 4]> = Vec::new();
-    for rect in regions.into_iter().take(8) {
+    for rect in regions.into_iter().take(512) {
+        if !rect.iter().all(|n| n.is_finite()) { continue; }
         let x = rect[0].clamp(0.0, 1.0);
         let y = rect[1].clamp(0.0, 1.0);
         let w = rect[2].clamp(0.0, 1.0 - x);
@@ -927,7 +959,7 @@ fn set_hit_regions(state: State<'_, AppState>, regions: Vec<[f64; 4]>) {
     if sanitized.is_empty() && !explicitly_empty {
         sanitized = default_regions();
     }
-    *state.hit_regions.lock().unwrap() = sanitized;
+    sanitized
 }
 
 #[tauri::command]
@@ -1229,6 +1261,7 @@ fn run_inner(_restarting: bool) {
             custom_cats: custom_cats.clone(),
             dragging,
             hit_regions,
+            guest_hit_regions: Mutex::new(Vec::new()),
             settings_modal_until,
         })
         .setup(move |app| {
@@ -1331,6 +1364,7 @@ fn run_inner(_restarting: bool) {
             open_project_page,
             open_release_page,
             set_dragging,
+            move_pet_window,
             set_hit_regions,
             reset_position,
             get_app_version,
@@ -1342,7 +1376,7 @@ fn run_inner(_restarting: bool) {
             quit_app,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running 7paws");
+        .expect("error while running 喵咪");
 }
 
 #[tauri::command]
@@ -1354,6 +1388,17 @@ fn is_deskbox_managed() -> bool {
 mod tests {
     use super::{cursor_to_window_pixels, point_in_rect};
     use tauri::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn hit_regions_keep_all_six_cats_and_reject_non_finite_rectangles() {
+        let regions = vec![[0.1, 0.2, 0.03, 0.04]; 216];
+        assert_eq!(super::sanitize_hit_regions(regions).len(), 216);
+        assert!(super::sanitize_hit_regions(vec![]).is_empty());
+        let clean = super::sanitize_hit_regions(vec![[f64::NAN, 0.0, 0.5, 0.5], [0.9, 0.8, 0.5, 0.5]]);
+        assert_eq!(clean.len(), 1);
+        assert!(clean[0][0] + clean[0][2] <= 1.0);
+        assert!(clean[0][1] + clean[0][3] <= 1.0);
+    }
 
     #[test]
     fn secondary_display_cursor_hits_the_window_with_mixed_scales() {

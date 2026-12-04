@@ -44,6 +44,26 @@ function pets_assert_session_available(PDO $db, string $kind, string $sender, st
     $visitors=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE kind='visit' AND status='active' AND expires_at>? AND recipient=?",[$now,$recipient])->fetchColumn();
     if ((int)$visitors>=PET_VISIT_CAPACITY) pets_error('对方已有 5 只小猫来串门，请等一只离开后再来。',409);
 }
+function pets_kuro(mixed $raw): array {
+    $values = is_object($raw) ? get_object_vars($raw) : $raw;
+    if (!is_array($values) || ($values['version']??null)!==1) pets_error('不支持的猫咪外观版本。');
+    $schema=json_decode(file_get_contents(__DIR__.'/pet_appearance_schema.json'),true,512,JSON_THROW_ON_ERROR);
+    $clean=[];
+    foreach ($values as $key=>$v) {
+        $rule=$schema[$key]??null;
+        if (!$rule) pets_error('未知猫咪外观参数。');
+        $valid=match($rule['kind']) {
+            'color'=>is_string($v) && preg_match('/\A#[a-f0-9]{6}\z/i',$v)===1,
+            'bool'=>is_bool($v),
+            'enum'=>in_array($v,$rule['values'],true),
+            'number'=>(is_int($v)||is_float($v)) && is_finite((float)$v) && $v>=$rule['min'] && $v<=$rule['max'],
+            default=>false
+        };
+        if (!$valid) pets_error('猫咪外观参数无效。');
+        $clean[$key]=$v;
+    }
+    return $clean;
+}
 function pets_outfit(mixed $raw): array {
     $o = is_object($raw) ? get_object_vars($raw) : $raw;
     if (!is_array($o) || !is_string($o['coat'] ?? null) || !preg_match('/\A[a-z0-9_-]{1,48}\z/', $o['coat'])) pets_error('猫咪外观无效。');
@@ -76,6 +96,7 @@ function pets_outfit(mixed $raw): array {
             if (!is_string($s['color']??null) || !preg_match('/\A#[a-f0-9]{6}\z/i',$s['color'])) pets_error('斑点颜色无效。');
             $spot['color']=$s['color']; $item['spots'][]=$spot;
         }
+        if (array_key_exists('kuro',$c)) $item['kuro']=pets_kuro($c['kuro']);
         $clean[]=$item;
     }
     $builtins=['tuxedo','orange','tabby','calico','siamese','black','white','blue','gray-white','orange-white','tortie','cream','silver'];
@@ -154,7 +175,7 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
         'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
         'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,
-        'visit_roster'=>$roster,'input_activity'=>$activity,'capabilities'=>['feed_fish'=>true,'visit_input'=>true]];
+        'visit_roster'=>$roster,'input_activity'=>$activity,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true]];
 }
 function pets_request(PDO $db, string $id, array $body, int $now): array {
     $op=(string)($body['action']??'state');
@@ -188,6 +209,14 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
         if (!is_int($b['revision']??null) || (int)$me['revision']!==$b['revision']) throw new ApiError('pet_revision_conflict','外观已在另一台设备更新，请先同步。',409);
         $name=trim((string)($b['name']??$me['name'])); if ($name==='' || mb_strlen($name)>40) pets_error('猫咪名字需要 1–40 个字。');
         $outfit=pets_outfit($b['outfit']??null);
+        // Older clients cannot represent the extension; keep it on cats they retain.
+        if (($b['appearance_version']??0)!==1) {
+            $previous=json_decode($me['outfit_json'],true,512,JSON_THROW_ON_ERROR);
+            foreach ($outfit['cats'] as &$cat) foreach ($previous['cats']??[] as $old) {
+                if ($cat['id']===$old['id'] && !isset($cat['kuro']) && isset($old['kuro'])) $cat['kuro']=$old['kuro'];
+            }
+            unset($cat);
+        }
         pets_query($db,'UPDATE pet_profiles SET name=?,outfit_json=?,revision=revision+1 WHERE user_id=?',[$name,json_encode($outfit,JSON_THROW_ON_ERROR),$id]); return;
     }
     if ($op==='daily') {

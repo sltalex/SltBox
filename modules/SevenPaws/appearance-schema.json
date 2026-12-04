@@ -1,0 +1,135 @@
+{
+  "version": {
+    "kind": "number",
+    "min": 1,
+    "max": 1
+  },
+  "preset": {
+    "kind": "enum",
+    "values": [
+      "black",
+      "ragdoll",
+      "orange-tabby",
+      "calico",
+      "tuxedo",
+      "siamese"
+    ]
+  },
+  "furColor": {
+    "kind": "color"
+  },
+  "stripeColor": {
+    "kind": "color"
+  },
+  "maskColor": {
+    "kind": "color"
+  },
+  "calicoPatchColor": {
+    "kind": "color"
+  },
+  "bellyBibColor": {
+    "kind": "color"
+  },
+  "pawColor": {
+    "kind": "color"
+  },
+  "eyeColorTop": {
+    "kind": "color"
+  },
+  "rightEyeColorTop": {
+    "kind": "color"
+  },
+  "earInnerColor": {
+    "kind": "color"
+  },
+  "noseColor": {
+    "kind": "color"
+  },
+  "pattern": {
+    "kind": "enum",
+    "values": [
+      "solid",
+      "bicolor",
+      "tuxedo",
+      "tabby",
+      "calico",
+      "siamese"
+    ]
+  },
+  "faceShape": {
+    "kind": "enum",
+    "values": [
+      "round",
+      "square",
+      "wide",
+      "fox",
+      "oval"
+    ]
+  },
+  "earShape": {
+    "kind": "enum",
+    "values": [
+      "cat",
+      "round",
+      "tall",
+      "small",
+      "wide",
+      "folded",
+      "floppy"
+    ]
+  },
+  "pupilShape": {
+    "kind": "enum",
+    "values": [
+      "oval",
+      "round",
+      "slit",
+      "dot",
+      "star"
+    ]
+  },
+  "mouthShape": {
+    "kind": "enum",
+    "values": [
+      "w",
+      "smile",
+      "flat",
+      "open",
+      "blep",
+      "none"
+    ]
+  },
+  "collar": {
+    "kind": "enum",
+    "values": [
+      "none",
+      "red",
+      "blue",
+      "pink",
+      "green"
+    ]
+  },
+  "headWidth": {
+    "kind": "number",
+    "min": 0.78,
+    "max": 1.32
+  },
+  "bodyChubbiness": {
+    "kind": "number",
+    "min": 0.8,
+    "max": 1.25
+  },
+  "earScale": {
+    "kind": "number",
+    "min": 0.55,
+    "max": 1.55
+  },
+  "eyeScale": {
+    "kind": "number",
+    "min": 0.65,
+    "max": 1.35
+  },
+  "headphones": {
+    "kind": "bool"
+  }
+}

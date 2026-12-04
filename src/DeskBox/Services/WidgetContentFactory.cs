@@ -201,13 +201,14 @@ public sealed class WidgetContentFactory
             HasSettingsPage: true, IsFeatureWidget: true, SettingsSectionTag: "MoYuSettings"),
         new(
             WidgetKind.SevenPaws,
-            "7paws",
+            "喵咪",
             "\uE8F1",
             WidgetContentStage.Implemented,
             CanShowInCreateEntry: false,
             WidgetContentAvailability.Available,
             "WidgetContent.SevenPaws.StatusLabel",
             "WidgetContent.SevenPaws.StatusDescription",
+            HasSettingsPage: true, SettingsSectionTag: "SevenPawsSettings",
             IsFeatureWidget: true)
     ];
 

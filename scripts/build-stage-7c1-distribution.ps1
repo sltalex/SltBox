@@ -288,20 +288,10 @@ $installerOutputBaseName = "{0}_{1}_{2}" -f `
     $platformSegment
 $innoCompiler = Get-InnoCompilerPath
 $innoLogPath = Join-Path $OutputDirectory "inno-compile.log"
-$innoArguments = @(
-    "/Qp",
-    "/DDeskBoxNativeAot=1",
-    "/DDeskBoxBundledRuntime=1",
-    "/DMyAppReleaseDir=$directPublishDirectory",
-    "/F$installerOutputBaseName",
-    "/O$installerOutputDirectory",
-    $installerScript
-)
 Write-Host "Compiling the Direct Full Native AOT installer with '$innoCompiler'..." -ForegroundColor Cyan
-& $innoCompiler @innoArguments 2>&1 | Tee-Object -FilePath $innoLogPath | Out-Host
-if ($LASTEXITCODE -ne 0) {
-    throw "ISCC failed for $Platform (exit $LASTEXITCODE). See '$innoLogPath'."
-}
+& (Join-Path $PSScriptRoot "build-bundled-runtime-installer.ps1") `
+    -PublishDirectory $directPublishDirectory -OutputDirectory $installerOutputDirectory `
+    -Platform $Platform -InnoCompiler $innoCompiler 2>&1 | Tee-Object -FilePath $innoLogPath | Out-Host
 
 $installer = Get-ChildItem -LiteralPath $installerOutputDirectory -Filter *.exe -File |
     Sort-Object LastWriteTime -Descending |

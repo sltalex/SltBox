@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KuroCat</string>
+    <string name="accessibility_service_label">KuroCat Typing Sync &amp; Password Guard</string>
+    <string name="accessibility_service_desc">Syncs typing rhythm with the floating pet and automatically shields password inputs. KuroCat never reads, stores, or uploads any text or passwords.</string>
+    <string name="treat_chicken">Chicken Treat</string>
+    <string name="treat_salmon">Salmon Treat</string>
+    <string name="treat_lobster">Lobster Treat</string>
+    <string name="fishing_title">Sailboat Fishing</string>
+    <string name="fishing_start">Start Fishing</string>
+    <string name="fishing_stop">Stop Fishing</string>
+    <string name="fishing_mode_auto">Auto</string>
+    <string name="fishing_mode_manual">Manual</string>
+    <string name="fishing_typing_cast">500 Keys = 1 Cast</string>
+    <string name="fishing_crown">Golden Crown</string>
+    <string name="fishing_gold_rod">Golden Rod</string>
+</resources>

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KuroCat</string>
+    <string name="accessibility_service_label">KuroCat 打字联动与密码防偷窥</string>
+    <string name="accessibility_service_desc">仅用于在你在其他应用打字时同步驱动悬浮小猫/鲸鱼娘敲键盘，以及检测到密码输入框时自动闭眼/捂眼防偷窥。KuroCat 不会读取、保存或上传任何文本或密码内容。</string>
+    <string name="treat_chicken">鲜鸡肉猫条</string>
+    <string name="treat_salmon">三文鱼猫条</string>
+    <string name="treat_lobster">鲜龙虾猫条</string>
+    <string name="fishing_title">帆船钓鱼</string>
+    <string name="fishing_start">开始钓鱼</string>
+    <string name="fishing_stop">退出钓鱼</string>
+    <string name="fishing_mode_auto">伴随自动</string>
+    <string name="fishing_mode_manual">手动垂钓</string>
+    <string name="fishing_typing_cast">500 按键 = 1 次钓鱼</string>
+    <string name="fishing_crown">黄金皇冠</string>
+    <string name="fishing_gold_rod">黄金鱼竿</string>
+</resources>

@@ -33,8 +33,9 @@ function pet_shop(): array {
     return [
         ['id'=>'fish_meal','name'=>'小鱼饭','price'=>20,'kind'=>'food','description'=>'喂食一次增加 25 饱食度、5 心情和 10 经验。'],
         ['id'=>'wool_ball','name'=>'毛线球','price'=>1500,'kind'=>'toy','description'=>'永久玩具，每 10 分钟可陪玩一次，增加 12 心情和 5 经验。'],
-        ['id'=>'bell_badge','name'=>'铃铛名牌','price'=>2000,'kind'=>'badge','description'=>'永久装饰，在桌面小猫下方显示铃铛名牌。'],
-        ['id'=>'star_glow','name'=>'星光特效','price'=>3000,'kind'=>'effect','description'=>'永久装饰，在桌面小猫周围显示星光。'],
+        ['id'=>'star_glow','name'=>'星光特效','price'=>1000,'kind'=>'effect','description'=>'永久装饰，在桌面小猫周围显示星光。'],
+        ['id'=>'hit_spark','name'=>'击中火花','price'=>1000,'kind'=>'impact','description'=>'永久击键特效，小猫击中键盘时迸出像素火花，可与环绕装饰同时装备。'],
+        ['id'=>'fireflies','name'=>'萤火虫','price'=>1000,'kind'=>'effect','description'=>'永久装饰，萤火虫在小猫周围飞舞发光，串门时也会随行。'],
     ];
 }
 function pet_rewards(): array {
@@ -68,11 +69,25 @@ function pet_care_ensure(PDO $db, string $id, int $now): array {
     pet_rewards_sync($db,$id,$row,$now);
     return $row;
 }
+function pet_effects(array $row): array {
+    $effects=isset($row['effects_json'])?json_decode($row['effects_json'],true):[$row['effect']??''];
+    return array_values(array_unique(array_filter(is_array($effects)?$effects:[],static fn($effect)=>in_array($effect,['star_glow','heart_glow','fireflies'],true))));
+}
+function pet_effect_palettes(array $row): array {
+    $raw=json_decode($row['effect_palettes_json']??'{}',true);
+    $palettes=[];
+    foreach (['fireflies'=>6,'hit_spark'=>7] as $item=>$count) {
+        $palette=is_array($raw)?($raw[$item]??null):null;
+        if (!is_array($palette) || count($palette)!==$count || array_values($palette)!==$palette) continue;
+        if (count(array_filter($palette,static fn($color)=>is_string($color) && preg_match('/\A#[a-f0-9]{6}\z/i',$color)===1))===$count) $palettes[$item]=$palette;
+    }
+    return $palettes;
+}
 function pet_care_view(array $row): array {
     $xp=(int)$row['experience'];
     return ['experience'=>$xp,'level'=>1+intdiv($xp,50),'level_progress'=>$xp%50,'level_goal'=>50,
         'hunger'=>(int)$row['hunger'],'mood'=>(int)$row['mood'],'last_play_at'=>(int)$row['last_play_at'],
-        'badge'=>$row['badge'],'effect'=>$row['effect']];
+        'badge'=>$row['badge'],'effect'=>$row['effect'],'impact'=>$row['impact']??'','effects'=>pet_effects($row),'effect_palettes'=>(object)pet_effect_palettes($row)];
 }
 function pet_inventory(PDO $db, string $id): array {
     $items=[];
@@ -86,8 +101,22 @@ function pet_event(PDO $db, string $sender, string $recipient, string $kind, int
     pets_query($db,'INSERT INTO pet_events VALUES(?,?,?,?,?)',[auth_random_id(),$sender,$recipient,$kind,$now]);
 }
 function pet_care_action(PDO $db, string $id, string $op, array $body, int $now): bool {
-    if (!in_array($op,['buy','feed','feed_fish','play','equip','celebrate'],true)) return false;
+    if (!in_array($op,['buy','feed','feed_fish','play','equip','celebrate','configure_effect'],true)) return false;
     $care=pet_care_ensure($db,$id,$now);
+    if ($op==='configure_effect') {
+        $item=$body['item']??null;
+        $counts=['fireflies'=>6,'hit_spark'=>7];
+        if (!is_string($item) || !isset($counts[$item])) pets_error('这件物品不支持颜色配置。');
+        if (pet_quantity($db,$id,$item)<1) pets_error('请先购买这件特效。',409);
+        $palette=$body['palette']??null;
+        if (!is_array($palette) || array_values($palette)!==$palette || (count($palette)!==0 && count($palette)!==$counts[$item])) pets_error('颜色数量无效。');
+        foreach($palette as $color) if (!is_string($color) || preg_match('/\A#[a-f0-9]{6}\z/i',$color)!==1) pets_error('颜色需要使用 #RRGGBB 格式。');
+        $palettes=pet_effect_palettes($care);
+        if ($palette===[]) unset($palettes[$item]);
+        else $palettes[$item]=array_map('strtolower',$palette);
+        pets_query($db,'UPDATE pet_care SET effect_palettes_json=? WHERE user_id=?',[json_encode((object)$palettes,JSON_THROW_ON_ERROR),$id]);
+        return true;
+    }
     if ($op==='celebrate') {
         if ((int)$care['experience']<50) pets_error('升到 Lv.2 后解锁开心转圈。',409);
         $recent=pets_query($db,"SELECT COUNT(*) FROM pet_events WHERE sender=? AND kind='celebrate' AND created_at>?",[$id,$now-10])->fetchColumn();
@@ -128,10 +157,21 @@ function pet_care_action(PDO $db, string $id, string $op, array $body, int $now)
         pet_event($db,$id,$id,'play',$now); return true;
     }
     $slot=$body['slot']??''; $item=$body['item']??'';
-    $allowed=['badge'=>['bell_badge','companion_title'],'effect'=>['star_glow','heart_glow']];
+    $allowed=['badge'=>['bell_badge','companion_title'],'effect'=>['star_glow','heart_glow','fireflies'],'impact'=>['hit_spark']];
     if (!is_string($slot) || !isset($allowed[$slot]) || !is_string($item) || ($item!=='' && !in_array($item,$allowed[$slot],true))) pets_error('装饰位置无效。');
     if ($item!=='' && pet_quantity($db,$id,$item)<1) pets_error('请先购买这件装饰。',409);
-    pets_query($db,"UPDATE pet_care SET $slot=? WHERE user_id=?",[$item,$id]); return true;
+    if (array_key_exists('enabled',$body) && !is_bool($body['enabled'])) pets_error('装备开关无效。');
+    if ($slot==='effect') {
+        $effects=pet_effects($care);
+        if (array_key_exists('enabled',$body)) {
+            if ($item==='') pets_error('请选择要调整的特效。');
+            $effects=array_values(array_filter($effects,static fn($current)=>$current!==$item));
+            if ($body['enabled']) $effects[]=$item;
+        } else $effects=$item===''?[]:[$item];
+        $legacy=$effects?end($effects):'';
+        pets_query($db,'UPDATE pet_care SET effect=?,effects_json=? WHERE user_id=?',[$legacy,json_encode($effects),$id]);
+    } else pets_query($db,"UPDATE pet_care SET $slot=? WHERE user_id=?",[$item,$id]);
+    return true;
 }
 function pet_presence_touch(PDO $db, string $id, int $now): void {
     $exists=pets_query($db,'SELECT user_id FROM pet_presence WHERE user_id=?',[$id])->fetchColumn();

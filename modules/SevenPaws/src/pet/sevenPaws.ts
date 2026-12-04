@@ -1,3 +1,4 @@
+import { KuroCat } from "./kuroCat";
 import { invoke } from "@tauri-apps/api/core";
 import type { AppSettings, CatInput, CustomCat, PawSide } from "../types";
 import { catAudio } from "../audio";
@@ -6,7 +7,7 @@ import type { VisitPose } from "../visitMotion";
 
 type Region = [number, number, number, number];
 
-interface RefCatApi {
+export interface RefCatApi {
   setVisitPose(pose: VisitPose | null): void;
   setVisitView(scale: number): void;
   setInputEnabled(enabled: boolean): void;
@@ -14,7 +15,7 @@ interface RefCatApi {
   tap(side: "Left" | "Right"): void;
   setOptions(options: Record<string, unknown>): void;
   performSocial(kind: string, elapsed: number, side: number): void;
-  setCare(care: { hunger: number; mood: number } | null): void;
+  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string } | null): void;
   setCustomCoat(coat: CoatPalette): void;
   mouseMoved(): void;
   mouseWheel(delta: number): void;
@@ -73,10 +74,11 @@ export class SevenPawsPet {
     cats: CustomCat[],
     onRegions: (regions: Region[]) => void,
     win7Mode = false,
+    private readonly audioOwner = true,
   ) {
     this.win7Mode = win7Mode;
-    if (!window.createCat) throw new Error("Reference cat renderer is missing");
-    const api = window.createCat(host, {
+    if (win7Mode && !window.createCat) throw new Error("Reference cat renderer is missing");
+    const api = win7Mode ? window.createCat!(host, {
       coat: settings.coat,
       sleepMinutes: settings.sleepMinutes,
       idleActions: settings.idleActions,
@@ -85,7 +87,7 @@ export class SevenPawsPet {
       manualRender: win7Mode,
       onError: win7Mode ? (message) => this.logDebug(`webgl:${message}`) : undefined,
       onDebug: win7Mode ? (message) => this.logDebug(message) : undefined,
-    });
+    }) : new KuroCat(host, settings, cats, true);
     if (!api) throw new Error("Reference cat renderer failed to start");
     this.api = api;
     this.host = host;
@@ -94,7 +96,7 @@ export class SevenPawsPet {
     this.layout = settings.keyboardLayout;
     this.onRegions = onRegions;
 
-    catAudio.setEnabled(settings.purrPet || settings.purrSleep);
+    if (this.audioOwner) catAudio.setEnabled(settings.purrPet || settings.purrSleep);
     this.applyOptions(settings);
     this.api.setLayout(this.layout);
     this.clearInput();
@@ -102,12 +104,12 @@ export class SevenPawsPet {
 
     this.purrTimer = window.setInterval(() => {
       const state = this.api.state();
-      const target = this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
+      const target = document.hidden || this.visitHidden || this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
         ? 0.85
         : state === "sleeping" && this.settings.purrSleep
           ? 0.4
           : 0;
-      catAudio.setPurrIntensity(target);
+      if (this.audioOwner) catAudio.setPurrIntensity(target);
       this.syncRegions();
     }, 180);
 
@@ -195,7 +197,7 @@ export class SevenPawsPet {
     if (next.leftMouse !== prev.leftMouse || next.privacyMode !== prev.privacyMode) {
       this.clearInput();
     }
-    if (next.purrPet !== prev.purrPet || next.purrSleep !== prev.purrSleep) {
+    if (this.audioOwner && (next.purrPet !== prev.purrPet || next.purrSleep !== prev.purrSleep)) {
       const wasEnabled = prev.purrPet || prev.purrSleep;
       const nowEnabled = next.purrPet || next.purrSleep;
       if (wasEnabled !== nowEnabled) catAudio.setEnabled(nowEnabled);
@@ -221,7 +223,7 @@ export class SevenPawsPet {
     this.api.setInputEnabled(!suspended);
     this.applyOptions(this.settings);
     this.host.style.visibility = hidden ? "hidden" : "";
-    if (hidden) catAudio.setPurrIntensity(0);
+    if (hidden && this.audioOwner) catAudio.setPurrIntensity(0);
     this.syncRegions(true);
   }
 
@@ -238,7 +240,7 @@ export class SevenPawsPet {
     this.api.performSocial(kind, elapsed, side);
   }
 
-  setCare(care: { hunger: number; mood: number } | null) {
+  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string } | null) {
     this.api.setCare(care);
   }
 
@@ -277,6 +279,7 @@ export class SevenPawsPet {
     this.api.setAfterRender(null);
     window.clearInterval(this.purrTimer);
     this.api.destroy();
+    if (this.audioOwner) catAudio.setPurrIntensity(0);
   }
 
   private presentFrame() {
@@ -327,6 +330,7 @@ export class SevenPawsPet {
       idleActions: settings.idleActions,
       showKeyLabels: settings.showKeyLabels,
     };
+    if (this.api instanceof KuroCat) { this.api.configure(settings, this.cats); return; }
     const activeCat = this.cats.find((c) => c.id === settings.coat);
     if (!activeCat) options.coat = settings.coat;
     this.api.setOptions(options);

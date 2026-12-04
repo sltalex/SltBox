@@ -1,4 +1,6 @@
 import "./social.css";
+import { defaultEffectPalettes, effectPalette } from "./effectPalette";
+import { hasEquipment, equipmentArgs } from "./petEquipment";
 import "./care.css";
 import { getSocial, submitSocial, type SocialState, type PetSession } from "./socialBridge";
 let state: SocialState = { connected: false, message: "正在连接…" };
@@ -7,6 +9,8 @@ let pendingAt = 0;
 let lastRender = "";
 let receivedAt = Date.now();
 let polling = false;
+let paletteItem = "";
+const paletteDrafts = new Map<string,string[]>();
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
 function button(label: string, action: string, args: Record<string, unknown>, cls = "") {
@@ -122,7 +126,7 @@ function renderCare() {
     const description=document.createElement("p");description.className="hint";description.textContent=reward.description;r.append(description);
     if(unlocked) {
       if(reward.kind==='action') r.append(button("表演", "celebrate", {}));
-      else { const equipped=care[reward.kind]===reward.id;r.append(button(equipped?"卸下":"装备","equip",{slot:reward.kind,item:equipped?"":reward.id},"secondary")); }
+      else { const equipped=hasEquipment(care,reward.kind,reward.id);r.append(button(equipped?"卸下":"装备","equip",equipmentArgs(care,reward.kind,reward.id),"secondary")); }
     }
     rewards.append(r);
   }
@@ -138,11 +142,32 @@ function renderCare() {
     const buy = button(item.kind !== "food" && owned>0 ? "已拥有" : `${item.price} 金币购买`, "buy", {item:item.id,currency:"account_coins"});
     buy.disabled ||= !wallet?.initialized || wallet.currency!=="account_coins" || wallet.coins<item.price || (item.kind !== "food" && owned>0) || (item.kind==="food" && owned>=99);
     buttons.append(buy);
-    if ((item.kind === "badge" || item.kind === "effect") && owned>0) {
-      const equipped = care[item.kind] === item.id;
-      buttons.append(button(equipped ? "卸下" : "装备", "equip", {slot:item.kind,item:equipped?"":item.id},"secondary"));
+    if (owned > 0 && defaultEffectPalettes[item.id]) {
+      const configure=document.createElement("button");configure.textContent="配置";configure.className="secondary";
+      configure.disabled=!!pending || !state.connected;
+      configure.onclick=()=>{paletteItem=paletteItem===item.id?"":item.id;if(!paletteDrafts.has(item.id))paletteDrafts.set(item.id,effectPalette(item.id,care.effect_palettes));render(true);};
+      buttons.append(configure);
     }
-    r.append(buttons); shop.append(r);
+    if ((item.kind === "badge" || item.kind === "effect" || item.kind === "impact") && owned>0) {
+      const equipped = hasEquipment(care,item.kind,item.id);
+      buttons.append(button(equipped ? "卸下" : "装备", "equip", equipmentArgs(care,item.kind,item.id),"secondary"));
+    }
+    r.append(buttons);
+    if(paletteItem===item.id && owned>0) {
+      const editor=document.createElement("div");editor.className="palette-editor";
+      const label=document.createElement("p");label.textContent="从暗部到高光，逐色调整后保存。";editor.append(label);
+      const colors=document.createElement("div");colors.className="actions";
+      const draft=paletteDrafts.get(item.id)!;
+      draft.forEach((value,index)=>{const color=document.createElement("input");color.type="color";color.value=value;color.setAttribute("aria-label",`${item.name} 颜色 ${index+1}`);color.oninput=()=>{draft[index]=color.value;};colors.append(color);});
+      editor.append(colors);
+      const actions=document.createElement("div");actions.className="actions";
+      const save=button("保存颜色","configure_effect",{});
+      save.onclick=()=>{void send("configure_effect",{item:item.id,palette:[...draft]});};
+      const reset=button("恢复默认","configure_effect",{});
+      reset.onclick=()=>{paletteDrafts.set(item.id,effectPalette(item.id));void send("configure_effect",{item:item.id,palette:[]});};
+      actions.append(save,reset);editor.append(actions);r.append(editor);
+    }
+    shop.append(r);
   }
 }
 function updateTimers() {
@@ -157,7 +182,7 @@ el("nameForm").onsubmit = e => { e.preventDefault(); if (state.me) void send("pr
 el("daily").onclick = () => { void send("daily"); };
 el("refresh").onclick = () => { void poll(); };
 async function poll() {
-  if (polling) return;
+  if (polling || document.hidden) return;
   polling = true;
   try {
     const next = await getSocial();
@@ -170,4 +195,9 @@ async function poll() {
   } catch (e) { el("status").textContent = String(e); }
   finally { polling = false; }
 }
+window.addEventListener("box-account-changed", () => {
+  pending = ""; pendingAt = 0; lastRender = ""; paletteItem = ""; paletteDrafts.clear();
+  input("name").value = ""; input("browseInput").value = "";
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void poll(); });
 setInterval(() => { void poll(); },1000); setInterval(updateTimers,250); void poll();

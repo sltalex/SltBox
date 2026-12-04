@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KuroCat OBS Browser Source</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      body.live-mode {
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      body.live-mode:active {
+        cursor: grabbing;
+      }
+      #obs-canvas,
+      #obs-canvas-3d {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        background: transparent;
+      }
+      .hidden {
+        display: none !important;
+      }
+      #live-toolbar {
+        position: fixed;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 7px 4px 10px;
+        border-radius: 999px;
+        background: rgba(16, 18, 24, 0.84);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
+        color: rgba(244, 246, 252, 0.92);
+        font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        z-index: 80;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 150ms ease;
+      }
+      body:hover #live-toolbar {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .live-grip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: grab;
+        letter-spacing: 0.01em;
+      }
+      .live-grip-dots {
+        opacity: 0.55;
+        font-size: 11px;
+        letter-spacing: -1px;
+      }
+      .live-sep {
+        width: 1px;
+        height: 12px;
+        background: rgba(255, 255, 255, 0.16);
+        flex-shrink: 0;
+      }
+      .live-swatches {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .live-swatch {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.38);
+        padding: 0;
+        cursor: pointer;
+        outline: none;
+        transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+      }
+      .live-swatch:hover {
+        transform: scale(1.12);
+        border-color: rgba(255, 255, 255, 0.85);
+      }
+      .live-swatch.active {
+        border-color: #ffffff;
+        box-shadow: 0 0 0 1.5px rgba(16, 18, 24, 0.92), 0 0 0 3px #ffffff;
+        transform: scale(1.06);
+      }
+      .live-swatch[data-chroma='blue'] {
+        background: #0047ff;
+      }
+      .live-swatch[data-chroma='green'] {
+        background: #00b140;
+      }
+      .live-swatch[data-chroma='magenta'] {
+        background: #ff00ff;
+      }
+      .live-close-btn {
+        width: 20px;
+        height: 20px;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: rgba(244, 246, 252, 0.78);
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        outline: none;
+        transition: background 120ms ease, color 120ms ease;
+      }
+      .live-close-btn:hover {
+        background: rgba(255, 86, 86, 0.28);
+        color: #ff9c9c;
+      }
+      /* 多会话气泡栈：以猫头/贴边猫头上方为底锚，新增任务向上堆叠，避免遮挡猫咪 */
+      .agent-bubble-stack {
+        position: fixed;
+        bottom: var(--agent-bubble-bottom, calc(100vh - 56px));
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column-reverse;
+        align-items: center;
+        gap: 4px;
+        max-width: 88vw;
+        pointer-events: none;
+        z-index: 50;
+      }
+      .agent-bubble-stack[data-peek='left'] {
+        left: 6px;
+        right: auto;
+        transform: none;
+        align-items: flex-start;
+        max-width: calc(100vw - 12px);
+      }
+      .agent-bubble-stack[data-peek='right'] {
+        left: auto;
+        right: 6px;
+        transform: none;
+        align-items: flex-end;
+        max-width: calc(100vw - 12px);
+      }
+      .agent-bubble-stack.hidden {
+        display: none;
+      }
+      .agent-bubble {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
+        max-width: 88vw;
+        padding: 4px 11px;
+        border-radius: 999px;
+        background: rgba(20, 22, 28, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #f3f5fa;
+        font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+        z-index: 50;
+      }
+      .agent-bubble-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 340px) {
+        .agent-bubble-stack {
+          max-width: calc(100vw - 12px);
+          gap: 4px;
+        }
+        .agent-bubble {
+          max-width: 100%;
+          padding: 4.5px 10px;
+          border-radius: 14px;
+          font-size: 11.5px;
+          line-height: 1.32;
+          white-space: normal;
+          text-align: center;
+        }
+        .agent-bubble-text {
+          white-space: normal;
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 3;
+          overflow-wrap: anywhere;
+          word-break: break-word;
+        }
+      }
+      @media (max-width: 220px) {
+        .agent-bubble-stack {
+          max-width: calc(100vw - 6px);
+          gap: 3px;
+        }
+        .agent-bubble {
+          padding: 3.5px 8px;
+          border-radius: 12px;
+          font-size: 10.5px;
+          line-height: 1.26;
+        }
+      }
+      .agent-bubble.leaving {
+        opacity: 0;
+        transition: opacity 0.18s ease-in;
+      }
+      .agent-bubble[data-tone='working'] { border-color: rgba(200, 245, 56, 0.65); color: #e9ff9b; }
+      .agent-bubble[data-tone='thinking'] { border-color: rgba(114, 196, 255, 0.65); color: #cdeaff; }
+      .agent-bubble[data-tone='waiting'] { border-color: rgba(255, 191, 71, 0.75); color: #ffe09e; }
+      .agent-bubble[data-tone='done'] { border-color: rgba(110, 231, 154, 0.75); color: #c7ffd9; }
+      .agent-bubble[data-tone='error'] { border-color: rgba(255, 102, 102, 0.78); color: #ffc5c5; }
+    </style>
+  </head>
+  <body>
+    <canvas id="obs-canvas" aria-label="KuroCat OBS Transparent Source"></canvas>
+    <canvas id="obs-canvas-3d" class="hidden" aria-label="KuroCat OBS 3D Transparent Source"></canvas>
+    <div id="live-toolbar" class="hidden" role="toolbar" aria-label="KuroCat Live Chroma Controls">
+      <span class="live-grip" title="拖动窗口">
+        <span class="live-grip-dots" aria-hidden="true">⋮⋮</span>
+        <span>KuroCat Live</span>
+      </span>
+      <span class="live-sep" aria-hidden="true"></span>
+      <div class="live-swatches" role="group" aria-label="Chroma Key Background">
+        <button
+          type="button"
+          class="live-swatch"
+          data-chroma="blue"
+          aria-label="Chroma Blue (#0047FF)"
+          aria-pressed="false"
+          title="蓝幕 #0047FF"
+        ></button>
+        <button
+          type="button"
+          class="live-swatch"
+          data-chroma="green"
+          aria-label="Chroma Green (#00B140)"
+          aria-pressed="false"
+          title="绿幕 #00B140"
+        ></button>
+        <button
+          type="button"
+          class="live-swatch"
+          data-chroma="magenta"
+          aria-label="Chroma Magenta (#FF00FF)"
+          aria-pressed="false"
+          title="品红幕 #FF00FF"
+        ></button>
+      </div>
+      <span class="live-sep" aria-hidden="true"></span>
+      <button
+        type="button"
+        id="live-close-btn"
+        class="live-close-btn"
+        aria-label="Close KuroCat Live"
+        title="关闭直播采集窗口"
+      >×</button>
+    </div>
+    <div id="agent-bubble" class="agent-bubble-stack hidden" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/obsMain.ts"></script>
+  </body>
+</html>

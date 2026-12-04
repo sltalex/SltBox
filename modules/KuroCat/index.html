@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KuroCat</title>
+  </head>
+  <body>
+    <div id="pet-stage" class="pet-stage">
+      <canvas id="pet-canvas"></canvas>
+      <canvas id="pet-canvas-3d" class="hidden"></canvas>
+      <canvas id="fishing-hud-canvas" class="fishing-hud-canvas hidden"></canvas>
+      <div id="fishing-top-bar" class="fishing-top-bar hidden" role="toolbar" aria-label="3D Fishing Controls"></div>
+      <div id="fishing-crown-choice" class="fishing-crown-choice hidden" role="dialog" aria-label="Golden Crown Choice"></div>
+    </div>
+    <div id="agent-bubble" class="agent-bubble-stack hidden" role="status" aria-live="polite"></div>
+
+    <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
+      <span class="update-toast-text" id="update-toast-text">✨ 新版本</span>
+      <button class="update-toast-btn hidden" id="btn-toast-install" data-i18n="toast.btn_install" type="button">立即更新</button>
+      <button class="update-toast-btn hidden" id="btn-toast-unlock" data-i18n="toast.btn_unlock" type="button">解锁</button>
+      <button class="update-toast-btn hidden" id="btn-toast-admin" data-i18n="toast.btn_admin" type="button">管理员重启</button>
+      <button class="update-toast-btn secondary hidden" id="btn-toast-open" data-i18n="toast.btn_open" type="button">打开发布页</button>
+      <button class="update-toast-close" id="btn-toast-close" type="button" data-i18n-title="menu.close_title" title="关闭">×</button>
+    </div>
+
+    <div id="treat-hud-pill" class="treat-hud-pill hidden" role="status" aria-live="polite">
+      <span class="treat-hud-dot" id="treat-hud-dot" aria-hidden="true"></span>
+      <span class="treat-hud-text" id="treat-hud-text"></span>
+      <span class="treat-hud-bar" aria-hidden="true">
+        <span class="treat-hud-bar-fill" id="treat-hud-bar-fill"></span>
+      </span>
+    </div>
+
+    <div id="tail-picker-bar" class="tail-picker-bar hidden" role="dialog" aria-label="Custom Tail Keys">
+      <button
+        class="tail-picker-close"
+        id="btn-tail-cancel"
+        type="button"
+        aria-label="Close"
+        data-i18n-title="menu.close_title"
+        title="关闭"
+      ></button>
+      <div class="tail-picker-top">
+        <span class="tail-picker-title" id="tail-picker-title">🐾 点击键盘勾选尾巴按键（已选 4 键）</span>
+        <button class="tail-picker-done" id="btn-tail-done" data-i18n="toast.tail_picker_done" type="button">完成</button>
+      </div>
+      <div class="tail-picker-actions">
+        <div class="tail-picker-presets">
+          <button class="tail-preset-btn" data-tailpreset="office" type="button" aria-pressed="false">Enter / Space</button>
+          <button class="tail-preset-btn" data-tailpreset="rightFn" type="button" aria-pressed="false">Arrows / Num</button>
+          <button class="tail-preset-btn" data-tailpreset="edgeMods" type="button" aria-pressed="false">Edge Keys</button>
+        </div>
+        <button class="tail-preset-btn danger" data-tailpreset="clear" data-i18n="toast.tail_picker_clear" type="button">清空</button>
+      </div>
+    </div>
+
+    <template id="context-menu-tpl"><div id="context-menu" class="context-menu hidden">
+      <div class="menu-header" id="menu-header">🐈‍⬛ KuroCat 小黑猫</div>
+      <div class="menu-scale-row">
+        <div class="card-head">
+          <span class="menu-scale-label" data-i18n="menu.section_breed">角色外观</span>
+          <button class="handover-switch" data-action="toggle-switch-animation" type="button" role="switch" aria-checked="true" id="chk-switch-animation">
+            <span data-i18n="menu.toggle_switch_animation">老吴换班</span>
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+        </div>
+        <div class="breed-pills" id="breed-pills">
+          <button class="breed-pill active" data-breed="black">🐈‍⬛ 小黑猫</button>
+          <button class="breed-pill" data-breed="ragdoll">🐱 布偶猫</button>
+          <button class="breed-pill" data-breed="dafeiyu">🐳 大肥鱼</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="render-mode-row">
+        <span class="menu-scale-label" data-i18n="menu.render_mode_label">视觉模式（可选 3D / 2D）</span>
+        <div class="kb-pills">
+          <button class="kb-pill active" data-rendermode="3d" data-i18n="menu.render_3d" type="button">✨ 3D 立体</button>
+          <button class="kb-pill" data-rendermode="2d" data-i18n="menu.render_2d" type="button">🎨 2D 经典</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="collar-row">
+        <span class="menu-scale-label" data-i18n="menu.collar_label">3D 项圈铃铛</span>
+        <div class="collar-pills">
+          <button class="kb-pill active" data-collar="none" data-i18n="menu.collar_none" type="button">无</button>
+          <button class="kb-pill" data-collar="red" data-i18n="menu.collar_red" type="button">红</button>
+          <button class="kb-pill" data-collar="blue" data-i18n="menu.collar_blue" type="button">蓝</button>
+          <button class="kb-pill" data-collar="pink" data-i18n="menu.collar_pink" type="button">粉</button>
+          <button class="kb-pill" data-collar="green" data-i18n="menu.collar_green" type="button">绿</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="nametag-row">
+        <label class="menu-scale-label" for="nametag-enabled" data-i18n="menu.nametag_short">小鱼猫牌</label>
+        <div class="nametag-input-wrap nametag-input-wrap-full">
+          <input
+            id="nametag-input"
+            class="nametag-input"
+            type="text"
+            size="1"
+            maxlength="8"
+            autocomplete="off"
+            spellcheck="false"
+            data-i18n-placeholder="menu.nametag_placeholder"
+            placeholder="输入猫咪名字…"
+            aria-label="Fish name tag"
+          />
+          <button
+            id="nametag-clear-btn"
+            class="nametag-clear-btn hidden"
+            type="button"
+            data-i18n-title="menu.nametag_clear_title"
+            title="清除猫牌名字"
+            aria-label="Clear"
+          >×</button>
+        </div>
+        <span class="nametag-switch">
+          <input id="nametag-enabled" type="checkbox" role="switch" checked />
+          <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+        </span>
+      </div>
+      <div class="menu-scale-row hidden" id="nametag-mat-row">
+        <span class="menu-scale-label" data-i18n="menu.nametag_material_short">鱼牌质感</span>
+        <div class="nametag-mat-swatches" role="radiogroup" aria-label="Fish tag finish">
+          <button class="tag-mat-swatch mat-silver active" data-tagmat="silver" title="拉丝钛银" aria-label="Silver" type="button"></button>
+          <button class="tag-mat-swatch mat-gold" data-tagmat="gold" title="香槟雾金" aria-label="Gold" type="button"></button>
+          <button class="tag-mat-swatch mat-rose" data-tagmat="rose" title="玫瑰金" aria-label="Rose gold" type="button"></button>
+          <button class="tag-mat-swatch mat-cobalt" data-tagmat="cobalt" title="宝石蓝" aria-label="Cobalt blue" type="button"></button>
+          <button class="tag-mat-swatch mat-obsidian" data-tagmat="obsidian" title="黑钛" aria-label="Obsidian" type="button"></button>
+          <button class="tag-mat-swatch mat-cream" data-tagmat="cream" title="奶油滴胶" aria-label="Cream enamel" type="button"></button>
+          <button class="tag-mat-swatch mat-crimson" data-tagmat="crimson" title="朱砂烤漆" aria-label="Crimson enamel" type="button"></button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="headphone-row">
+        <span class="menu-scale-label" data-i18n="menu.headphone_label">电竞耳机</span>
+        <div class="render-mode-pills">
+          <button class="kb-pill active" data-headphonemode="off" data-i18n="menu.headphone_off" type="button">关闭</button>
+          <button class="kb-pill" data-headphonemode="auto" data-i18n="menu.headphone_auto" type="button">🎮 游戏自动</button>
+          <button class="kb-pill" data-headphonemode="on" data-i18n="menu.headphone_on" type="button">🎧 常戴</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="tablet-row">
+        <span class="menu-scale-label" data-i18n="menu.tablet_short">数位板</span>
+        <div class="render-mode-pills">
+          <button class="kb-pill active" data-tabletmode="auto" data-i18n="menu.tablet_auto_short" type="button">自动</button>
+          <button class="kb-pill" data-tabletmode="mouse" data-i18n="menu.tablet_mouse_short" type="button">鼠标</button>
+          <button class="kb-pill" data-tabletmode="tablet" data-i18n="menu.tablet_on_short" type="button">常开</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="gamepad-row">
+        <span class="menu-scale-label" data-i18n="menu.gamepad_short">游戏手柄</span>
+        <div class="render-mode-pills">
+          <button class="kb-pill active" data-gamepadmode="auto" data-i18n="menu.gamepad_auto_short" type="button">自动</button>
+          <button class="kb-pill" data-gamepadmode="off" data-i18n="menu.gamepad_off_short" type="button">关闭</button>
+          <button class="kb-pill" data-gamepadmode="on" data-i18n="menu.gamepad_on_short" type="button">常开</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="eye-gaze-row">
+        <span class="menu-scale-label" data-i18n="menu.eye_gaze_short">眼神跟随</span>
+        <div class="kb-pills">
+          <button class="kb-pill active" data-eyegazemode="screen" data-i18n="menu.eye_gaze_screen" data-i18n-title="menu.eye_gaze_screen_title" type="button">自然居中</button>
+          <button class="kb-pill" data-eyegazemode="window" data-i18n="menu.eye_gaze_window" data-i18n-title="menu.eye_gaze_window_title" type="button">直视鼠标</button>
+        </div>
+      </div>
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-action="feed-treat" id="btn-legacy-feed-treat">
+        <span data-i18n="menu.treat_feed_btn">🐟 喂一根猫条</span>
+      </button>
+      <button class="menu-item" data-action="toggle-privacy">
+        <span data-i18n="menu.toggle_privacy">输密码自动闭眼防偷窥</span>
+        <span class="menu-check" id="chk-privacy">✓</span>
+      </button>
+      <button class="menu-item" data-action="toggle-bubbles">
+        <span data-i18n="menu.toggle_bubbles">悬浮按键气泡</span>
+        <span class="menu-check" id="chk-bubbles">✓</span>
+      </button>
+      <button class="menu-item" data-action="toggle-lock">
+        <span data-i18n="menu.toggle_lock">锁定鼠标穿透（Alt 解锁）</span>
+        <span class="menu-check" id="chk-lock"></span>
+      </button>
+      <div class="menu-scale-row" id="hover-fade-row">
+        <span class="menu-scale-label" data-i18n="menu.hover_fade_short">遮挡透视</span>
+        <div class="render-mode-pills">
+          <button class="kb-pill active" data-hoverfade="off" data-i18n="menu.hover_fade_off" data-i18n-title="menu.hover_fade_off_title" type="button">关闭</button>
+          <button class="kb-pill" data-hoverfade="ctrl" data-i18n="menu.hover_fade_ctrl" data-i18n-title="menu.hover_fade_ctrl_title" type="button">按 Ctrl</button>
+          <button class="kb-pill" data-hoverfade="locked" data-i18n="menu.hover_fade_locked" data-i18n-title="menu.hover_fade_locked_title" type="button">锁定自动</button>
+        </div>
+      </div>
+      <button class="menu-item" data-action="toggle-sound">
+        <span data-i18n="menu.toggle_sound">摸头呼噜声</span>
+        <span class="menu-check" id="chk-sound">✓</span>
+      </button>
+      <button class="menu-item" data-action="toggle-idle-purr">
+        <span data-i18n="menu.toggle_idle_purr">待机踩奶呼噜声</span>
+        <span class="menu-check" id="chk-idle-purr"></span>
+      </button>
+      <button class="menu-item" data-action="toggle-typing-sound">
+        <span data-i18n="menu.toggle_typing_sound">打字键鼠音效</span>
+        <span class="menu-check" id="chk-typing-sound"></span>
+      </button>
+      <button class="menu-item" data-action="toggle-mute">
+        <span data-i18n="menu.mute_toggle">静音</span>
+        <span class="menu-check" id="chk-mute"></span>
+      </button>
+      <button class="menu-item" data-action="toggle-top">
+        <span data-i18n="menu.toggle_top">始终置顶显示</span>
+        <span class="menu-check" id="chk-top">✓</span>
+      </button>
+      <button class="menu-item" data-action="toggle-yield-fullscreen">
+        <span data-i18n="menu.toggle_yield_fullscreen">全屏看视频/游戏自动退让</span>
+        <span class="menu-check" id="chk-yield-fullscreen"></span>
+      </button>
+      <button class="menu-item" data-action="toggle-autostart">
+        <span data-i18n="menu.toggle_autostart">开机自动启动</span>
+        <span class="menu-check" id="chk-autostart"></span>
+      </button>
+      <button class="menu-item hidden" data-action="toggle-autostart-admin" id="btn-autostart-admin">
+        <span data-i18n="menu.toggle_autostart_admin">以管理员身份自启</span>
+        <span class="menu-check" id="chk-autostart-admin"></span>
+      </button>
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-action="toggle-mcp">
+        <span data-i18n="menu.toggle_mcp">开启 MCP 扩展</span>
+        <span class="menu-check" id="chk-mcp">✓</span>
+      </button>
+      <button class="menu-item" data-action="copy-mcp" id="btn-copy-mcp">
+        <span data-i18n="menu.copy_mcp">复制 MCP 配置</span>
+        <span class="menu-hint" id="mcp-copy-hint" data-i18n="menu.mcp_hint">AI 捏猫</span>
+      </button>
+      <button class="menu-item" data-action="copy-hooks" id="btn-copy-hooks">
+        <span data-i18n="menu.copy_hooks">复制 AI 伴侣 Hook</span>
+        <span class="menu-hint" id="hooks-copy-hint" data-i18n="menu.hooks_hint">写代码提醒</span>
+      </button>
+      <div class="menu-sep"></div>
+      <div class="menu-scale-row">
+        <span class="menu-scale-label" data-i18n="menu.kb_label">键盘配列与方向</span>
+        <div class="kb-pills kb-pills-4">
+          <button class="kb-pill active" data-kblayout="65" data-i18n="menu.kb_65_short">65%</button>
+          <button class="kb-pill" data-kblayout="98" data-i18n="menu.kb_98_short">98 键</button>
+          <button class="kb-pill" data-kblayout="108" data-i18n="menu.kb_108_short">108 键</button>
+          <button class="kb-pill" data-kblayout="macbook" data-i18n="menu.kb_macbook">MacBook</button>
+        </div>
+        <div class="kb-pills hidden" data-mac-finish>
+          <button class="kb-pill active" data-finish="black" data-i18n="menu.kb_black">黑色</button>
+          <button class="kb-pill" data-finish="white" data-i18n="menu.kb_white">白色</button>
+        </div>
+        <div class="kb-pills">
+          <button class="kb-pill active" data-kborient="cat" data-i18n="menu.kb_cat">面向猫咪</button>
+          <button class="kb-pill" data-kborient="viewer" data-i18n="menu.kb_viewer">面向观众</button>
+        </div>
+        <div class="kb-pills hidden" data-pad-options>
+          <button class="kb-pill active" data-pointer="mouse" data-i18n="menu.mouse">鼠标</button>
+          <button class="kb-pill" data-pointer="trackpad" data-i18n="menu.trackpad">触控板</button>
+        </div>
+        <span class="menu-hint hidden" data-pad-error data-i18n="menu.pad_unavailable">触点暂不可用，仍可显示点击反馈。</span>
+      </div>
+      <div class="menu-scale-row">
+        <div class="scale-header">
+          <span class="menu-scale-label" data-i18n="menu.tail_label">尾巴拍键模式</span>
+          <span class="tail-mode-badge" id="tail-mode-badge">智能第三只手</span>
+        </div>
+        <div class="tail-mode-pills">
+          <button class="kb-pill active" data-tailmode="smart" data-i18n="menu.tail_smart">智能</button>
+          <button class="kb-pill" data-tailmode="custom" data-i18n="menu.tail_custom">自定义</button>
+          <button class="kb-pill" data-tailmode="edge" data-i18n="menu.tail_edge">边缘</button>
+          <button class="kb-pill" data-tailmode="off" data-i18n="menu.tail_off">关闭</button>
+        </div>
+        <button class="tail-pick-trigger" data-action="open-tail-picker" id="btn-open-tail-picker" type="button">
+          <span data-i18n="menu.tail_pick_btn">🐾 在键盘上点选尾巴按键</span>
+          <span class="menu-hint" id="tail-keys-count">4 键</span>
+        </button>
+      </div>
+      <div class="menu-scale-row">
+        <div class="scale-header">
+          <span class="menu-scale-label" data-i18n="menu.scale_label">尺寸缩放</span>
+          <button class="scale-value-btn" id="scale-value" type="button" data-i18n-title="menu.scale_reset_title" title="点击复位 100%">100%</button>
+        </div>
+        <div class="scale-slider-wrap">
+          <input
+            type="range"
+            id="scale-slider"
+            class="scale-slider"
+            min="20"
+            max="150"
+            step="1"
+            value="100"
+          />
+          <div class="scale-ticks">
+            <span>20%</span>
+            <span class="scale-tick-mid">100%</span>
+            <span>150%</span>
+          </div>
+        </div>
+      </div>
+      <div class="menu-scale-row">
+        <div class="scale-header">
+          <span class="menu-scale-label" data-i18n="menu.opacity_label">不透明度</span>
+          <button class="scale-value-btn" id="opacity-value" type="button" data-i18n-title="menu.opacity_reset_title" title="点击复位 100%">100%</button>
+        </div>
+        <div class="scale-slider-wrap">
+          <input
+            type="range"
+            id="opacity-slider"
+            class="scale-slider"
+            min="20"
+            max="100"
+            step="1"
+            value="100"
+          />
+          <div class="scale-ticks">
+            <span>20%</span>
+            <span>100%</span>
+          </div>
+        </div>
+      </div>
+      <div class="menu-scale-row">
+        <div class="scale-header">
+          <div class="volume-head-left">
+            <button
+              class="volume-mute-btn"
+              id="btn-volume-mute"
+              data-action="toggle-mute"
+              type="button"
+              data-i18n-title="menu.mute_title"
+              title="静音 / 取消静音"
+              aria-label="Mute / Unmute"
+              aria-pressed="false"
+            >
+              <svg class="icon-vol-on" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+              <svg class="icon-vol-muted" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="22" y1="9" x2="16" y2="15"></line>
+                <line x1="16" y1="9" x2="22" y2="15"></line>
+              </svg>
+            </button>
+            <span class="menu-scale-label" data-i18n="menu.volume_label">声音音量</span>
+          </div>
+          <button class="scale-value-btn" id="volume-value" type="button" data-i18n-title="menu.volume_reset_title" title="点击复位 100%">100%</button>
+        </div>
+        <div class="scale-slider-wrap">
+          <input
+            type="range"
+            id="volume-slider"
+            class="scale-slider"
+            min="0"
+            max="100"
+            step="1"
+            value="100"
+          />
+          <div class="scale-ticks">
+            <span>0%</span>
+            <span>100%</span>
+          </div>
+        </div>
+      </div>
+      <div class="menu-scale-row">
+        <span class="menu-scale-label" data-i18n="menu.perf_lang_label">帧率上限与界面语言</span>
+        <div class="kb-pills">
+          <button class="kb-pill active" data-fpscap="0" data-i18n="menu.fps_auto" data-i18n-title="menu.fps_auto_title" title="日常 60 FPS，游戏或 CAD/设计软件前台自动省电 30 FPS" type="button">自动</button>
+          <button class="kb-pill" data-fpscap="60" data-i18n="menu.fps_60" data-i18n-title="menu.fps_60_title" title="始终保持 60 FPS，不因游戏或 CAD/设计软件自动降帧" type="button">60 帧</button>
+          <button class="kb-pill" data-fpscap="30" data-i18n="menu.fps_eco" data-i18n-title="menu.fps_eco_title" title="始终保持 30 FPS 省电模式" type="button">30 帧</button>
+        </div>
+        <div class="lang-pills">
+          <button class="kb-pill active" data-lang="auto" data-i18n="menu.lang_auto" type="button">跟随系统</button>
+          <button class="kb-pill" data-lang="zh-CN" type="button">简体中文</button>
+          <button class="kb-pill" data-lang="zh-TW" type="button">繁體中文</button>
+          <button class="kb-pill" data-lang="en-US" type="button">English</button>
+          <button class="kb-pill" data-lang="ja-JP" type="button">日本語</button>
+          <button class="kb-pill" data-lang="ko-KR" type="button">한국어</button>
+          <button class="kb-pill" data-lang="es-ES" type="button">Español</button>
+          <button class="kb-pill" data-lang="pt-BR" type="button">Português</button>
+          <button class="kb-pill" data-lang="ru-RU" type="button">Русский</button>
+          <button class="kb-pill" data-lang="de-DE" type="button">Deutsch</button>
+        </div>
+      </div>
+      <div class="menu-sep"></div>
+      <button class="menu-item hidden" data-action="restart-admin" id="btn-restart-admin">
+        <span id="admin-restart-label" data-i18n="menu.admin_restart">以管理员身份重启（捕获游戏键鼠）</span>
+      </button>
+      <button class="menu-item" data-action="desktop-shortcut" id="btn-desktop-shortcut">
+        <span data-i18n="menu.desktop_shortcut">创建桌面图标</span>
+        <span class="menu-hint" id="shortcut-hint">KuroCat</span>
+      </button>
+      <button class="menu-item" data-action="reset-pos">
+        <span data-i18n="menu.reset_pos">重置位置到右下角</span>
+      </button>
+      <button class="menu-item" data-action="check-update" id="btn-check-update">
+        <span id="update-btn-label">检查更新</span>
+        <span class="menu-hint" id="update-hint">v5.1.3</span>
+      </button>
+      <button class="menu-item danger" data-action="quit">
+        <span data-i18n="menu.quit">退出 KuroCat</span>
+      </button>
+    </div></template>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

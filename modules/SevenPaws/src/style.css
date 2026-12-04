@@ -37,7 +37,7 @@ body {
 body.social-headroom #stage { top: 84px; }
 
 body.visit-away .social-pet-label, body.visit-away .pet-toast,
-body.visit-away .pet-badge, body.visit-away .pet-stars, body.visit-away .perm { visibility: hidden; }
+body.visit-away .home-pet-adornments, body.visit-away .perm { visibility: hidden; }
 #stage canvas {
   display: block;
   width: 100%;

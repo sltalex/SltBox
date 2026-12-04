@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>KuroCat Android Overlay</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent !important;
+        font-family: system-ui, -apple-system, 'Roboto', 'Noto Sans CJK SC', sans-serif;
+      }
+      .pet-stage {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: transparent !important;
+      }
+      #pet-canvas,
+      #pet-canvas-3d {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: transparent !important;
+      }
+      .hidden {
+        display: none !important;
+      }
+
+      /* 3D & 2D Sailboat Fishing Mode Overlay HUD, Bottom Toolbar & Hidden 1% Crown Choice */
+      .fishing-hud-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 12;
+        cursor: pointer;
+        touch-action: none;
+        pointer-events: auto;
+      }
+      .fishing-hud-canvas.hidden,
+      .fishing-top-bar.hidden,
+      .fishing-crown-choice.hidden {
+        display: none !important;
+      }
+      .fishing-top-bar {
+        position: absolute;
+        bottom: 6px;
+        top: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 16;
+        max-width: calc(100% - 10px);
+        touch-action: none;
+        pointer-events: auto;
+      }
+      .kc-fish-topbar-inner {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 7px;
+        border-radius: 999px;
+        background: rgba(15, 19, 28, 0.92);
+        border: 1px solid rgba(212, 240, 68, 0.36);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.44);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+        color: #f3f4f6;
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+        touch-action: none;
+      }
+      .kc-fish-drag-handle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.10);
+        color: #cbd5e1;
+        font-size: 12px;
+        line-height: 1;
+      }
+      body.kuro-preview-mode .kc-fish-drag-handle {
+        display: none;
+      }
+      .kc-fish-casts-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: #d4f044;
+        font-variant-numeric: tabular-nums;
+      }
+      .kc-fish-casts-pill.empty {
+        color: #fb7185;
+      }
+      .kc-fish-typing-prog {
+        font-size: 10px;
+        color: #94a3b8;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .kc-fish-lucky-tag {
+        font-size: 10px;
+        color: #fde047;
+      }
+      .kc-fish-mode-toggle {
+        display: inline-flex;
+        padding: 1.5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .kc-fish-mode-btn {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: #cbd5e1;
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 3px 7px;
+        border-radius: 999px;
+      }
+      .kc-fish-mode-btn.active {
+        background: #d4f044;
+        color: #111317;
+        font-weight: 700;
+      }
+      .kc-fish-exit-btn {
+        appearance: none;
+        border: 1px solid rgba(248, 113, 113, 0.35);
+        background: rgba(239, 68, 68, 0.22);
+        color: #fecaca;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+        min-height: 22px;
+      }
+      .kc-fish-exit-btn:active {
+        background: rgba(239, 68, 68, 0.38);
+        color: #ffffff;
+      }
+      .kc-fish-test-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .kc-fish-test-btn,
+      .kc-fish-test-bite-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.08);
+        color: #e2e8f0;
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 999px;
+      }
+      .kc-fish-test-btn.locked {
+        border-color: rgba(250, 204, 21, 0.56);
+        background: rgba(250, 204, 21, 0.18);
+        color: #fef08a;
+      }
+      .kc-fish-test-menu {
+        position: absolute;
+        bottom: calc(100% + 7px);
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 92px;
+        padding: 4px;
+        border-radius: 12px;
+        background: rgba(15, 19, 30, 0.96);
+        border: 1px solid rgba(212, 240, 68, 0.34);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.54);
+        z-index: 30;
+      }
+      .kc-fish-test-menu.hidden {
+        display: none !important;
+      }
+      .kc-fish-test-item {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: #e2e8f0;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 5px 8px;
+        border-radius: 8px;
+        text-align: left;
+        white-space: nowrap;
+      }
+      .kc-fish-test-item.active {
+        background: rgba(212, 240, 68, 0.22);
+        color: #e6ff70;
+        font-weight: 700;
+      }
+      .fishing-crown-choice {
+        position: absolute;
+        bottom: 44px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 18;
+        max-width: calc(100% - 12px);
+        touch-action: none;
+        pointer-events: auto;
+      }
+      .kc-crown-choice-inner {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px 6px 10px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, rgba(48, 30, 10, 0.96), rgba(22, 16, 26, 0.95));
+        border: 1.5px solid rgba(251, 191, 36, 0.85);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52), 0 0 18px rgba(251, 191, 36, 0.28);
+        color: #fef08a;
+        font-size: 11.5px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .kc-crown-choice-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 8px;
+        padding: 4px 9px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .kc-crown-choice-btn.wear {
+        background: #fbbf24;
+        color: #17120a;
+        border-color: transparent;
+      }
+      .kc-crown-choice-btn.skip {
+        background: rgba(255, 255, 255, 0.12);
+        color: #e2e8f0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pet-stage" class="pet-stage">
+      <canvas id="pet-canvas"></canvas>
+      <canvas id="pet-canvas-3d" class="hidden"></canvas>
+      <canvas id="fishing-hud-canvas" class="fishing-hud-canvas hidden"></canvas>
+      <div id="fishing-top-bar" class="fishing-top-bar hidden" role="toolbar" aria-label="Fishing Controls"></div>
+      <div id="fishing-crown-choice" class="fishing-crown-choice hidden" role="dialog" aria-label="Golden Crown Choice"></div>
+    </div>
+    <script type="module" src="/src/androidEntry.ts"></script>
+  </body>
+</html>

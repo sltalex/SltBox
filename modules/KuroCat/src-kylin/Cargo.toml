@@ -1,0 +1,32 @@
+[package]
+name = "kurocat-kylin"
+version = "5.1.9"
+description = "KuroCat desktop pet native GTK3 + WebKitGTK-4.0 shell for KylinOS V10 SP1 / Ubuntu 20.04 (glibc 2.31)"
+authors = ["Kevin Hao"]
+edition = "2021"
+
+[[bin]]
+name = "KuroCat"
+path = "src/main.rs"
+
+[features]
+default = ["kylin-v10"]
+kylin-v10 = []
+layout-108 = []
+win7 = []
+
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { path = "tauri-shim" }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "z"
+strip = true

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KuroCat</string>
+    <string name="accessibility_service_label">KuroCat Синхронизация ввода и защита паролей</string>
+    <string name="accessibility_service_desc">Синхронизирует ритм печати с питомцем и автоматически закрывает глаза в полях пароля. Не читает, не сохраняет и не отправляет текст.</string>
+    <string name="treat_chicken">Лакомство с курицей</string>
+    <string name="treat_salmon">Лакомство с лососем</string>
+    <string name="treat_lobster">Лакомство с лобстером</string>
+    <string name="fishing_title">Парусная рыбалка</string>
+    <string name="fishing_start">Начать рыбалку</string>
+    <string name="fishing_stop">Выйти из рыбалки</string>
+    <string name="fishing_mode_auto">Авто</string>
+    <string name="fishing_mode_manual">Вручную</string>
+    <string name="fishing_typing_cast">500 нажатий = 1 заброс</string>
+    <string name="fishing_crown">Золотая корона</string>
+    <string name="fishing_gold_rod">Золотая удочка</string>
+</resources>

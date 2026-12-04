@@ -240,11 +240,9 @@ public sealed class AotStage7C1ContractTests
                  {
                      "publish-aot-audit.ps1",
                      "publish-arm64-aot-static-audit.ps1",
-                     "DeskBoxNativeAot=1",
-                     "DeskBoxBundledRuntime=1",
+                     "build-bundled-runtime-installer.ps1",
                      @"Programs\Inno Setup 6\ISCC.exe",
-                     "/DMyAppReleaseDir=$directPublishDirectory",
-                     "/F$installerOutputBaseName",
+                     "-PublishDirectory $directPublishDirectory -OutputDirectory $installerOutputDirectory",
                      "DeskBox.InstallManifest.txt",
                      "windowsAppRuntimeDependencySkipped = $true",
                      "$storeBuildArguments = @{",
@@ -256,6 +254,9 @@ public sealed class AotStage7C1ContractTests
         {
             Assert.Contains(token, orchestrator, StringComparison.Ordinal);
         }
+        string installerBuilder = Read("scripts/build-bundled-runtime-installer.ps1");
+        foreach (string token in new[] { "DeskBoxNativeAot=1", "DeskBoxBundledRuntime=1", "DeskBoxWebView2Installer=", "/DMyAppReleaseDir=$publishPath" })
+            Assert.Contains(token, installerBuilder, StringComparison.Ordinal);
     }
 
     private static string Read(string relativePath) =>

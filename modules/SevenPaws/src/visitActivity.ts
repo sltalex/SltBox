@@ -1,25 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CatInput } from "./types";
-import type { SocialState, PetProfile } from "./socialBridge";
+import type { SocialState } from "./socialBridge";
 import type { SevenPawsPet } from "./pet/sevenPaws";
+import { visitRoster } from "./visitState";
+export { visitRoster } from "./visitState";
 
 export interface VisitInputActivity { user_id: string; epoch: string; seq: number; typing: number; mouse: number; updated_at: number }
 export interface ActivityPlayback { key: string; updatedAt?: number; timers: Set<ReturnType<typeof setTimeout>> }
-
-/** Only active visits can expose a roster or publish activity. */
-export function visitRoster(state: SocialState | undefined, now: number): PetProfile[] {
-  const me = state?.me;
-  if (!state?.connected || !me?.user_id || !Number.isFinite(now)) return [];
-  const visits = state.sessions?.filter(session => session.kind === "visit" && session.status === "active"
-    && session.expires_at > now && [session.sender, session.recipient].includes(me.user_id)) ?? [];
-  if (!visits.length) return [];
-  const supplied = state.visit_roster?.length ? state.visit_roster : [me, ...visits.map(visit => visit.other)];
-  const seen = new Set<string>();
-  return supplied.filter(profile => {
-    if (!profile?.user_id || seen.has(profile.user_id)) return false;
-    seen.add(profile.user_id); return true;
-  }).slice(0, 6);
-}
 
 let owner = "", enabled = false, typing = 0, mouse = 0, seq = 0, lastMouse = -Infinity;
 let epoch = crypto.randomUUID().replaceAll("-", "");

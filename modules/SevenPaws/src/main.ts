@@ -30,8 +30,7 @@ function syncReminder() {
 }
 
 function bindPointer() {
-  const canvas = stage.querySelector("canvas");
-  if (!canvas) return;
+  const canvas = stage;
   let lastOverHead: boolean | null = null;
 
   canvas.addEventListener("pointerdown", async (e) => {

@@ -3,7 +3,7 @@ use crate::config;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-const SERVER_NAME: &str = "7paws";
+const SERVER_NAME: &str = "喵咪";
 
 const BUILTIN: &[(&str, &str)] = &[
     ("tuxedo", "奶牛猫"),
@@ -25,7 +25,7 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "list_cats",
-            "description": "List built-in and custom 7paws desktop-pet cats and show which one is active.",
+            "description": "List built-in and custom 喵咪 desktop-pet cats and show which one is active.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
@@ -100,7 +100,7 @@ fn tool_definitions() -> Value {
 
 fn cat_schema_guide() -> Value {
     json!({
-        "description": "7paws custom cat schema. Pass a cat object to upsert_cat to create or replace a named desktop-pet cat. The pet renders a stylised low-poly model, so colours plus a pattern plus spots are the levers that make it look like the user's own cat.",
+        "description": "喵咪 custom cat schema. Pass a cat object to upsert_cat to create or replace a named desktop-pet cat. The pet renders a stylised low-poly model, so colours plus a pattern plus spots are the levers that make it look like the user's own cat.",
         "colours": {
             "fur": "Main coat colour. Outline, whiskers and the eye-closed line are derived from it automatically.",
             "patch": "Second colour. bicolor: patches (tuxedo bib/socks look). tabby: belly/muzzle tone. calico: first patch colour.",
@@ -284,7 +284,7 @@ fn handle_jsonrpc(request: &Value) -> Option<Value> {
                 return Some(json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "result": err_text("7paws MCP is disabled in the app settings (允许 AI 接入（MCP）). Ask the user to enable it and retry.")
+                    "result": err_text("喵咪 MCP is disabled in the app settings (允许 AI 接入（MCP）). Ask the user to enable it and retry.")
                 }));
             }
             let tool = params.get("name").and_then(|v| v.as_str()).unwrap_or("");

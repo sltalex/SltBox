@@ -1,3 +1,9 @@
 body.social-visit .perm { display: none; }
-.visit-keyboard-stage { display: grid; grid-template-columns: repeat(var(--visit-columns, 2), minmax(0, 1fr)); pointer-events: none; }
+.visit-keyboard-stage { display: grid; grid-template-columns: repeat(var(--visit-columns, 2), minmax(0, 1fr)); }
 .visit-keyboard-actor { position: relative; min-width: 0; height: 100%; overflow: hidden; }
+.visit-keyboard-pet { position: absolute; inset: 0 0 26px; }
+.visit-keyboard-actor .pet-adornments { bottom: 26px; }
+.visit-cat-name { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); max-width: 92%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; padding: 3px 10px;
+  border-radius: 10px; color: #473722; background: rgba(252,248,238,.94); font: 12px/18px "Microsoft YaHei UI",sans-serif;
+  box-shadow: 0 1px 4px #0002; z-index: 2; }

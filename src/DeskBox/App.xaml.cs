@@ -1123,7 +1123,12 @@ public partial class App : Application
                 WidgetManager = new WidgetManager(SettingsService, FileService, OrganizerService,
                     themeService, quickCaptureService, localizationService, _todoSettings,
                     _quickCaptureSettings, _searchSettings);
-                WidgetManager.ConfigureSevenPaws(Services.GetRequiredService<SevenPawsDesktopService>());
+                var sevenPaws = Services.GetRequiredService<SevenPawsDesktopService>();
+                sevenPaws.SettingsRequested += token => UiDispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!token.IsCancellationRequested) ShowSettings("SevenPawsSettings");
+                });
+                WidgetManager.ConfigureSevenPaws(sevenPaws);
                 var grayTestAccess = Services.GetRequiredService<GrayTestAccessService>();
                 WidgetRegistry.MoYuAccessResolver = () => grayTestAccess.IsAllowed;
                 WidgetManager.ConfigureMoYu(Services.GetRequiredService<MoYuCoordinator>(), grayTestAccess);

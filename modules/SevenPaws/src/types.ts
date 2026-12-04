@@ -21,6 +21,7 @@ export interface CustomCat {
   eye2: string;
   pattern: CatPattern;
   spots: CatSpot[];
+  kuro?: Record<string, string | number | boolean>;
 }
 
 export interface AppSettings {
@@ -37,6 +38,7 @@ export interface AppSettings {
   privacyMode: boolean;
   leftMouse: boolean;
   coat: string;
+  renderMode?: "3d" | "2d";
   sleepMinutes: number;
   idleActions: boolean;
   showKeyLabels: boolean;

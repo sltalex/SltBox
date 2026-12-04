@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "7paws",
+  "productName": "喵咪",
   "version": "0.4.2",
   "identifier": "com.qoder.7paws",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "7paws",
+        "title": "喵咪",
         "width": 660,
         "height": 480,
         "minWidth": 66,
@@ -23,7 +23,7 @@
         "decorations": false,
         "transparent": true,
         "shadow": false,
-        "alwaysOnTop": true,
+        "alwaysOnTop": false,
         "skipTaskbar": true,
         "focus": false,
         "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
@@ -36,9 +36,9 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "7paws",
+    "publisher": "Simon",
     "license": "MIT",
-    "shortDescription": "7paws desktop cat companion",
+    "shortDescription": "喵咪桌面小猫",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

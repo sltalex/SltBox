@@ -113,9 +113,12 @@ public sealed class AotRetailIsolationContractTests
             distribution,
             StringComparison.Ordinal);
         Assert.Contains(
-            "\"/DDeskBoxBundledRuntime=1\"",
+            "build-bundled-runtime-installer.ps1",
             distribution,
             StringComparison.Ordinal);
+        string installerBuilder = Read("scripts/build-bundled-runtime-installer.ps1");
+        Assert.Contains("\"/DDeskBoxBundledRuntime=1\"", installerBuilder, StringComparison.Ordinal);
+        Assert.Contains("/DDeskBoxWebView2Installer=", installerBuilder, StringComparison.Ordinal);
         Assert.DoesNotContain(
             "$retailPublishArguments = @(\"-Platform\", $Platform)",
             distribution,

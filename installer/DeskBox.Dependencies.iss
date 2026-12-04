@@ -364,6 +364,8 @@ begin
   Result := '';
 #if DeskBoxBundledRuntime
   NeedsRestart := False;
+  Result := PrepareDeskBoxWebView2(NeedsRestart);
+  if Result <> '' then Exit;
   DependenciesPrepared := True;
   Log('DeskBox bundled-runtime installer: external runtime dependency setup skipped.');
   Exit;

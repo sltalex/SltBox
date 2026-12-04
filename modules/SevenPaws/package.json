@@ -15,11 +15,13 @@
     "verify:win7": "node scripts/verify-win7-pe.mjs src-tauri/target-win7/release/7paws.exe"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.2.0"
+    "@tauri-apps/api": "^2.2.0",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.7",
     "typescript": "^5.7.2",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "@types/three": "^0.183.1"
   }
 }

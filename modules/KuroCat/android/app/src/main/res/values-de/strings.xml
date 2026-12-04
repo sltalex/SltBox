@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KuroCat</string>
+    <string name="accessibility_service_label">KuroCat Tipp-Sync &amp; Passwortschutz</string>
+    <string name="accessibility_service_desc">Synchronisiert den Tipprhythmus mit dem schwebenden Haustier und schützt Passwortfelder automatisch. Liest, speichert oder sendet niemals Text.</string>
+    <string name="treat_chicken">Huhn-Leckerli</string>
+    <string name="treat_salmon">Lachs-Leckerli</string>
+    <string name="treat_lobster">Hummer-Leckerli</string>
+    <string name="fishing_title">Segelboot-Angeln</string>
+    <string name="fishing_start">Angeln starten</string>
+    <string name="fishing_stop">Angeln beenden</string>
+    <string name="fishing_mode_auto">Auto</string>
+    <string name="fishing_mode_manual">Manuell</string>
+    <string name="fishing_typing_cast">500 Tasten = 1 Wurf</string>
+    <string name="fishing_crown">Goldene Krone</string>
+    <string name="fishing_gold_rod">Goldene Angel</string>
+</resources>

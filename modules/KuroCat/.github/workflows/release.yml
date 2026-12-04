@@ -1,0 +1,641 @@
+name: Build Cross-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      windows_only:
+        description: 'Only build Windows x64 package'
+        type: boolean
+        default: false
+      linux_only:
+        description: 'Only build Linux (x86_64 + ARM64) packages'
+        type: boolean
+        default: false
+      macos_only:
+        description: 'Only build macOS Universal (10.15+) packages'
+        type: boolean
+        default: false
+      loongarch64_only:
+        description: 'Only build LoongArch64 old-world ABI 1.0 (UOS 20 / Kylin V10) packages'
+        type: boolean
+        default: false
+      signpath_policy:
+        description: 'SignPath Windows signing policy (auto = release-signing on v* tags, test-signing on manual dispatch)'
+        type: choice
+        options:
+          - auto
+          - test-signing
+          - release-signing
+          - none
+        default: auto
+      release_tag:
+        description: 'Optional tag label for artifact naming (e.g. v5.1.7)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-windows:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.linux_only || inputs.macos_only || inputs.loongarch64_only)) }}
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve SignPath signing policy
+        id: signpath_cfg
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_RELEASE_ENABLED: ${{ vars.SIGNPATH_RELEASE_ENABLED }}
+          INPUT_POLICY: ${{ inputs.signpath_policy }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          $hasToken = -not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)
+          $releaseEnabled = ($env:SIGNPATH_RELEASE_ENABLED -eq 'true')
+          $policy = if ([string]::IsNullOrWhiteSpace($env:INPUT_POLICY) -or $env:INPUT_POLICY -eq 'auto') {
+            if ($env:GITHUB_REF -like 'refs/tags/v*') {
+              if ($releaseEnabled) { 'release-signing' } else { 'none' }
+            } else {
+              'test-signing'
+            }
+          } else {
+            $env:INPUT_POLICY
+          }
+          $enabled = ($hasToken -and $policy -ne 'none')
+          "enabled=$($enabled.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "policy=$policy" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "SignPath config: enabled=$enabled policy=$policy hasToken=$hasToken releaseEnabled=$releaseEnabled"
+
+      - name: Build Tauri app binary (Windows x64)
+        run: npm run tauri -- build --no-bundle
+
+      - name: Upload unsigned Windows executable for SignPath
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        id: upload-unsigned-exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-windows-x64-unsigned-exe
+          path: src-tauri/target/release/KuroCat.exe
+          retention-days: 1
+
+      - name: Sign Windows executable with SignPath
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        id: sign-exe
+        uses: SignPath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: fdef69d3-799e-4659-8742-3d7031f38376
+          project-slug: KuroCat
+          signing-policy-slug: ${{ steps.signpath_cfg.outputs.policy }}
+          artifact-configuration-slug: windows-zip
+          github-artifact-id: ${{ steps.upload-unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+
+      - name: Apply and verify signed Windows executable
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          SIGNPATH_POLICY: ${{ steps.signpath_cfg.outputs.policy }}
+        run: |
+          $signed = Get-ChildItem -Path "signed-exe" -Filter "KuroCat.exe" -Recurse | Select-Object -First 1
+          if (-not $signed) {
+            Write-Error "Signed KuroCat.exe not found under signed-exe/"
+            Get-ChildItem -Path "signed-exe" -Recurse | Format-Table FullName, Length
+            exit 1
+          }
+          Copy-Item -Force $signed.FullName "src-tauri/target/release/KuroCat.exe"
+          $sig = Get-AuthenticodeSignature "src-tauri/target/release/KuroCat.exe"
+          Write-Host "KuroCat.exe signature: Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject) Thumbprint=$($sig.SignerCertificate.Thumbprint)"
+          if ($null -eq $sig.SignerCertificate -or $sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+            Write-Error "Invalid Authenticode signature on KuroCat.exe: $($sig.Status) - $($sig.StatusMessage)"
+            exit 1
+          }
+          if ($env:SIGNPATH_POLICY -eq 'release-signing' -and $sig.Status -ne 'Valid') {
+            Write-Error "Release signature on KuroCat.exe must be Valid, got $($sig.Status): $($sig.StatusMessage)"
+            exit 1
+          }
+
+      - name: Bundle Windows NSIS installer (preserving signed KuroCat.exe)
+        run: npm run tauri -- bundle --bundles nsis --no-binary-patching
+
+      - name: Rename Windows installer asset
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          $tag = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $env:INPUT_TAG
+          } elseif ($env:GITHUB_REF_NAME -match '^v') {
+            $env:GITHUB_REF_NAME
+          } else {
+            "v$(node -p "require('./package.json').version")"
+          }
+          $ver = $tag.TrimStart('v')
+          $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $nsis) {
+            Write-Error "NSIS installer not found under src-tauri/target/release/bundle/nsis/"
+            exit 1
+          }
+          Copy-Item -Force $nsis.FullName "KuroCat-$ver-x64-setup.exe"
+          Write-Host "Prepared installer: KuroCat-$ver-x64-setup.exe"
+
+      - name: Upload unsigned Windows NSIS installer for SignPath
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-windows-x64-unsigned-installer
+          path: KuroCat-*-x64-setup.exe
+          retention-days: 1
+
+      - name: Sign Windows NSIS installer with SignPath
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        id: sign-installer
+        uses: SignPath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: fdef69d3-799e-4659-8742-3d7031f38376
+          project-slug: KuroCat
+          signing-policy-slug: ${{ steps.signpath_cfg.outputs.policy }}
+          artifact-configuration-slug: windows-zip
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Apply and verify signed Windows NSIS installer
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          SIGNPATH_POLICY: ${{ steps.signpath_cfg.outputs.policy }}
+        run: |
+          $signed = Get-ChildItem -Path "signed-installer" -Filter "KuroCat-*-x64-setup.exe" -Recurse | Select-Object -First 1
+          if (-not $signed) {
+            Write-Error "Signed installer not found under signed-installer/"
+            Get-ChildItem -Path "signed-installer" -Recurse | Format-Table FullName, Length
+            exit 1
+          }
+          Copy-Item -Force $signed.FullName $signed.Name
+          $sig = Get-AuthenticodeSignature $signed.Name
+          Write-Host "$($signed.Name) signature: Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject) Thumbprint=$($sig.SignerCertificate.Thumbprint)"
+          if ($null -eq $sig.SignerCertificate -or $sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+            Write-Error "Invalid Authenticode signature on $($signed.Name): $($sig.Status) - $($sig.StatusMessage)"
+            exit 1
+          }
+          if ($env:SIGNPATH_POLICY -eq 'release-signing' -and $sig.Status -ne 'Valid') {
+            Write-Error "Release signature on $($signed.Name) must be Valid, got $($sig.Status): $($sig.StatusMessage)"
+            exit 1
+          }
+          # Re-verify inner KuroCat.exe stayed signed through bundling
+          $exeSig = Get-AuthenticodeSignature "src-tauri/target/release/KuroCat.exe"
+          Write-Host "Post-bundle KuroCat.exe signature: Status=$($exeSig.Status) Thumbprint=$($exeSig.SignerCertificate.Thumbprint)"
+          if ($null -eq $exeSig.SignerCertificate -or $exeSig.Status -eq 'NotSigned' -or $exeSig.Status -eq 'HashMismatch') {
+            Write-Error "Inner KuroCat.exe signature was broken during bundling!"
+            exit 1
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-windows-x64
+          path: |
+            KuroCat-*-x64-setup.exe
+
+      - name: Publish Windows assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            KuroCat-*-x64-setup.exe
+
+  build-macos:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.linux_only || inputs.windows_only || inputs.loongarch64_only)) }}
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable (Apple Silicon + Intel Universal)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Tauri Universal macOS .app
+        run: npm run tauri -- build --target universal-apple-darwin --bundles app
+
+      - name: Sign, package and verify Universal macOS .dmg and .app.tar.gz
+        env:
+          # Optional. Without these secrets the app is signed ad hoc and the release still succeeds,
+          # but users have to grant Accessibility / Input Monitoring again after every update.
+          # Create the certificate once with: scripts/macos-codesign.sh create-cert <dir outside the repo>
+          MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
+          MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then
+            if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
+              TAG="${GITHUB_REF_NAME}"
+            else
+              TAG="v$(node -p "require('./package.json').version")"
+            fi
+          fi
+          APP_PATH="src-tauri/target/universal-apple-darwin/release/bundle/macos/KuroCat.app"
+          test -d "$APP_PATH"
+          echo "=== Verify macOS minimum version & Universal slices ==="
+          plutil -p "$APP_PATH/Contents/Info.plist" | grep -i MinimumSystemVersion || true
+          lipo -info "$APP_PATH/Contents/MacOS/KuroCat"
+          otool -arch x86_64 -l "$APP_PATH/Contents/MacOS/KuroCat" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
+          otool -arch arm64 -l "$APP_PATH/Contents/MacOS/KuroCat" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
+          echo "=== Sign every architecture with a stable identity ==="
+          scripts/macos-codesign.sh sign "$APP_PATH"
+          REQUIREMENT="$(scripts/macos-codesign.sh requirement "$APP_PATH")"
+          mkdir -p dmg_staging
+          cp -R "$APP_PATH" dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create -volname "KuroCat" -srcfolder dmg_staging -ov -format UDZO "KuroCat-${TAG}-macos-universal.dmg"
+          tar -czf "KuroCat-${TAG}-macos-universal.app.tar.gz" -C "src-tauri/target/universal-apple-darwin/release/bundle/macos" "KuroCat.app"
+          ls -lh "KuroCat-${TAG}-macos-universal.dmg" "KuroCat-${TAG}-macos-universal.app.tar.gz"
+          echo "=== Verify the app inside each release artifact ==="
+          scripts/macos-codesign.sh verify-artifact "KuroCat-${TAG}-macos-universal.dmg" "$REQUIREMENT"
+          scripts/macos-codesign.sh verify-artifact "KuroCat-${TAG}-macos-universal.app.tar.gz" "$REQUIREMENT"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-macos-universal
+          path: |
+            KuroCat-*-macos-universal.dmg
+            KuroCat-*-macos-universal.app.tar.gz
+
+      - name: Publish macOS assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            KuroCat-*-macos-universal.dmg
+            KuroCat-*-macos-universal.app.tar.gz
+
+  build-linux:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.macos_only || inputs.windows_only || inputs.loongarch64_only)) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: amd64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xvfb
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Linux Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri Linux .deb (KylinOS / Ubuntu / Debian / UOS)
+        run: npm run tauri -- build --bundles deb
+
+      - name: Build Tauri Linux .AppImage (best-effort)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: |
+          npm run tauri -- build --bundles appimage || echo "AppImage bundle skipped on ${{ matrix.arch }}"
+
+      - name: Smoke-test Linux binary and inspect ELF / .deb metadata
+        run: |
+          BIN="src-tauri/target/release/KuroCat"
+          test -x "$BIN"
+          echo "=== Dynamic libraries ==="
+          ldd "$BIN"
+          echo "=== Max GLIBC symbols required ==="
+          objdump -T "$BIN" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 10
+          echo "=== MCP stdio live smoke test ==="
+          RESP=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}\n' | "$BIN" --mcp)
+          echo "$RESP"
+          echo "$RESP" | grep -q '"name":"kurocat"'
+          echo "=== DEB metadata ==="
+          DEB=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)
+          dpkg-deb -I "$DEB"
+
+      - name: Rename Linux packages
+        shell: bash
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then
+            if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
+              TAG="${GITHUB_REF_NAME}"
+            else
+              TAG="v$(node -p "require('./package.json').version")"
+            fi
+          fi
+          ARCH="${{ matrix.arch }}"
+          DEB=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)
+          cp "$DEB" "KuroCat-${TAG}-linux-${ARCH}.deb"
+          APPIMG=$(ls src-tauri/target/release/bundle/appimage/*.AppImage 2>/dev/null | head -n 1 || true)
+          if [[ -n "$APPIMG" && -f "$APPIMG" ]]; then
+            cp "$APPIMG" "KuroCat-${TAG}-linux-${ARCH}.AppImage"
+          fi
+          ls -lh KuroCat-${TAG}-linux-${ARCH}.*
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-linux-${{ matrix.arch }}
+          path: |
+            KuroCat-*-linux-${{ matrix.arch }}.deb
+            KuroCat-*-linux-${{ matrix.arch }}.AppImage
+
+      - name: Publish Linux assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            KuroCat-*-linux-${{ matrix.arch }}.deb
+            KuroCat-*-linux-${{ matrix.arch }}.AppImage
+
+  build-linux-kylin-v10:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.macos_only || inputs.windows_only || inputs.loongarch64_only)) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: amd64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:20.04
+    steps:
+      - name: Install Ubuntu 20.04 / Kylin V10 SP1 baseline build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            git \
+            pkg-config \
+            build-essential \
+            libgtk-3-dev \
+            libwebkit2gtk-4.0-dev \
+            libappindicator3-1 \
+            libgl1-mesa-dri \
+            libegl1-mesa \
+            xvfb \
+            xauth \
+            xz-utils
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js 20 (Ubuntu 20.04 glibc 2.31 compatible)
+        run: |
+          NODE_ARCH="${{ matrix.arch }}"
+          case "$NODE_ARCH" in
+            amd64) NODE_DIST="x64" ;;
+            arm64) NODE_DIST="arm64" ;;
+          esac
+          curl -fsSL "https://nodejs.org/dist/v20.19.0/node-v20.19.0-linux-${NODE_DIST}.tar.xz" -o /tmp/node.tar.xz
+          tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+          rm -f /tmp/node.tar.xz
+          node -v
+          npm -v
+
+      - name: Install Rust stable toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version
+          "$HOME/.cargo/bin/cargo" --version
+
+      - name: Build frontend dist/ (WebGL2 + WebGL1 Linux/Kylin bundle)
+        run: |
+          npm ci
+          npm run build:linux
+
+      - name: Run Kylin V10 Rust unit tests
+        run: cargo test --manifest-path src-kylin/Cargo.toml
+
+      - name: Build Kylin V10 native GTK3 + WebKitGTK-4.0 release binary
+        run: cargo build --release --manifest-path src-kylin/Cargo.toml
+
+      - name: Verify ABI (GLIBC <= 2.31, WebKitGTK-4.0) and build .deb
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then
+            if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
+              TAG="${GITHUB_REF_NAME}"
+            else
+              TAG="v$(node -p "require('./package.json').version")"
+            fi
+          fi
+          chmod +x scripts/build-kylin-v10-deb.sh
+          bash scripts/build-kylin-v10-deb.sh "$TAG" "${{ matrix.arch }}"
+
+      - name: Headless Xvfb runtime smoke test (live WebKitGTK-4.0 3D WebGL + software fallback)
+        run: |
+          echo "=== [Smoke 1/2] Live WebGL 3D on WebKitGTK-4.0 (Mesa llvmpipe) ==="
+          rm -rf /tmp/kurocat-smoke-3d
+          mkdir -p /tmp/kurocat-smoke-3d
+          timeout 12 xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX" \
+            env XDG_CONFIG_HOME=/tmp/kurocat-smoke-3d LIBGL_ALWAYS_SOFTWARE=1 KUROCAT_DEVTOOLS=1 \
+            ./src-kylin/target/release/KuroCat > /tmp/kylin-smoke-3d.log 2>&1 || true
+          cat /tmp/kylin-smoke-3d.log
+          grep -q 'GTK3 + WebKitGTK-4.0 initialized' /tmp/kylin-smoke-3d.log
+          grep -q 'local bridge listening' /tmp/kylin-smoke-3d.log
+          grep -q '\[KuroCat-3D\] initialized:' /tmp/kylin-smoke-3d.log
+          if grep -q 'THREE.WebGLProgram: Shader Error' /tmp/kylin-smoke-3d.log; then
+            echo "ERROR: WebGL shader compilation error detected!" >&2
+            exit 1
+          fi
+
+          echo "=== [Smoke 2/2] Software-render 2D fallback ==="
+          rm -rf /tmp/kurocat-smoke-sw
+          mkdir -p /tmp/kurocat-smoke-sw
+          timeout 8 xvfb-run -a -s "-screen 0 1280x720x24" \
+            env XDG_CONFIG_HOME=/tmp/kurocat-smoke-sw KUROCAT_SOFTWARE_RENDER=1 \
+            ./src-kylin/target/release/KuroCat > /tmp/kylin-smoke-sw.log 2>&1 || true
+          cat /tmp/kylin-smoke-sw.log
+          grep -q 'GTK3 + WebKitGTK-4.0 initialized' /tmp/kylin-smoke-sw.log
+          grep -q 'local bridge listening' /tmp/kylin-smoke-sw.log
+
+      - name: Upload Kylin V10 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-kylin-v10-${{ matrix.arch }}
+          path: |
+            KuroCat-*-kylin-v10-${{ matrix.arch }}.deb
+
+      - name: Publish Kylin V10 assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            KuroCat-*-kylin-v10-${{ matrix.arch }}.deb
+
+  build-linux-loongarch64:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.macos_only || inputs.windows_only)) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host cross-build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            curl \
+            dpkg-dev \
+            pkg-config \
+            python3 \
+            xz-utils
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache LoongArch64 ABI 1.0 cross-toolchains (GCC 8.3 + Rust 1.99)
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/loongarch64-abi1/dl
+            .cache/loongarch64-abi1/gcc
+            .cache/loongarch64-abi1/rust
+            .cache/loongarch64-abi1/hostbin
+          key: loongarch64-abi1-toolchains-gcc8.3-rc1.6-rust1.99.0
+
+      - name: Cache LoongArch64 ABI 1.0 GTK3/WebKitGTK-4.0 sysroot
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/loongarch64-abi1/sysroot
+            .cache/loongarch64-abi1/sysroot-cache
+          key: loongarch64-abi1-sysroot-${{ hashFiles('scripts/build-loongarch64-abi1-sysroot.py') }}
+
+      - name: Cache Cargo registry for LoongArch64 build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-loongarch64-${{ hashFiles('src-kylin/Cargo.lock') }}
+          restore-keys: |
+            cargo-loongarch64-
+
+      - name: Build frontend dist/ (WebGL2 + WebGL1 Linux/UOS/Kylin bundle)
+        run: |
+          npm ci
+          npm run build:linux
+
+      - name: Cross-compile, ABI-verify, and package UOS 20 / Kylin V10 LoongArch64 (.deb + .tar.gz)
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then
+            if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
+              TAG="${GITHUB_REF_NAME}"
+            else
+              TAG="v$(node -p "require('./package.json').version")"
+            fi
+          fi
+          chmod +x scripts/build-loongarch64-uos20.sh scripts/build-loongarch64-abi1-sysroot.py
+          bash scripts/build-loongarch64-uos20.sh "$TAG"
+
+      - name: Upload LoongArch64 UOS 20 / Kylin V10 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurocat-uos20-kylin-loongarch64
+          path: |
+            KuroCat-*-uos20-kylin-loongarch64.deb
+            KuroCat-*-uos20-kylin-loongarch64.tar.gz
+
+      - name: Publish LoongArch64 UOS 20 / Kylin V10 assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            KuroCat-*-uos20-kylin-loongarch64.deb
+            KuroCat-*-uos20-kylin-loongarch64.tar.gz

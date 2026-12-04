@@ -5,7 +5,7 @@ export const defaultSettings: AppSettings = {
   y: null,
   scale: 0.6,
   opacity: 1,
-  alwaysOnTop: true,
+  alwaysOnTop: false,
   clickThroughLocked: false,
   purrPet: true,
   purrSleep: false,
