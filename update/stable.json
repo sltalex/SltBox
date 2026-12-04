@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026120301",
-  "releaseDate": "2026-12-03",
+  "version": "2026120401",
+  "releaseDate": "2026-12-04",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120301/SltBox_Setup_2026120301_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120301_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120401/SltBox_Setup_2026120401_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120401_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "3c68ad4126a601e98bea28075ffd6bedb6a0741bfb62b0c31d254f1f78751b3b",
-  "size": 251605895,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120301",
+  "sha256": "28b366ccf0b40bd9ea47e3c411a129a3c5ce5665d63d56f951b75459916df84c",
+  "size": 532601721,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120401",
   "summary": {
-    "zh-CN": "SltBox 2026120301：恢复完整运行环境随包交付，修复安装时要求额外安装 App Runtime 与 Desktop Runtime 的问题。",
-    "en-US": "SltBox 2026120301 restores bundled runtimes and fixes additional App Runtime and Desktop Runtime installation requirements."
+    "zh-CN": "SltBox 2026120401：喵咪全新可调外观、串门同步、叠加特效与调色配置；完整运行环境和 WebView2 离线安装器随包提供。",
+    "en-US": "SltBox 2026120401: customizable cats, synchronized visits, stacked effects and effect palettes, with bundled runtimes and an offline WebView2 installer."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026120301\n\n本次为 Windows x64 安装环境修复版，修复 2026120201 改用外部运行环境后，安装时要求额外安装 Windows App Runtime 2.4 和 .NET Desktop Runtime 的问题。\n\n## 安装与运行\n\n- 恢复此前正式版的 Full Native AOT 交付方式，主程序和更新器使用原生编译，并随安装包提供私有 Windows App Runtime 组件。\n- 锦鲤池塘宿主和硬件监测助手分别携带所需的 .NET 运行环境，使用这些功能时无需另行安装 .NET 10 Desktop Runtime。\n- 完整安装包跳过系统共享运行环境的检测与下载；无需因本次更新升级系统已安装的 Windows App Runtime。\n- 增加发布产物完整性检查，确认主程序、更新器和辅助进程的运行组件齐全后才生成安装包。\n- 更新版号为 2026120301，已安装 2026120201 的用户可通过自动更新或完整安装包升级。数据和账号存档沿用现有位置。\n- 修复升级时旧安装清单可能遗漏托管 DLL 的清理问题，仅清除已知旧组件，保留当前组件和用户自行添加的文件。\n\n## 保留的功能\n\n- 桌面文件映射收纳，保留原路径，拖回桌面即可恢复图标。\n- 最多 5 位访客的小猫串门与匿名键鼠活动、毛色调色盘、键盘打击效果、鱼干喂食和控制面板修复。\n- 仅向灰度用户开放的 MoYu 锦鲤池塘格子、动态壁纸和账号存档同步。\n- 出售果实后金币刷新和 Web 管理端金币保存修复。\n- 东部小镇继续独立分发，不包含在 Box 安装包中。\n\n本次不提高 Windows App SDK 版本，继续使用 2.4.0；改变的是运行组件随软件交付的方式。本包适用于 Windows 10 21H2（19044）及以上 x64 系统；Windows 11、多屏混合 DPI、物理桌面拖拽及两台真实设备联动仍需现场验收。ARM64 与 Microsoft Store 包不在本次发布范围内。\n",
-    "en-US": "Restores the x64 Full Native AOT package with private Windows App Runtime components. The pond host and hardware monitor carry their own .NET runtimes. Fixes cleanup of old managed components during upgrades. Existing desktop mapping, cat visits and limited-test pond features are retained. 5422 tests passed. Upgrade from 2026120201, installed-file parity, and private runtime loading were verified on Windows 10 x64; a clean machine without shared runtimes was not available."
+    "zh-CN": "# SltBox 2026120401\n\n本次更新集中完善「喵咪」桌面陪伴、串门与商店体验，继续使用包含运行环境的 Windows x64 完整安装包。\n\n## 喵咪外观与操作\n\n- 桌面小猫统一命名为「喵咪」，接入新的 3D 小猫外观，保留新增「我的猫」、毛色、花纹、五官、体型和配饰调整能力。\n- 外观设置集中在右击猫咪打开的面板中；移除旧颜色搭配和重复的模板、使用按钮。按住猫咪即可拖动位置。\n- 保留敲键盘的击打感与字符向上飘出的效果，调整生气图标的位置与大小，修复 3D 玩毛线球时的动作显示。\n- 默认关闭「始终置顶」，升级时也关闭已有设置；后续仍可自行开启。\n\n## 串门与陪伴\n\n- 自己的猫去朋友家串门期间，本地猫暂时消失，结束串门后恢复。\n- 修复串门时主人与访客皮肤混用；朋友看到的访客外观、装扮和特效跟随猫咪本人的设置。\n- 修复挥手等互动的动作展示，同步匿名键鼠活动，不传输实际输入文字；访客猫底部显示名字。\n- 修复接待访客后无法右击自己的猫打开控制面板的问题。\n\n## 设置与金币商店\n\n- 猫咪互动入口跳转到 Box 的原生喵咪设置页；猫咪资料与陪伴成长并排，正在陪伴的表格放在最下方。\n- 大家的小猫、金币商店、成长礼物、最近互动合并为选项卡，采用紧凑表格；最近互动显示最近 8 条。\n- 金币商店增加食品、玩具、特效分类，移除铃铛名牌商品，特效商品统一为 1000 金币。\n- 新增「击中火花」键盘特效和「萤火虫」装饰特效，装饰特效可以叠加。\n- 购买萤火虫或击中火花后，可点击操作按钮后的「配置」调整调色盘颜色；配置跟随账号保存并用于串门展示。\n\n## 完整安装环境\n\n- 主程序和更新器采用 Full Native AOT，安装包携带私有 Windows App Runtime；池塘宿主和硬件监测助手各自携带所需的 .NET 环境。\n- 额外内置经过 Microsoft 数字签名校验的 WebView2 离线安装器。系统缺少 WebView2 时由安装程序自动安装，无需用户另行下载安装运行环境。\n- 安装器生成前检查运行组件与升级清单完整性。现有账号、存档与本地设置沿用原位置。\n- 东部小镇继续独立分发，不包含在 Box 安装包中；MoYu 锦鲤池塘保留原有灰度开放范围。\n\n适用于 Windows 10 21H2（19044）及以上 x64 系统。本次不发布 ARM64 或 Microsoft Store 包。Windows 11、多屏混合 DPI、两台真实设备串门，以及完全没有共享运行环境的干净系统仍需对应环境实测。\n",
+    "en-US": "Updates the desktop cat appearance and native settings tables, fixes visitor appearance and interactions, adds stackable effects and configurable firefly/hit-spark palettes. The x64 Full Native AOT installer includes private Windows App Runtime, self-contained helper runtimes and the signed WebView2 offline installer. 5454 full tests, 88 focused post-fix checks and 39 cat frontend tests passed. Upgrade from 2026120301 and all 8853 installed payload files were verified on Windows 10 x64. Clean systems without shared runtimes, Windows 11, ARM64 and multi-monitor environments were not available for verification."
   }
 }
