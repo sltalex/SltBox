@@ -37,6 +37,7 @@ public sealed partial class TreeWidgetContent
                 _tree3D.SetVisible(false);
                 _tree3D.Visibility = Visibility.Collapsed;
             }
+            StartWeatherMotion();
             return;
         }
         try
@@ -52,6 +53,7 @@ public sealed partial class TreeWidgetContent
                 _threeDSurface.Children.Add(_tree3D);
             }
             _tree3D.Visibility = Visibility.Visible;
+            StopWeatherMotion();
             _drawingViewbox.Visibility = _tree3D.IsReady ? Visibility.Collapsed : Visibility.Visible;
             _tree3D.SetVisible(_visible);
             _ = _tree3D.InitializeAsync();
@@ -72,6 +74,7 @@ public sealed partial class TreeWidgetContent
         }
         _threeDSurface.Visibility = Visibility.Collapsed;
         _drawingViewbox.Visibility = Visibility.Visible;
+        StartWeatherMotion();
         App.Log($"[Tree3D] Falling back to 2D: {exception.GetType().Name}");
         if (s_threeDFailureReported) return;
         s_threeDFailureReported = true;
@@ -113,7 +116,11 @@ public sealed partial class TreeWidgetContent
         IReadOnlyList<FruitOnTreeGroup> onTree = fruitService.OnTreeGroups;
         bool fruitAvailable = fruitService.IsAvailable;
         int visible = fruitAvailable ? onTree.Count : 0;
-        if (index < 0 || index >= visible) return;
+        // A preceding queued harvest may have changed the indices since the displayed frame.
+        if (!long.TryParse(expectedPendingId, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out long tappedId)) return;
+        index = Enumerable.Range(0, visible).FirstOrDefault(i => onTree[i].Id == tappedId, -1);
+        if (index < 0 || App.Current.TreeFruitPickQueue.IsPending(onTree[index].FruitId)) return;
         long pendingId = fruitAvailable ? onTree[index].Id : 0;
         if (expectedPendingId != pendingId.ToString(System.Globalization.CultureInfo.InvariantCulture)) return;
         ImageSource image = fruitAvailable
@@ -142,7 +149,8 @@ public sealed partial class TreeWidgetContent
             string fruitId = fruitAvailable ? onTree[index].FruitId : "fruit";
             long pendingId = fruitAvailable ? onTree[index].Id : 0;
             string asset = FruitAssetCatalog.ResolveRelativePath(fruitId)?.Replace('\\', '/') ?? "fruit.svg";
-            bool picking = _fruitPickVisuals.Any(item => pendingId != 0 && item.PendingId == pendingId);
+            bool picking = App.Current.TreeFruitPickQueue.IsPending(fruitId) ||
+                _fruitPickVisuals.Any(item => pendingId != 0 && item.PendingId == pendingId);
             return new Tree3DFruitState(index,
                 pendingId.ToString(System.Globalization.CultureInfo.InvariantCulture), fruitId, asset,
                 x + 12, y + 14 + TreeIllustrationLayout.TreeVerticalOffset, picking,

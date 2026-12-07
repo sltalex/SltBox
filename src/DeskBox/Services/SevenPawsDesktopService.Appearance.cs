@@ -5,6 +5,13 @@ namespace DeskBox.Services;
 
 internal sealed partial class SevenPawsDesktopService
 {
+    internal void OpenAppearanceSettings(string session) => WithAppearanceSession(session, () =>
+    {
+        if (!IsRunning) throw new InvalidOperationException("请先开启桌面小猫，再打开外观设置。");
+        SevenPawsFileStore.AtomicWrite(Path.Combine(DataRoot, "open-appearance-settings.request"),
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+    });
+
     internal JsonObject ReadLocalAppearance()
     {
         _gate.Wait();
@@ -46,7 +53,7 @@ internal sealed partial class SevenPawsDesktopService
                     (new[] { "tuxedo", "orange", "tabby", "calico", "siamese", "black", "white", "blue", "gray-white", "orange-white", "tortie", "cream", "silver" }.Contains(coat) ||
                      SevenPawsAppearanceStore.Read(DataRoot)["cats"]!.AsArray().Any(cat => cat?["id"]?.GetValue<string>() == coat)),
                 "renderMode" => value?.ToString() is "2d" or "3d",
-                "keyboardLayout" => value?.ToString() is "65" or "104",
+                "keyboardLayout" => value?.ToString() is "65" or "87" or "98" or "104",
                 "scale" or "opacity" => value is JsonValue n && n.TryGetValue<double>(out var number) && double.IsFinite(number) && number >= .1 && number <= (key == "scale" ? 1.5 : 1),
                 "sleepMinutes" => value is JsonValue i && i.TryGetValue<int>(out var minutes) && minutes is >= 0 and <= 120,
                 _ => value is JsonValue b && b.TryGetValue<bool>(out _)

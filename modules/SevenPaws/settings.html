@@ -11,7 +11,7 @@
         <section id="coat" role="tabpanel" aria-labelledby="tab-coat"><h2>毛色与花纹</h2><div class="fields" id="colors"></div><div id="patterns" class="fields"></div></section>
         <section id="shape" role="tabpanel" aria-labelledby="tab-shape" hidden><h2>五官与体型</h2><div class="fields" id="shapes"></div><div id="sizes"></div></section>
         <section id="extras" role="tabpanel" aria-labelledby="tab-extras" hidden><h2>配饰</h2><div class="fields" id="accessories"></div><h2>手绘斑点 <small id="spotCount"></small></h2><div class="paint-tools"><label>画笔<input id="brush" type="color" value="#8d604b"></label><label>大小<input id="brushSize" type="range" min="0.025" max="0.14" step="0.005" value="0.065"></label><button id="undo">撤销</button><button id="clearSpots">清空</button></div><canvas id="paint" width="288" height="180" aria-label="手绘脸部斑点"></canvas><p>在脸部绘制，最多显示 16 笔。旧存档中的 24 笔仍完整保留。</p></section>
-        <section id="desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden><h2>桌面显示</h2><div id="desktopRanges"></div><div class="fields" id="desktopSelects"></div><div class="toggles" id="desktopToggles"></div><p>桌面控制即时生效，外观使用下方保存按钮。</p><button id="resetPos">重置桌面位置</button></section>
+        <section id="desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden><h2>互动与暂停</h2><div id="interactionActions"></div><div class="pause-controls"><button id="pausePet">暂停小猫</button><span id="runtimeStatus" role="status"></span></div><p>划过头部或下巴可以抚摸；单击身体分区互动，按住拖动。动作作用于自己的桌面小猫，外出时本机继续隐藏。</p><h2>桌面与性能</h2><div id="desktopRanges"></div><div class="fields" id="desktopSelects"></div><div class="toggles" id="desktopToggles"></div><p>桌面控制即时生效，外观使用下方保存按钮。锁屏、熄屏与系统休眠自动暂停；失去焦点继续陪伴。</p><button id="resetPos">重置桌面位置</button></section>
       </div>
     </section>
   </main>

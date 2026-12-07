@@ -139,7 +139,7 @@ public sealed class AotStage7C1ContractTests
             string installer = Read(relativePath);
             Assert.Contains("#define DeskBoxBundledRuntime 0", installer, StringComparison.Ordinal);
             Assert.Contains("#define DeskBoxNativeAot 0", installer, StringComparison.Ordinal);
-            Assert.Contains("#if DeskBoxBundledRuntime", installer, StringComparison.Ordinal);
+            Assert.Contains("#if Int(DeskBoxBundledRuntime)", installer, StringComparison.Ordinal);
             Assert.Contains("#elif DeskBoxNativeAot", installer, StringComparison.Ordinal);
             Assert.Contains("deskbox_native.dll", installer, StringComparison.Ordinal);
             Assert.Contains("DeskBox.InstallManifest.txt", installer, StringComparison.Ordinal);
@@ -158,8 +158,9 @@ public sealed class AotStage7C1ContractTests
                  })
         {
             string dependencies = Read(relativePath);
-            Assert.Contains("#if DeskBoxNativeAot", dependencies, StringComparison.Ordinal);
-            Assert.Contains("ShouldInstallDotNetRuntime := False", dependencies, StringComparison.Ordinal);
+            Assert.Contains("ShouldInstallDotNetRuntime := not IsDotNet10RuntimeInstalled", dependencies, StringComparison.Ordinal);
+            Assert.Contains("ShouldInstallWebView2 := not HasDeskBoxWebView2Runtime", dependencies, StringComparison.Ordinal);
+            Assert.Contains("VerifyMicrosoftDependency(InstallerPath)", dependencies, StringComparison.Ordinal);
             Assert.Contains(
                 "ShouldInstallWindowsAppRuntime := not IsWindowsAppRuntime24Installed",
                 dependencies,
@@ -191,27 +192,13 @@ public sealed class AotStage7C1ContractTests
         Assert.Contains($"WindowsAppRuntimeUrl = '{primaryUrl}';", dependencies, StringComparison.Ordinal);
         Assert.Contains($"WindowsAppRuntimeFallbackUrl = '{fallbackUrl}';", dependencies, StringComparison.Ordinal);
 
-        System.Text.RegularExpressions.MatchCollection minimumVersionMatches =
-            System.Text.RegularExpressions.Regex.Matches(
-                dependencies,
-                @"\.Version\s+-ge\s+\[version\]''(?<version>\d+\.\d+\.\d+\.\d+)''",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-        Assert.Equal(2, minimumVersionMatches.Count);
-        foreach (System.Text.RegularExpressions.Match match in minimumVersionMatches)
-        {
-            Version minimumVersion = Version.Parse(match.Groups["version"].Value);
-            Assert.Equal(new Version(2, 4, 0, 0), minimumVersion);
-            Assert.True(new Version(2, 2, 0, 0) < minimumVersion, "Windows App Runtime 2.2 must not satisfy the 2.4 app contract.");
-            Assert.True(new Version(2, 4, 0, 0) >= minimumVersion, "Windows App Runtime 2.4 must satisfy the app contract.");
-        }
-
-        Assert.Equal(
-            2,
-            System.Text.RegularExpressions.Regex.Matches(
-                dependencies,
-                $@"\.Architecture\s+-eq\s+''{architecture}''",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant).Count);
+        Assert.Contains("ExecAsOriginalUser(", dependencies, StringComparison.Ordinal);
+        Assert.Contains("check-windows-app-runtime.ps1", dependencies, StringComparison.Ordinal);
+        string probe = Read("scripts/check-windows-app-runtime.ps1");
+        Assert.Contains("[version]$MinimumVersion = '2.4.0.0'", probe, StringComparison.Ordinal);
+        Assert.Contains("initialize(0x00020004", probe, StringComparison.Ordinal);
+        string installer = Read(architecture == "X64" ? "installer/DeskBox.iss" : "installer/DeskBox.arm64.iss");
+        Assert.Contains("{#MyAppReleaseDir}\\Microsoft.WindowsAppRuntime.Bootstrap.dll", installer, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -240,11 +227,11 @@ public sealed class AotStage7C1ContractTests
                  {
                      "publish-aot-audit.ps1",
                      "publish-arm64-aot-static-audit.ps1",
-                     "build-bundled-runtime-installer.ps1",
+                     "build-online-installer.ps1",
                      @"Programs\Inno Setup 6\ISCC.exe",
                      "-PublishDirectory $directPublishDirectory -OutputDirectory $installerOutputDirectory",
                      "DeskBox.InstallManifest.txt",
-                     "windowsAppRuntimeDependencySkipped = $true",
+                     "windowsAppRuntimeDependencySkipped = $false",
                      "$storeBuildArguments = @{",
                      "PackageBuildMode = \"StoreUpload\"",
                      "installerInstallationExecuted = $false",

@@ -3,6 +3,8 @@ import type { CatInput } from "./types";
 import type { SocialState } from "./socialBridge";
 import type { SevenPawsPet } from "./pet/sevenPaws";
 import { visitRoster } from "./visitState";
+import { onRuntime } from './runtimeBridge';
+import { runtimePaused } from './runtimePolicy';
 export { visitRoster } from "./visitState";
 
 export interface VisitInputActivity { user_id: string; epoch: string; seq: number; typing: number; mouse: number; updated_at: number }
@@ -11,6 +13,8 @@ export interface ActivityPlayback { key: string; updatedAt?: number; timers: Set
 let owner = "", enabled = false, typing = 0, mouse = 0, seq = 0, lastMouse = -Infinity;
 let epoch = crypto.randomUUID().replaceAll("-", "");
 let timer: ReturnType<typeof setInterval> | undefined;
+let paused = false;
+onRuntime(status => { paused = runtimePaused(status); if (paused) typing = mouse = 0; });
 export function setVisitActivityState(state: SocialState | undefined, now: number) {
   const next = state?.me?.user_id ?? "";
   if (next !== owner) { owner = next; epoch = crypto.randomUUID().replaceAll("-", ""); seq = typing = mouse = 0; }
@@ -18,7 +22,7 @@ export function setVisitActivityState(state: SocialState | undefined, now: numbe
   if (!enabled) typing = mouse = 0;
   if (!timer) {
     timer = setInterval(() => {
-      if (!enabled || (!typing && !mouse)) return;
+      if (paused || !enabled || (!typing && !mouse)) return;
       const activity = { epoch, seq: ++seq, typing, mouse }; typing = mouse = 0;
       void invoke("set_social_activity", { activity }).catch(() => undefined);
     }, 1000);
@@ -28,7 +32,7 @@ export function setVisitActivityState(state: SocialState | undefined, now: numbe
 
 /** Discard key identities and pointer coordinates before crossing the local bridge. */
 export function recordVisitInput(input: CatInput) {
-  if (!enabled) return;
+  if (paused || !enabled) return;
   if ((input.kind === "keyDown" && !input.repeat) || input.kind === "privacyTap") typing = Math.min(8, typing + 1);
   else if (input.kind === "mouseDown" || input.kind === "mouseWheel") mouse = Math.min(4, mouse + 1);
   else if (input.kind === "mouseMoved" && performance.now() - lastMouse > 250) {

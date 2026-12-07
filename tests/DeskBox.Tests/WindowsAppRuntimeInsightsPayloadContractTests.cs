@@ -3,7 +3,7 @@ namespace DeskBox.Tests;
 public sealed class WindowsAppRuntimeInsightsPayloadContractTests
 {
     [Fact]
-    public void RetailSelfContainedPublish_ExtractsAndAuditsRestoreLockedInsightsResource()
+    public void RetailPublish_ExtractsInsightsOnlyForExplicitOfflineMode()
     {
         string script = File.ReadAllText(
             TestPaths.FromRepository("scripts/publish-aot-retail.ps1"));
@@ -28,15 +28,13 @@ public sealed class WindowsAppRuntimeInsightsPayloadContractTests
             script.Split("Microsoft.WindowsAppRuntime.Insights.Resource.dll").Length - 1 >= 3,
             "The retail script must extract, require, and architecture-check the resource DLL.");
 
-        foreach (string token in new[]
-                 {
-                     "windowsAppRuntimeInsightsResource",
-                     "Microsoft.WindowsAppRuntime.Insights.Resource.dll",
-                     "$windowsAppRuntimeInsightsMachine = Get-PeMachine",
-                     "windowsAppRuntimeInsightsMachine ="
-                 })
-        {
-            Assert.Contains(token, distributionScript, StringComparison.Ordinal);
-        }
+        Assert.Contains("if ($OfflineRuntime) {", script, StringComparison.Ordinal);
+        Assert.Contains("$windowsAppRuntimeInsightsResource = $null", script, StringComparison.Ordinal);
+        Assert.Contains("if (!$OfflineRuntime -and $fileName", script, StringComparison.Ordinal);
+        Assert.Contains("$directRetailSummary.dependencyMode -ne \"online\"", distributionScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("$windowsAppRuntimeInsightsMachine = Get-PeMachine", distributionScript, StringComparison.Ordinal);
+        string onlineAudit = File.ReadAllText(TestPaths.FromRepository("scripts/audit-online-runtime-payload.ps1"));
+        Assert.Contains("Microsoft\\.WindowsAppRuntime", onlineAudit, StringComparison.Ordinal);
+        Assert.Contains("Online payload embeds forbidden runtime/debug files", onlineAudit, StringComparison.Ordinal);
     }
 }

@@ -9,8 +9,18 @@ import type { CatInput } from "./types";
 import { VisitScene } from "./visitScene";
 import { PetAdornments } from "./petAdornments";
 import "./care.css";
+import { FxLayer } from './pet/fxLayer';
+import { transitionEffects } from './pet/effectCatalog';
+import { onRuntime } from './runtimeBridge';
+import { runtimePaused } from './runtimePolicy';
 
 export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
+  const teleportHost = document.createElement('div');
+  teleportHost.style.cssText='position:absolute;inset:84px 0 0;pointer-events:none;z-index:20';
+  document.body.append(teleportHost);
+  const teleport = new FxLayer(teleportHost);
+  const stopTeleportRuntime=onRuntime(status=>teleport.setPaused(runtimePaused(status)));
+  let departing = false, departed = false, transitionVersion = 0;
   const label = document.createElement("div"); label.className = "social-pet-label"; label.hidden = true; document.body.append(label);
   const seen = new Set<string>();
   const toast = document.createElement("div"); toast.className = "pet-toast"; toast.hidden = true; toast.setAttribute("role","status"); document.body.append(toast);
@@ -99,7 +109,17 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
     const key = roster.length > 1 ? `${state!.me!.user_id}:visitors` : "";
     setVisitActivityState(state, now);
     const presented = !!key && key === visitReadyKey && performance.now() - visitReadyAt < 3000;
-    scene.setVisitHidden(away || presented, away);
+    if (away && !departing && !departed) {
+      departing = true;
+      const version = ++transitionVersion;
+      teleport.play(transitionEffects.departure, [-.3,-.375,1.6,1.7], () => {
+        if (stopped || version !== transitionVersion) return;
+        departed = true; departing = false; update();
+      });
+    } else if (!away && (departing || departed)) {
+      transitionVersion++; departing=false; departed=false; teleport.clear();
+    }
+    scene.setVisitHidden((away && departed) || presented, away && departed);
     document.body.classList.toggle("visit-away", away || roster.length > 1);
     if (!state?.connected) { label.hidden = true; return; }
     if(Date.now()>=toastUntil) {
@@ -117,7 +137,7 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
   }
   const interval = setInterval(() => { void poll(); },1000);
   const timer = setInterval(update,500);
-  window.addEventListener("beforeunload", () => { stopped = true; clearInterval(interval); clearInterval(timer); unlistenVisit?.(); adornments.destroy(); adornmentHost.remove(); });
+  window.addEventListener("beforeunload", () => { stopped = true; transitionVersion++; stopTeleportRuntime(); teleport.destroy(); teleportHost.remove(); clearInterval(interval); clearInterval(timer); unlistenVisit?.(); adornments.destroy(); adornmentHost.remove(); });
   void poll();
 }
 

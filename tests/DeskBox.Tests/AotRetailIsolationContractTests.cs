@@ -90,7 +90,8 @@ public sealed class AotRetailIsolationContractTests
         Assert.Contains("-p:DeskBoxAotSmokeHarness=false", storeBuild, StringComparison.Ordinal);
         Assert.Contains("-p:DeskBoxAotSmokeHarness=false", retailPublish, StringComparison.Ordinal);
         Assert.Contains("-p:SelfContained=true", retailPublish, StringComparison.Ordinal);
-        Assert.Contains("-p:WindowsAppSDKSelfContained=true", retailPublish, StringComparison.Ordinal);
+        Assert.Contains("-p:WindowsAppSDKSelfContained=$($OfflineRuntime", retailPublish, StringComparison.Ordinal);
+        Assert.Contains("-p:DeskBoxOnlineDependencies=", retailPublish, StringComparison.Ordinal);
         Assert.Contains("productProfile = \"retail\"", retailPublish, StringComparison.Ordinal);
         Assert.Contains("deploymentProfile = \"full\"", retailPublish, StringComparison.Ordinal);
         Assert.Contains("installManifestFileCount", retailPublish, StringComparison.Ordinal);
@@ -113,7 +114,7 @@ public sealed class AotRetailIsolationContractTests
             distribution,
             StringComparison.Ordinal);
         Assert.Contains(
-            "build-bundled-runtime-installer.ps1",
+            "build-online-installer.ps1",
             distribution,
             StringComparison.Ordinal);
         string installerBuilder = Read("scripts/build-bundled-runtime-installer.ps1");
@@ -136,32 +137,13 @@ public sealed class AotRetailIsolationContractTests
     }
 
     [Fact]
-    public void DirectDistribution_AllowsPrivateHelperRuntimesButRejectsThemElsewhere()
+    public void DirectDistribution_UsesSharedHelperRuntimesAndRejectsBundledRuntimeFiles()
     {
         string distribution = Read("scripts/build-stage-7c1-distribution.ps1");
-
-        foreach (string required in new[]
-                 {
-                     "TemperatureProbe/DeskBox.TemperatureProbe.exe",
-                     "TemperatureProbe/LibreHardwareMonitorLib.dll",
-                     "TemperatureProbe/coreclr.dll",
-                     "TemperatureProbe/clrjit.dll",
-                     "TemperatureProbe/hostfxr.dll",
-                     "TemperatureProbe/hostpolicy.dll"
-                 })
-        {
-            Assert.Contains($"\"{required}\"", distribution, StringComparison.Ordinal);
-        }
-
-        Assert.Contains(
-            "'^(?!(?:TemperatureProbe|MoYuHost)/)(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\\.dll$'",
-            distribution,
-            StringComparison.Ordinal);
-        const string forbiddenRuntime = @"^(?!(?:TemperatureProbe|MoYuHost)/)(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\.dll$";
-        Assert.False(Regex.IsMatch("MoYuHost/coreclr.dll", forbiddenRuntime));
-        Assert.False(Regex.IsMatch("TemperatureProbe/hostfxr.dll", forbiddenRuntime));
-        Assert.True(Regex.IsMatch("coreclr.dll", forbiddenRuntime));
-        Assert.True(Regex.IsMatch("OtherHost/hostfxr.dll", forbiddenRuntime));
+        Assert.Contains("build-online-installer.ps1", distribution, StringComparison.Ordinal);
+        Assert.Contains("bundledRuntimeDefine = $false", distribution, StringComparison.Ordinal);
+        Assert.Contains("windowsAppSdkSelfContained = $false", distribution, StringComparison.Ordinal);
+        Assert.Contains("audit-online-runtime-payload.ps1", Read("scripts/publish-aot-retail.ps1"), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -12,11 +12,28 @@ for (const file of ['catEngine.ts', 'catEngine3d.ts']) {
   replace('  public showKeyBubbles = true;', `  public boxKeyLanding?: (x: number, y: number) => void;
   public showKeyBubbles = true;`);
   if (file === 'catEngine3d.ts') {
+    replace('  public boxKeyLanding?:', `  public boxMouseEffectAnchor(): {x:number;y:number;width:number;freeSideX:number} {
+    const world = this.desk.mouseTopWorld(new THREE.Vector3());
+    const center = world.clone().project(this.camera);
+    const left = world.clone().add(new THREE.Vector3(-.165,0,0)).project(this.camera);
+    const right = world.clone().add(new THREE.Vector3(.165,0,0)).project(this.camera);
+    const free = new THREE.Vector3((this.boxLeftMouse?1:-1)*(this.desk.getBoardWidth()/2+.3),0,0)
+      .applyMatrix4(this.desk.boardGroup.matrixWorld).project(this.camera);
+    return {x:(center.x+1)/2,y:(1-center.y)/2,width:Math.abs(right.x-left.x)/2,freeSideX:(free.x+1)/2};
+  }
+  public boxKeyLanding?:`);
     replace('this.boxLanding.land(this.desk.keyTopWorld(strike.id, new THREE.Vector3()), t);', `const impactPosition = this.desk.keyTopWorld(strike.id, new THREE.Vector3());
       this.boxLanding.land(impactPosition, t);
       const screen = impactPosition.clone().project(this.camera);
       this.boxKeyLanding?.((screen.x + 1) / 2, (1 - screen.y) / 2);`);
   } else {
+    replace('  public boxKeyLanding?:', `  public boxMouseEffectAnchor(): {x:number;y:number;width:number} {
+    const viewport = this.getViewportTransform();
+    return {x:(viewport.offsetX+(this.mouseBaseX+this.mouseOffsetX)*viewport.uniformScale)/this.canvas.width,
+      y:(viewport.offsetY+(this.mouseBaseY+this.mouseOffsetY+this.deskHopY*1.35)*viewport.uniformScale)/this.canvas.height,
+      width:37*viewport.uniformScale/this.canvas.width};
+  }
+  public boxKeyLanding?:`);
     replace('  public boxKeyLanding?:', `  private boxPendingLandings: { x: number; y: number; at: number }[] = [];
   private boxQueueLanding(x: number, y: number): void {
     if (this.boxPendingLandings.length >= 32) this.boxPendingLandings.shift();

@@ -20,5 +20,8 @@ fn main() {
         println!("cargo:rustc-env=TAURI_CONFIG={config}");
     }
 
-    tauri_build::build()
+    // Modern compatibility enables layered child windows on Explorer's desktop.
+    // This declares supported OS behavior; it adds no runtime dependency.
+    let windows=tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows-app.manifest"));
+    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows)).expect("Tauri build failed");
 }

@@ -62,6 +62,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             DataRoot = account is null ? Path.Combine(root, "desktop") : Path.Combine(root, "accounts", Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(account)))[..24]);
             Directory.CreateDirectory(DataRoot);
             DeleteInputActivity(DataRoot);
+            SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, "open-appearance-settings.request"));
             string ownerPath = Path.Combine(root, "legacy-owner.json");
             if (account is not null && !File.Exists(ownerPath))
             {

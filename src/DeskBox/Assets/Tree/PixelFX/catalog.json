@@ -1,0 +1,173 @@
+{
+  "revision": "5294518ce7c72e48b6100a744596e0acf57f2826",
+  "effects": {
+    "weather/fireflies": {
+      "file": "weather-fireflies.png",
+      "width": 320,
+      "height": 180,
+      "columns": 11,
+      "frames": 180,
+      "fps": 15,
+      "duration": 12,
+      "loop": true,
+      "origin": [
+        160,
+        170
+      ]
+    },
+    "weather/shooting-stars": {
+      "file": "weather-shooting-stars.png",
+      "width": 320,
+      "height": 180,
+      "columns": 10,
+      "frames": 150,
+      "fps": 15,
+      "duration": 10,
+      "loop": true,
+      "origin": [
+        160,
+        180
+      ]
+    },
+    "weather/god-rays": {
+      "file": "weather-god-rays.png",
+      "width": 320,
+      "height": 180,
+      "columns": 10,
+      "frames": 150,
+      "fps": 15,
+      "duration": 10,
+      "loop": true,
+      "origin": [
+        160,
+        170
+      ]
+    },
+    "weather/falling-leaves": {
+      "file": "weather-falling-leaves.png",
+      "width": 320,
+      "height": 180,
+      "columns": 10,
+      "frames": 150,
+      "fps": 15,
+      "duration": 10,
+      "loop": true,
+      "origin": [
+        160,
+        170
+      ]
+    },
+    "weather/cherry-blossoms": {
+      "file": "weather-cherry-blossoms.png",
+      "width": 320,
+      "height": 180,
+      "columns": 10,
+      "frames": 150,
+      "fps": 15,
+      "duration": 10,
+      "loop": true,
+      "origin": [
+        160,
+        170
+      ]
+    },
+    "weather/storm": {
+      "file": "weather-storm.png",
+      "width": 320,
+      "height": 180,
+      "columns": 10,
+      "frames": 150,
+      "fps": 15,
+      "duration": 10,
+      "loop": true,
+      "origin": [
+        160,
+        170
+      ]
+    },
+    "weather/snow": {
+      "file": "weather-snow.png",
+      "width": 320,
+      "height": 180,
+      "columns": 11,
+      "frames": 180,
+      "fps": 15,
+      "duration": 12,
+      "loop": true,
+      "origin": [
+        160,
+        170
+      ]
+    },
+    "holy/feather-burst": {
+      "file": "holy-feather-burst.png",
+      "width": 160,
+      "height": 160,
+      "columns": 7,
+      "frames": 46,
+      "fps": 15,
+      "duration": 3,
+      "loop": false,
+      "origin": [
+        80,
+        60
+      ]
+    },
+    "spawn/coin-drop": {
+      "file": "spawn-coin-drop.png",
+      "width": 160,
+      "height": 88,
+      "columns": 6,
+      "frames": 46,
+      "fps": 15,
+      "duration": 3,
+      "loop": false,
+      "origin": [
+        80,
+        78
+      ]
+    },
+    "critters/frog": {
+      "file": "critters-frog.png",
+      "width": 112,
+      "height": 88,
+      "columns": 6,
+      "frames": 39,
+      "fps": 15,
+      "duration": 2.6,
+      "loop": true,
+      "origin": [
+        56,
+        80
+      ]
+    },
+    "critters/ghost": {
+      "file": "critters-ghost.png",
+      "width": 96,
+      "height": 100,
+      "columns": 7,
+      "frames": 36,
+      "fps": 15,
+      "duration": 2.4,
+      "loop": true,
+      "origin": [
+        48,
+        90
+      ]
+    },
+    "critters/butterfly": {
+      "file": "critters-butterfly.png",
+      "width": 128,
+      "height": 88,
+      "columns": 6,
+      "frames": 48,
+      "fps": 15,
+      "duration": 3.2,
+      "loop": true,
+      "origin": [
+        64,
+        44
+      ]
+    }
+  }
+}

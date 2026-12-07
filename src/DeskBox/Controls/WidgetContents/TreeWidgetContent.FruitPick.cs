@@ -12,12 +12,12 @@ public sealed partial class TreeWidgetContent
 {
     private readonly List<FruitPickVisual> _fruitPickVisuals = [];
 
-    private FruitPickVisual? BeginFruitPickVisual(long pendingId, int index, ImageSource source)
+    private FruitPickVisual? BeginFruitPickVisual(FruitOnTreeGroup group, int index, ImageSource source)
     {
         if (_disposed || !_visible || index < 0)
             return null;
 
-        (double x, double y) = TreeIllustrationLayout.FruitPositionAt(App.Current.FruitService.OnTreeGroups.ElementAtOrDefault(index)?.PositionIndex ?? index);
+        (double x, double y) = TreeIllustrationLayout.FruitPositionAt(group.PositionIndex);
         var glowScale = new ScaleTransform { ScaleX = .55, ScaleY = .55 };
         var glow = new Ellipse
         {
@@ -65,7 +65,7 @@ public sealed partial class TreeWidgetContent
         Canvas.SetTop(reward, y - 2);
 
         UIElement? original = index < _fruitLayer.Children.Count ? _fruitLayer.Children[index] : null;
-        var visual = new FruitPickVisual(pendingId, index, original, fruit, fruitScale,
+        var visual = new FruitPickVisual(group.Id, index, original, fruit, fruitScale,
             glow, glowScale, sparkle, reward, rewardRise, y);
         _fruitPickLayer.Children.Add(glow);
         _fruitPickLayer.Children.Add(fruit);
@@ -73,6 +73,8 @@ public sealed partial class TreeWidgetContent
         _fruitPickLayer.Children.Add(reward);
         _fruitPickVisuals.Add(visual);
         if (original is not null) original.Opacity = 0;
+        PlayTreePixelEffect("spawn/coin-drop", x + 12,
+            y + 14 + TreeIllustrationLayout.TreeVerticalOffset, .85);
         return visual;
     }
 

@@ -47,7 +47,7 @@ DeskBox 1.5.5 已进入发版准备阶段。下方 [GitHub Releases](https://git
 - [DeskBox 1.5.5 x64 安装包](https://github.com/Tianyu199509/DeskBox/releases/download/v1.5.5/DeskBox_Setup_1.5.5_x64.exe)，推荐大多数 Intel 和 AMD 电脑使用。
 - [DeskBox 1.5.5 ARM64 安装包](https://github.com/Tianyu199509/DeskBox/releases/download/v1.5.5/DeskBox_Setup_1.5.5_arm64.exe)，推荐骁龙、Surface Pro X 等 Windows on ARM 电脑使用。
 
-两个安装包都是 Full Native AOT 构建，并内置对应架构的私有 Windows App Runtime 2.4，可离线安装，不需要另外下载 .NET 10 或 Windows App Runtime。
+后续默认提供联网安装包：主程序保留 Full Native AOT；安装程序检测 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，缺少时自动下载安装，无需用户手动安装环境。安装包不再携带这些运行环境，首次补齐环境需要联网。
 
 每个安装包都提供同名的 `.sha256` 校验文件。安装包目前尚未进行 Authenticode 签名，介意者请在运行前核对哈希。
 
@@ -205,7 +205,7 @@ DeskBox 不要求注册账号，也不依赖云同步。格子配置、待办、
 
 - 天气数据来自 MSN 天气或 Open-Meteo。
 - 更新检查访问 DeskBox 更新服务或 GitHub Releases。
-- DeskBox 1.4.8 及后续 Full 安装包内置匹配架构的 Windows App Runtime；更早的直发安装器会在缺少运行时时联网下载。
+- 默认联网安装器在缺少 .NET 10 Desktop Runtime、Windows App Runtime 2.4 或 WebView2 时自动下载并安装；已有环境直接复用。
 - 从浏览器拖入远程链接时，只有确认导入的内容会被下载。
 
 胶囊隐私选项只是在收起状态下隐藏部分文字，属于展示控制，并不等同于文件加密。
@@ -214,7 +214,7 @@ DeskBox 不要求注册账号，也不依赖云同步。格子配置、待办、
 
 - Windows 10 21H2（build 19044）或更高版本；Windows 11 22H2 或更高版本可获得完整视觉效果。
 - 与安装包匹配的 x64 或 ARM64 处理器。
-- Windows App Runtime 2.4。DeskBox 1.4.8 及后续 Full 安装包内置匹配架构的专用运行时，Native AOT 版本不再需要单独的 .NET 10 运行时。
+- Windows App Runtime 2.4、WebView2，以及辅助程序使用的 .NET 10 Desktop Runtime；安装程序自动检测并补齐。
 
 Windows 10 会自动降级不受系统支持的材质、圆角和部分动画；文件同步、拖放与格子核心功能仍按兼容基线验证。
 
@@ -247,7 +247,7 @@ DeskBox 使用 Inno Setup 安装器，默认安装到当前用户目录。覆盖
 
 ### 为什么安装时可能需要联网？
 
-当前已发布的 1.4.7 及更早直发安装包可能会在缺少 Windows App Runtime 时联网下载。从 1.4.8 开始，标准命名的 x64、ARM64 Full 安装包会内置匹配架构的专用运行时，可在离线电脑上安装；Native AOT 版本不需要单独的 .NET 运行时。
+后续直发安装包默认采用联网安装：检查匹配架构的 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，缺少时自动下载安装，已有环境直接复用。主程序仍为 Native AOT；锦鲤壁纸等辅助进程使用系统共享的 .NET 运行时。安装包不携带运行环境，首次补齐环境需要联网。离线完整包仅在明确需要时单独制作。
 
 ### 关闭功能格子会删除内容吗？
 
@@ -265,18 +265,18 @@ dotnet test .\DeskBox.Tests\DeskBox.Tests.csproj --configuration Debug --no-rest
 dotnet build .\src\DeskBox\DeskBox.csproj --configuration Debug --no-restore -p:Platform=x64 -v:minimal
 ```
 
-`scripts\publish-aot-retail.ps1` 是正式零售产物的权威入口，它会生成 Full Native AOT 载荷、内置 Windows App Runtime、编译对应架构的 Rust DLL、生成升级清单并校验产物：
+`scripts\publish-aot-retail.ps1` 是正式零售产物的权威入口，默认生成联网安装载荷：保留 Full Native AOT 主程序、使用共享运行时的辅助进程，编译对应架构的 Rust DLL，生成升级清单并校验不携带运行环境：
 
 ```powershell
 .\scripts\publish-aot-retail.ps1 -Platform x64
 .\scripts\publish-aot-retail.ps1 -Platform ARM64
 ```
 
-发布结果同时满足 .NET Native AOT 与 Windows App SDK 自包含要求。不要用裸 `dotnet publish` 替代这个脚本，安装器需要脚本生成的 `DeskBox.InstallManifest.txt` 才能安全清理旧载荷：
+不要用裸 `dotnet publish` 替代这个脚本，安装器需要脚本生成的 `DeskBox.InstallManifest.txt` 才能安全清理旧载荷。使用联网安装器入口，编译前会再次检查载荷中没有运行环境：
 
 ```powershell
-ISCC.exe /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=1 /DMyAppReleaseDir=..\.artifacts\aot-retail\win-x64\publish .\installer\DeskBox.iss
-ISCC.exe /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=1 /DMyAppReleaseDir=..\.artifacts\aot-retail\win-arm64\publish .\installer\DeskBox.arm64.iss
+.\scripts\build-online-installer.ps1 -Platform x64 -PublishDirectory .\.artifacts\aot-retail\win-x64\publish -OutputDirectory .\Output
+.\scripts\build-online-installer.ps1 -Platform ARM64 -PublishDirectory .\.artifacts\aot-retail\win-arm64\publish -OutputDirectory .\Output
 ```
 
 预期输出：

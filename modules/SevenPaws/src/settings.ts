@@ -9,6 +9,8 @@ import { resolveAppearance } from './pet/kuroAppearance';
 import { createAppearanceDraft, editAppearanceDraft, copyAppearanceDraft, updateAppearanceDraft } from './appearanceDraft';
 import { defaultSettings } from './defaults';
 import type { AppSettings, CustomCat } from './types';
+import { onRuntime, performPetAction, togglePause } from './runtimeBridge';
+import { runtimePaused, type PetEmotion } from './runtimePolicy';
 
 const native = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -93,12 +95,28 @@ function patchSettings(patch: Partial<AppSettings>) {
   return queue;
 }
 function buildDesktop() {
+  const actions=document.createElement('div');actions.className='interaction-actions';
+  for(const [emotion,title] of [['happy','开心'],['angry','生气'],['boop','点鼻子'],['chin','挠下巴'],['dizzy','晕乎乎'],['sleep','睡觉'],['wake','叫醒'],['callName','叫名字']] as const) {
+    const button=document.createElement('button');button.textContent=title;button.dataset.emotion=emotion;
+    button.onclick=()=>void (native?performPetAction(emotion):Promise.resolve(preview?.performLocal(emotion as PetEmotion))).then(()=>status('已播放互动动作')).catch(error=>status(String(error)));
+    actions.append(button);
+  }
+  $('interactionActions').append(actions);
+  $('pausePet').onclick=()=>void togglePause().catch(error=>status(String(error)));
+  const unsubscribe=onRuntime(current=>{
+    $('pausePet').textContent=current.manual?'恢复小猫':'暂停小猫';
+    $('runtimeStatus').textContent=[runtimePaused(current)?'已暂停':'正在陪伴', current.manual?'手动暂停':'',current.locked?'已锁屏':'',current.displaySleeping?'屏幕已关闭':'',current.suspended?'系统休眠':'',native&&!current.monitoring?'系统通知未就绪':'',settings.pauseHotkey!==false?(current.hotkeyAvailable?'Alt + Shift + P 可用':native?'暂停快捷键不可用或被占用':'预览不注册全局快捷键'):'暂停快捷键已关闭'].filter(Boolean).join(' · ');
+    for(const button of actions.querySelectorAll('button'))button.disabled=runtimePaused(current);
+    preview?.setInputEnabled(!runtimePaused(current));
+  });
+  window.addEventListener('beforeunload',unsubscribe,{once:true});
   for(const [key,title,min,max,step] of [['scale','桌面大小',.1,1.5,.05],['opacity','不透明度',.1,1,.05],['sleepMinutes','入睡等待（分钟，0 为关闭）',0,120,1]] as const) {
     const label=document.createElement('label');label.className='range-row';const span=document.createElement('span');span.textContent=title;const out=document.createElement('output');out.dataset.desktopOutput=key;span.append(out);
     const input=document.createElement('input');input.type='range';input.min=String(min);input.max=String(max);input.step=String(step);input.dataset.setting=key;input.oninput=()=>void patchSettings({[key]:Number(input.value)});label.append(span,input);$('desktopRanges').append(label);
   }
-  const label=document.createElement('label');label.textContent='键盘布局';const select=document.createElement('select');select.dataset.setting='keyboardLayout';select.add(option('65','65 键'));select.add(option('104','104 键'));select.onchange=()=>void patchSettings({keyboardLayout:select.value as '65'|'104'});label.append(select);$('desktopSelects').append(label);
-  for(const [key,title] of [['alwaysOnTop','始终置顶'],['clickThroughLocked','锁定穿透（Alt 解锁）'],['privacyMode','隐私输入'],['leftMouse','鼠标在左侧'],['purrPet','抚摸声音'],['purrSleep','睡眠声音'],['idleActions','闲时动作'],['showKeyLabels','按键提示'],['reminderEnabled','定时提醒']] as const) {
+  const label=document.createElement('label');label.textContent='键盘布局';const select=document.createElement('select');select.dataset.setting='keyboardLayout';select.add(option('65','65 键'));select.add(option('87','87 键（TKL）'));select.add(option('98','98 键（紧凑）'));select.add(option('104','104 键'));select.onchange=()=>void patchSettings({keyboardLayout:select.value as AppSettings['keyboardLayout']});label.append(select);$('desktopSelects').append(label);
+  const performanceLabel=document.createElement('label');performanceLabel.textContent='渲染帧率';const fps=document.createElement('select');fps.dataset.setting='frameRate';fps.add(option('auto','自动（多人共享预算）'));fps.add(option('30','省电 · 30 帧'));fps.add(option('60','流畅 · 60 帧'));fps.onchange=()=>void patchSettings({frameRate:fps.value as 'auto'|'30'|'60'});performanceLabel.append(fps);$('desktopSelects').append(performanceLabel);
+  for(const [key,title] of [['alwaysOnTop','始终置顶'],['clickThroughLocked','锁定穿透（Alt 解锁）'],['pauseHotkey','Alt + Shift + P 暂停快捷键'],['privacyMode','隐私输入'],['leftMouse','鼠标在左侧'],['purrPet','抚摸声音'],['purrSleep','睡眠声音'],['idleActions','闲时动作'],['showKeyLabels','按键提示'],['reminderEnabled','定时提醒']] as const) {
     const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.dataset.setting=key;input.onchange=()=>void patchSettings({[key]:input.checked});label.append(input,document.createTextNode(title));$('desktopToggles').append(label);
   }
   for(const [key,title,type] of [['reminderText','提醒文字','text'],['reminderIntervalMinutes','提醒间隔（分钟）','number']] as const) {

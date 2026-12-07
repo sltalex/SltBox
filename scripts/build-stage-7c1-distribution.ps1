@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory)]
     [ValidateSet("x64", "ARM64")]
@@ -151,8 +151,8 @@ $directRetailSummary = Get-Content -LiteralPath $directRetailSummaryPath -Raw |
 if ($directRetailSummary.productProfile -ne "retail" -or
     $directRetailSummary.deploymentProfile -ne "full" -or
     -not [bool]$directRetailSummary.selfContained -or
-    -not [bool]$directRetailSummary.windowsAppSdkSelfContained -or
-    $null -eq $directRetailSummary.windowsAppRuntimeInsightsResource -or
+    [bool]$directRetailSummary.windowsAppSdkSelfContained -or
+    $directRetailSummary.dependencyMode -ne "online" -or
     [bool]$directRetailSummary.smokeHarnessEnabled) {
     throw "The Direct installer payload is not a smoke-free Full Native AOT retail build."
 }
@@ -175,19 +175,11 @@ $directRequiredFiles = @(
     "DeskBox.ThumbnailProxy.exe",
     "deskbox_native.dll",
     "EverythingSdk.dll",
-    "Microsoft.UI.Input.dll",
-    "Microsoft.ui.xaml.dll",
-    "Microsoft.WindowsAppRuntime.dll",
-    "Microsoft.WindowsAppRuntime.Insights.Resource.dll",
     "ThirdParty/Everything/LICENSE.txt",
     "DeskBox.pri",
     "DeskBox.InstallManifest.txt",
     "TemperatureProbe/DeskBox.TemperatureProbe.exe",
-    "TemperatureProbe/LibreHardwareMonitorLib.dll",
-    "TemperatureProbe/coreclr.dll",
-    "TemperatureProbe/clrjit.dll",
-    "TemperatureProbe/hostfxr.dll",
-    "TemperatureProbe/hostpolicy.dll"
+    "TemperatureProbe/LibreHardwareMonitorLib.dll"
 )
 $missingDirectFiles = @($directRequiredFiles | Where-Object { $directFiles -notcontains $_ })
 $directForbiddenPatterns = @(
@@ -195,7 +187,7 @@ $directForbiddenPatterns = @(
     '(^|/)DeskBox\.dll$',
     '(^|/)DeskBox\.deps\.json$',
     '(^|/)DeskBox\.runtimeconfig\.json$',
-    '^(?!(?:TemperatureProbe|MoYuHost)/)(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\.dll$',
+    '^(?:[^/]+/)*(?:coreclr|clrjit|hostfxr|hostpolicy)\.dll$',
     '(^|/)Assets/Store/',
     'store-assets-html'
 )
@@ -224,13 +216,10 @@ $thumbnailProxyMachine = Get-PeMachine -Path (
     Join-Path $directPublishDirectory "DeskBox.ThumbnailProxy.exe")
 $everythingSdkMachine = Get-PeMachine -Path (
     Join-Path $directPublishDirectory "EverythingSdk.dll")
-$windowsAppRuntimeInsightsMachine = Get-PeMachine -Path (
-    Join-Path $directPublishDirectory "Microsoft.WindowsAppRuntime.Insights.Resource.dll")
 if ($deskBoxMachine -ne $expectedMachine -or
     $updaterMachine -ne $expectedMachine -or
     $thumbnailProxyMachine -ne $expectedMachine -or
-    $everythingSdkMachine -ne $expectedMachine -or
-    $windowsAppRuntimeInsightsMachine -ne $expectedMachine) {
+    $everythingSdkMachine -ne $expectedMachine) {
     throw "The Direct AOT executable architecture does not match $Platform."
 }
 
@@ -289,7 +278,7 @@ $installerOutputBaseName = "{0}_{1}_{2}" -f `
 $innoCompiler = Get-InnoCompilerPath
 $innoLogPath = Join-Path $OutputDirectory "inno-compile.log"
 Write-Host "Compiling the Direct Full Native AOT installer with '$innoCompiler'..." -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot "build-bundled-runtime-installer.ps1") `
+& (Join-Path $PSScriptRoot "build-online-installer.ps1") `
     -PublishDirectory $directPublishDirectory -OutputDirectory $installerOutputDirectory `
     -Platform $Platform -InnoCompiler $innoCompiler 2>&1 | Tee-Object -FilePath $innoLogPath | Out-Host
 
@@ -377,7 +366,6 @@ $summary = [ordered]@{
         executableMachine = "0x$($deskBoxMachine.ToString('X4'))"
         updaterMachine = "0x$($updaterMachine.ToString('X4'))"
         thumbnailProxyMachine = "0x$($thumbnailProxyMachine.ToString('X4'))"
-        windowsAppRuntimeInsightsMachine = "0x$($windowsAppRuntimeInsightsMachine.ToString('X4'))"
         rustNative = $nativeContract
         crtLinkage = "Static"
         vcRuntimeImports = $vcImports
@@ -387,11 +375,11 @@ $summary = [ordered]@{
             sha256 = Get-FileSha256 -Path $installer.FullName
             signatureStatus = $installerSignature.Status.ToString()
             nativeAotDefine = $true
-            bundledRuntimeDefine = $true
+            bundledRuntimeDefine = $false
             selfContained = $true
-            windowsAppSdkSelfContained = $true
-            dotNetRuntimeDependencySkipped = $true
-            windowsAppRuntimeDependencySkipped = $true
+            windowsAppSdkSelfContained = $false
+            dotNetRuntimeDependencySkipped = $false
+            windowsAppRuntimeDependencySkipped = $false
             installManifest = $directRetailSummary.installManifest
             staleRuntimeCleanup = "manifest-difference"
         }

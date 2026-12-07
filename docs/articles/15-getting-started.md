@@ -43,9 +43,10 @@ Microsoft Store 渠道由商店负责安装和更新。两个渠道的核心功�
 
 ## 安装过程
 
-Direct 安装包是 Full Native AOT 构建，内置匹配架构的私有 Windows App Runtime，不需要联网下载 .NET 10 或 Windows App Runtime。安装器仍会先检查目标电脑
+Direct 安装包保留 Full Native AOT 主程序，默认采用联网安装，不携带运行环境。安装器检查目标电脑的 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2：
 
 - 依赖已经存在，直接跳过，避免重复安装。
+- 缺少依赖时，自动从微软下载安装，验证签名并确认安装成功，无需手动安装环境。
 - DeskBox 正在运行，先关闭进程，再替换文件。
 
 这种方式可以控制安装包体积，也避免每次升级重复安装相同运行时。

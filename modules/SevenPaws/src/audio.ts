@@ -7,6 +7,16 @@ class CatAudio {
   private source: AudioBufferSourceNode | null = null;
   private loading: Promise<void> | null = null;
   private current = 0;
+  private suspended = false;
+
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    if (suspended) {
+      this.setPurrIntensity(0);
+      this.source?.stop(); this.source = null;
+      if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {});
+    }
+  }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -14,7 +24,7 @@ class CatAudio {
   }
 
   private ensureGraph(): boolean {
-    if (!this.enabled) return false;
+    if (!this.enabled || this.suspended) return false;
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
@@ -65,7 +75,7 @@ class CatAudio {
   }
 
   setPurrIntensity(intensity: number): void {
-    const target = this.enabled ? Math.max(0, Math.min(1, intensity)) : 0;
+    const target = this.enabled && !this.suspended ? Math.max(0, Math.min(1, intensity)) : 0;
     if (target <= 0.01 && !this.graphReady) return;
     if (Math.abs(target - this.current) < 0.005) return;
     this.current = target;

@@ -2,6 +2,10 @@ import { createFrame, clearFrame, createFx, composite, type Effect } from '../..
 import { effectPalette } from '../effectPalette';
 import * as hitSpark from '../../vendor/pixelfx/src/fx/impacts/hit-spark.js';
 import * as fireflies from '../../vendor/pixelfx/src/fx/weather/fireflies.js';
+import { FxLayer } from './fxLayer';
+import { groundSlam } from './effectCatalog';
+import { CritterLayer } from './critterLayer';
+import { mouseImpactRect,type MouseAnchor } from './critterMotion';
 
 /** Transparent, bounded PixelFX overlay. Positions are normalized within this cat's canvas. */
 export class PixelPetEffects {
@@ -24,13 +28,19 @@ export class PixelPetEffects {
   private disposed = false;
   private raf = 0;
   private last = 0;
+  private frameCap = 30;
   private totalHits = 0;
+  private readonly critters: CritterLayer;
+  private readonly mouseEffects: FxLayer;
+  private cursor = '';
   private readonly motionChanged = () => { this.clearHits(); this.last = 0; this.schedule(); };
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(private readonly host: HTMLElement,private readonly mouseAnchor:()=>MouseAnchor) {
+    this.critters = new CritterLayer(host,mouseAnchor);
+    this.mouseEffects = new FxLayer(host);
     this.canvas.className = 'pet-pixel-effects';
     this.canvas.setAttribute('aria-hidden', 'true');
-    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;image-rendering:pixelated';
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;image-rendering:pixelated';
     this.ctx = this.canvas.getContext('2d')!;
     this.scratchCtx = this.scratch.getContext('2d')!;
     host.append(this.canvas);
@@ -38,7 +48,10 @@ export class PixelPetEffects {
     this.resize();
   }
 
-  setEquipment(effect: string | string[] = '', impact = '', palettes?: Record<string, string[]>) {
+  setEquipment(effect: string | string[] = '', impact = '', palettes?: Record<string, string[]>, counts?:Record<string,number>, cursor='') {
+    const equipped = Array.isArray(effect) ? effect : [effect];
+    this.critters.setEquipment(equipped,counts);
+    if(cursor!==this.cursor){this.cursor=cursor;this.mouseEffects.clear();}
     const hasFlies = Array.isArray(effect) ? effect.includes('fireflies') : effect === 'fireflies';
     const flyPalette = effectPalette('fireflies', palettes);
     const flyKey = JSON.stringify(flyPalette);
@@ -74,6 +87,9 @@ export class PixelPetEffects {
   }
 
   setPaused(paused: boolean) {
+    this.critters.setPaused(paused);
+    this.mouseEffects.setPaused(paused);
+    if(paused)this.mouseEffects.clear();
     if (this.paused === paused) return;
     this.paused = paused; this.clearHits(); this.last = 0;
     if (paused) { cancelAnimationFrame(this.raf); this.raf = 0; }
@@ -81,6 +97,11 @@ export class PixelPetEffects {
   }
 
   clearHits() { this.hits.length = 0; this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); }
+  setFrameCap(cap: number) { this.frameCap = Math.max(10, Math.min(30, cap));this.critters.setFrameCap(cap); }
+  mouseDown() {
+    if(this.cursor!=='ground_slam'||this.paused||this.disposed||document.hidden)return;
+    this.mouseEffects.play(groundSlam,mouseImpactRect(this.mouseAnchor(),this.host.clientWidth/Math.max(1,this.host.clientHeight)));
+  }
 
   private schedule() {
     if (this.disposed || this.paused || document.hidden || this.raf) return;
@@ -91,7 +112,7 @@ export class PixelPetEffects {
   private draw = (now: number) => {
     this.raf = 0;
     if (this.paused || this.disposed || document.hidden) { this.last = 0; return; }
-    if (this.last && now - this.last < 1000 / 30) { this.schedule(); return; }
+    if (this.last && now - this.last < 1000 / this.frameCap - 1) { this.schedule(); return; }
     const dt = this.last ? Math.min(.05, (now - this.last) / 1000) : 0;
     this.last = now;
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -117,6 +138,7 @@ export class PixelPetEffects {
   };
 
   destroy() {
+    this.critters.destroy();this.mouseEffects.destroy();
     this.disposed = true; cancelAnimationFrame(this.raf);
     this.reduced.removeEventListener('change', this.motionChanged);
     this.hits.length = 0; this.flies = undefined; this.canvas.remove();

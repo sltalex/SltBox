@@ -5,6 +5,8 @@ const
   DotNetRuntimeInstallerName = 'windowsdesktop-runtime-10.0.9-win-x64.exe';
   WindowsAppRuntimeUrl = 'https://aka.ms/windowsappsdk/2.4/2.4.0/windowsappruntimeinstall-x64.exe';
   WindowsAppRuntimeFallbackUrl = 'https://download.microsoft.com/download/097dbd99-ea76-49de-994b-eb935c72dcf1/WindowsAppRuntimeInstall-x64.exe';
+  WebView2RuntimeUrl = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
+  WebView2RuntimeInstallerName = 'MicrosoftEdgeWebview2Setup.exe';
   WindowsAppRuntimeInstallerName = 'WindowsAppRuntimeInstall-x64.exe';
 
 var
@@ -13,6 +15,8 @@ var
   ShouldInstallDotNetRuntime: Boolean;
   ShouldInstallWindowsAppRuntime: Boolean;
   DependenciesPrepared: Boolean;
+  ShouldInstallWebView2: Boolean;
+  RuntimeProbeExtracted: Boolean;
 
 function IsMajorVersion(Value: string; ExpectedMajor: Integer): Boolean;
 var
@@ -110,25 +114,30 @@ end;
 function IsWindowsAppRuntime24Installed: Boolean;
 var
   ResultCode: Integer;
+  Parameters: String;
 begin
-  Result :=
-    Exec(
-      ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -ExecutionPolicy Bypass -Command "$pkg = Get-AppxPackage -Name Microsoft.WindowsAppRuntime.2 -ErrorAction SilentlyContinue | Where-Object { $_.Architecture -eq ''X64'' -and [version]$_.Version -ge [version]''2.4.0.0'' } | Select-Object -First 1; if (-not $pkg) { $pkg = Get-AppxPackage -AllUsers -Name Microsoft.WindowsAppRuntime.2 -ErrorAction SilentlyContinue | Where-Object { $_.Architecture -eq ''X64'' -and [version]$_.Version -ge [version]''2.4.0.0'' } | Select-Object -First 1 }; if ($pkg) { exit 0 } exit 1"',
-      '',
-      SW_HIDE,
-      ewWaitUntilTerminated,
-      ResultCode) and
-    (ResultCode = 0);
+  // Probe the complete startup contract as the user who will launch DeskBox.
+  // AllUsers inventory can accept another user's registration or omit DDLM.
+  if not RuntimeProbeExtracted then
+  begin
+    ExtractTemporaryFile('check-windows-app-runtime.ps1');
+    ExtractTemporaryFile('DeskBox.RuntimeBootstrap.dll');
+    RuntimeProbeExtracted := True;
+  end;
+  Parameters := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{tmp}\check-windows-app-runtime.ps1') + '" -BootstrapPath "' +
+    ExpandConstant('{tmp}\DeskBox.RuntimeBootstrap.dll') + '"';
+  Result := ExecAsOriginalUser(
+    ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+  Log('DeskBox original-user runtime bootstrap check: exit=' + IntToStr(ResultCode));
 end;
 
 procedure DetectDeskBoxDependencies;
 begin
-#if DeskBoxNativeAot
-  ShouldInstallDotNetRuntime := False;
-#else
+  // Managed helpers need Desktop Runtime even when the main program is AOT.
   ShouldInstallDotNetRuntime := not IsDotNet10RuntimeInstalled;
-#endif
+  ShouldInstallWebView2 := not HasDeskBoxWebView2Runtime;
   ShouldInstallWindowsAppRuntime := not IsWindowsAppRuntime24Installed;
 
   Log('DeskBox dependency check: dotnet10Missing=' + IntToStr(Integer(ShouldInstallDotNetRuntime)));
@@ -144,7 +153,7 @@ begin
   for Attempt := 1 to 10 do
   begin
     DetectDeskBoxDependencies;
-    if not (ShouldInstallDotNetRuntime or ShouldInstallWindowsAppRuntime) then
+    if not (ShouldInstallDotNetRuntime or ShouldInstallWindowsAppRuntime or ShouldInstallWebView2) then
       Exit;
 
     Sleep(1000);
@@ -204,7 +213,7 @@ var
 begin
   Result := True;
 
-  if not (ShouldInstallDotNetRuntime or ShouldInstallWindowsAppRuntime) then
+  if not (ShouldInstallDotNetRuntime or ShouldInstallWindowsAppRuntime or ShouldInstallWebView2) then
     Exit;
 
   DependencyDownloadPage.Show;
@@ -240,9 +249,31 @@ begin
         Exit;
       end;
     end;
+    if ShouldInstallWebView2 then
+    begin
+      DependencyDownloadPage.Msg1Label.Caption := 'WebView2 Runtime';
+      if not DownloadDependencyWithProgress('WebView2 Runtime', WebView2RuntimeUrl,
+        WebView2RuntimeUrl, WebView2RuntimeInstallerName, ErrorMessage) then
+      begin
+        SuppressibleMsgBox(ErrorMessage, mbCriticalError, MB_OK, IDOK);
+        Result := False;
+        Exit;
+      end;
+    end;
   finally
     DependencyDownloadPage.Hide;
   end;
+end;
+
+function VerifyMicrosoftDependency(InstallerPath: String): Boolean;
+var
+  ResultCode: Integer;
+  Command: String;
+begin
+  StringChangeEx(InstallerPath, '''', '''''', True);
+  Command := '-NoLogo -NoProfile -NonInteractive -Command "$s=Get-AuthenticodeSignature -LiteralPath ''' + InstallerPath + '''; if($s.Status -eq ''Valid'' -and $s.SignerCertificate.Subject -match ''O=Microsoft Corporation(?:,|$)''){exit 0}; exit 1"';
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Command, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
 function InstallDownloadedDependency(
@@ -264,7 +295,20 @@ begin
     FmtMessage(ExpandConstant('{cm:InstallingDependency}'), [DisplayName]),
     '');
 
-  if not ShellExec('runas', InstallerPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  if not VerifyMicrosoftDependency(InstallerPath) then
+  begin
+    SuppressibleMsgBox('Microsoft runtime signature verification failed.', mbCriticalError, MB_OK, IDOK);
+    Exit;
+  end;
+
+  // Windows App Runtime MSIX/DDLM registration must belong to the original
+  // interactive user, even when Setup itself is elevated under another account.
+  if FileName = WindowsAppRuntimeInstallerName then
+    Result := ExecAsOriginalUser(InstallerPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+  else
+    Result := ShellExec('runas', InstallerPath, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log(DisplayName + ' installer exit=' + IntToStr(ResultCode));
+  if not Result then
   begin
     SuppressibleMsgBox(
       FmtMessage(ExpandConstant('{cm:DependencyInstallStartFailed}'), [DisplayName]),
@@ -274,6 +318,7 @@ begin
     Exit;
   end;
 
+  Result := False;
   if (ResultCode = 3010) or (ResultCode = 1641) then
   begin
     NeedsRestart := True;
@@ -311,6 +356,8 @@ begin
   if ShouldInstallWindowsAppRuntime then
     StepCount := StepCount + 1;
 
+  if ShouldInstallWebView2 then StepCount := StepCount + 1;
+
   if StepCount = 0 then
     Exit;
 
@@ -347,6 +394,16 @@ begin
         Exit;
       end;
     end;
+    if ShouldInstallWebView2 then
+    begin
+      Step := Step + 1;
+      if not InstallDownloadedDependency('WebView2 Runtime', WebView2RuntimeInstallerName,
+        '/silent /install', Step, StepCount, NeedsRestart) then
+      begin
+        Result := False;
+        Exit;
+      end;
+    end;
   finally
     DependencyInstallPage.Hide;
   end;
@@ -362,7 +419,7 @@ end;
 function PrepareDeskBoxDependencies(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-#if DeskBoxBundledRuntime
+#if Int(DeskBoxBundledRuntime)
   NeedsRestart := False;
   Result := PrepareDeskBoxWebView2(NeedsRestart);
   if Result <> '' then Exit;
@@ -395,7 +452,7 @@ begin
   end;
 
   WaitForDeskBoxDependencies;
-  if ShouldInstallDotNetRuntime or ShouldInstallWindowsAppRuntime then
+  if ShouldInstallDotNetRuntime or ShouldInstallWindowsAppRuntime or ShouldInstallWebView2 then
   begin
     Result := ExpandConstant('{cm:DependencyVerificationFailed}');
     Exit;

@@ -35,6 +35,7 @@ fn valid_activity(activity: &Value) -> bool {
 
 #[tauri::command]
 pub fn set_social_activity(window: tauri::WebviewWindow, activity: Value) -> Result<(), String> {
+    if crate::runtime::paused() { return Err("小猫已暂停。".into()); }
     if window.label() != "main" || std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_none() {
         return Err("只能由 Box 的本机小猫同步动作。".into());
     }
@@ -174,12 +175,8 @@ pub fn submit_social(command: Value) -> Result<(), String> {
 #[tauri::command]
 pub async fn open_social(app: AppHandle) -> Result<(),String> {
     if std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_some() {
-        let root = app_data_dir();
-        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-        let temp = root.join("open-box-settings.tmp");
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
-        std::fs::write(&temp, timestamp.to_string()).map_err(|e| e.to_string())?;
-        std::fs::rename(temp, root.join("open-box-settings.request")).map_err(|e| e.to_string())?;
+        crate::settings_navigation::request_box_settings(&app_data_dir(),timestamp)?;
         return Ok(());
     }
     if let Some(win)=app.get_webview_window("social") { let _=win.show(); let _=win.set_focus(); return Ok(()); }
@@ -197,6 +194,7 @@ pub fn start(app: AppHandle) {
             std::thread::sleep(Duration::from_secs(1));
             let data=snapshot();
             let age = snapshot_age().map(|age| age.as_secs_f64()).unwrap_or(20.0);
+            crate::desktop_pickups::update(&app,&data,age);
             if !has_active_visit(&data, age) { let _ = std::fs::remove_file(app_data_dir().join("input-activity.json")); }
             let visitor_count = incoming_visitor_count(&data, age);
             let id = incoming_visit_key(&data, age);
@@ -214,6 +212,8 @@ pub fn start(app: AppHandle) {
                     if let Ok(win)=built {
                         let _=win.set_ignore_cursor_events(true);
                         position_visit(&app, &win, visitor_count);
+                        #[cfg(windows)]
+                        crate::windows_zorder::hide_from_taskbar(&win);
                         let _=win.show();
                         active=id;
                     }

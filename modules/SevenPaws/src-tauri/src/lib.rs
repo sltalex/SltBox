@@ -2,8 +2,11 @@
 
 mod cats;
 mod social;
+mod settings_navigation;
+mod desktop_pickups;
 mod config;
 mod input_hook;
+mod runtime;
 mod keymap;
 #[cfg(target_os = "macos")]
 mod keymap_macos;
@@ -30,6 +33,10 @@ use tauri::{
 
 pub const BASE_WIDTH: f64 = 660.0;
 pub const BASE_HEIGHT: f64 = 480.0;
+pub const BASE_WIDTH_87: f64 = 680.0;
+pub const BASE_HEIGHT_87: f64 = 520.0;
+pub const BASE_WIDTH_98: f64 = 700.0;
+pub const BASE_HEIGHT_98: f64 = 520.0;
 pub const BASE_WIDTH_104: f64 = 740.0;
 pub const BASE_HEIGHT_104: f64 = 520.0;
 pub const SETTINGS_WIDTH: f64 = 920.0;
@@ -132,10 +139,11 @@ fn acquire_single_instance(retry_until_available: bool) -> Option<SingleInstance
 }
 
 fn base_dimensions(layout: &str) -> (f64, f64) {
-    if layout == "104" {
-        (BASE_WIDTH_104, BASE_HEIGHT_104)
-    } else {
-        (BASE_WIDTH, BASE_HEIGHT)
+    match layout {
+        "87" => (BASE_WIDTH_87, BASE_HEIGHT_87),
+        "98" => (BASE_WIDTH_98, BASE_HEIGHT_98),
+        "104" => (BASE_WIDTH_104, BASE_HEIGHT_104),
+        _ => (BASE_WIDTH, BASE_HEIGHT),
     }
 }
 
@@ -348,6 +356,7 @@ fn start_hit_test_loop(
             thread::sleep(Duration::from_millis(sleep_ms));
 
             social::update_guest_hit_test(&app);
+            desktop_pickups::update_hit_test(&app);
 
             let Some(win) = app.get_webview_window("main") else {
                 sleep_ms = 120;
@@ -463,6 +472,8 @@ fn update_settings(
     s.scale = patch.scale;
     s.opacity = patch.opacity;
     s.render_mode = patch.render_mode;
+    s.frame_rate = patch.frame_rate;
+    s.pause_hotkey = patch.pause_hotkey;
     s.always_on_top = patch.always_on_top;
     s.click_through_locked = patch.click_through_locked;
     s.purr_pet = patch.purr_pet;
@@ -734,6 +745,14 @@ pub(crate) fn close_settings_if_clicked_outside(app: &AppHandle) {
 }
 
 pub(crate) fn show_settings_window(app: &AppHandle) {
+    if std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_some() {
+        let _=settings_navigation::request_box_settings(&config::app_data_dir(),now_millis()/1000);
+        return;
+    }
+    show_appearance_window(app);
+}
+
+fn show_appearance_window(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         let Ok(_guard) = SETTINGS_CREATE_LOCK.try_lock() else {
@@ -744,6 +763,8 @@ pub(crate) fn show_settings_window(app: &AppHandle) {
 }
 
 fn show_and_place_settings_window(app: &AppHandle, win: &WebviewWindow) {
+    #[cfg(windows)]
+    windows_zorder::hide_from_taskbar(win);
     #[cfg(target_os = "macos")]
     let _ = macos_window::configure_spaces(win);
     #[cfg(not(all(windows, feature = "win7")))]
@@ -775,7 +796,7 @@ fn show_settings_window_blocking(app: &AppHandle) {
         "settings",
         tauri::WebviewUrl::App("settings.html".into()),
     )
-    .title("喵咪设置")
+    .title("猫咪外观设置")
     .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
     .resizable(false)
     .decorations(false)
@@ -1081,6 +1102,9 @@ fn start_storage_watcher(
         let mut last_cats = file_mtime(&cats::cats_path());
         loop {
             thread::sleep(Duration::from_millis(400));
+            if settings_navigation::take_appearance_request(&config::app_data_dir(),now_millis()/1000) {
+                show_appearance_window(&app);
+            }
             let now_cats = file_mtime(&cats::cats_path());
             if now_cats != last_cats {
                 last_cats = now_cats;
@@ -1292,6 +1316,7 @@ fn run_inner(_restarting: bool) {
             }
 
             if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_skip_taskbar(true);
                 #[cfg(target_os = "macos")]
                 macos_window::configure_spaces(&win)?;
                 #[cfg(all(windows, feature = "win7"))]
@@ -1321,6 +1346,8 @@ fn run_inner(_restarting: bool) {
                     let _ = win.show();
                     win7::force_tool_window(&win);
                 }
+                #[cfg(windows)]
+                windows_zorder::hide_from_taskbar(&win);
             } else {
                 #[cfg(all(windows, feature = "win7"))]
                 win7::debug_log("setup:main_window_missing");
@@ -1328,6 +1355,7 @@ fn run_inner(_restarting: bool) {
 
             tray::setup_tray(&handle, settings_setup.clone())?;
             input_hook::start_global_hooks(handle.clone(), settings_setup.clone());
+            runtime::start(handle.clone(), settings_setup.clone());
             #[cfg(windows)]
             windows_zorder::start_guard(handle.clone(), settings_setup.clone(), drag_setup.clone());
             start_hit_test_loop(
@@ -1343,8 +1371,12 @@ fn run_inner(_restarting: bool) {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            runtime::get_pet_runtime,
+            runtime::toggle_pet_pause,
+            runtime::pet_local_action,
             social::get_social,
             social::submit_social,
+            desktop_pickups::set_pickup_regions,
             social::set_social_activity,
             social::open_social,
             is_deskbox_managed,
@@ -1388,6 +1420,30 @@ fn is_deskbox_managed() -> bool {
 mod tests {
     use super::{cursor_to_window_pixels, point_in_rect};
     use tauri::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn compact_keyboard_selection_survives_reload_and_uses_intermediate_width() {
+        for layout in ["65", "87", "98", "104"] {
+            let mut settings = super::config::AppSettings::default();
+            settings.keyboard_layout = layout.into();
+            settings.normalize();
+            let json = serde_json::to_string(&settings).unwrap();
+            let mut loaded: super::config::AppSettings = serde_json::from_str(&json).unwrap();
+            loaded.normalize();
+            assert_eq!(loaded.keyboard_layout, layout);
+        }
+        let compact = super::base_dimensions("98");
+        let tkl = super::base_dimensions("87");
+        assert!(super::base_dimensions("65").0 < tkl.0);
+        assert!(tkl.0 < compact.0);
+        assert_eq!(tkl.1, compact.1);
+        assert!(compact.0 < super::base_dimensions("104").0);
+        assert_eq!(compact.1, super::base_dimensions("104").1);
+        let mut invalid = super::config::AppSettings::default();
+        invalid.keyboard_layout = "unknown".into();
+        invalid.normalize();
+        assert_eq!(invalid.keyboard_layout, "65");
+    }
 
     #[test]
     fn hit_regions_keep_all_six_cats_and_reject_non_finite_rectangles() {

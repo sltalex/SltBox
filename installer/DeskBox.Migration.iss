@@ -4,7 +4,7 @@ const
 
 function PrepareDeskBoxDependencies(var NeedsRestart: Boolean): string; forward;
 
-#if DeskBoxBundledRuntime
+#if Int(DeskBoxNativeAot) || Int(DeskBoxBundledRuntime)
 function QuoteDeskBoxCleanupArgument(Value: string): string;
 begin
   Result := '"' + Value + '"';

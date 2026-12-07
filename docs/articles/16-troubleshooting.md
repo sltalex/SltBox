@@ -31,9 +31,9 @@ product_scope: "current-worktree"
 
 ## 安装器需要下载运行时
 
-当前的 Direct 安装包是 Full Native AOT 构建，内置匹配架构的 Windows App Runtime，正常情况下不需要联网下载 .NET 或运行时组件。
+Direct 安装包默认采用联网安装，主程序仍为 Full Native AOT。安装器会检查 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，缺少时自动下载安装，已有环境直接复用。
 
-如果使用的是早期的精简安装包，缺少依赖时需要联网下载。下载失败时检查网络、代理、防火墙和系统时间，也可以从微软官方渠道先安装对应架构的运行时，再重新运行 DeskBox 安装包。
+首次补齐依赖需要联网。下载失败时检查网络、代理、防火墙和系统时间，也可以从微软官方渠道先安装对应架构的运行时，再重新运行 DeskBox 安装包。安装器会验证下载文件的微软签名，依赖未安装成功时不会继续安装应用。
 
 ## 文件拖不进格子
 

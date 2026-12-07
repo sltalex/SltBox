@@ -1,10 +1,12 @@
-#if DeskBoxBundledRuntime
+#if Int(DeskBoxBundledRuntime)
 #ifndef DeskBoxWebView2Installer
   #error Bundled installers must include the signed WebView2 offline installer. Use scripts/build-bundled-runtime-installer.ps1.
 #endif
 
 [Files]
 Source: "{#DeskBoxWebView2Installer}"; DestName: "DeskBox.WebView2RuntimeSetup.exe"; Flags: dontcopy
+
+#endif
 
 [Code]
 function HasDeskBoxWebView2Runtime: Boolean;
@@ -19,6 +21,7 @@ begin
       Result := (Version <> '') and (Version <> '0.0.0.0');
 end;
 
+#if Int(DeskBoxBundledRuntime)
 function PrepareDeskBoxWebView2(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;

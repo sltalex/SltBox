@@ -126,6 +126,14 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
         let mut last_mouse_xy: Option<(i32, i32)> = None;
 
         while let Ok(msg) = rx.recv() {
+            // Keep Alt unlock tracking alive while suppressing all animation/social input.
+            if let RawHookMsg::KeyDown { vk, .. } | RawHookMsg::KeyUp { vk, .. } = &msg {
+                if is_alt_vk(*vk) { ALT_HELD.store(matches!(&msg, RawHookMsg::KeyDown { .. }), Ordering::Relaxed); }
+            }
+            if crate::runtime::paused() {
+                pressed.fill(false);
+                continue;
+            }
             match msg {
                 RawHookMsg::KeyDown {
                     vk,
@@ -197,6 +205,7 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
                     }
                 }
                 RawHookMsg::MouseDown(btn) => {
+                    emit_current_cursor(&app);
                     crate::close_settings_if_clicked_outside(&app);
                     let _ = app.emit(
                         "cat-input",
@@ -249,6 +258,17 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
     std::thread::spawn(run_windows_hook_loop);
     #[cfg(target_os = "macos")]
     std::thread::spawn(move || run_macos_hook_loop(mac_app));
+}
+
+fn emit_current_cursor(app: &AppHandle) {
+    #[cfg(windows)]
+    let position = crate::cursor_pos();
+    #[cfg(not(windows))]
+    let position = Some((0, 0));
+    if let Some((x, y)) = position {
+        let (nx, ny) = normalize_window_point(app, x, y);
+        let _ = app.emit("cat-input", CatInput::MouseMoved { nx, ny });
+    }
 }
 
 #[cfg(windows)]
@@ -329,6 +349,14 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: usize, lparam: isiz
         if let Some(tx) = HOOK_TX.get() {
             match msg {
                 WM_MOUSEMOVE => {
+                    // Bound high-polling mice before allocating/enqueuing IPC work.
+                    static CLOCK: OnceLock<Instant> = OnceLock::new();
+                    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let now = CLOCK.get_or_init(Instant::now).elapsed().as_millis() as u64 + 33;
+                    if crate::runtime::paused() || LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+                        |last| (now.saturating_sub(last) >= 33).then_some(now)).is_err() {
+                        return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+                    }
                     let _ = tx.send(RawHookMsg::MouseMoved {
                         x: ms.pt.x,
                         y: ms.pt.y,

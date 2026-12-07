@@ -96,6 +96,9 @@ public static class ServiceRegistry
             new WildlifeService(
                 sp.GetRequiredService<IAuthSession>(),
                 sp.GetRequiredService<IAuthenticatedAccountApi>()));
+        services.AddSingleton<TreeFruitPickQueue>(sp => new TreeFruitPickQueue(
+            sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<FruitService>(),
+            token => sp.GetRequiredService<TreeCloudSyncService>().SyncProgressNowAsync(token)));
         services.AddSingleton<CloudBackupService>(sp =>
             new CloudBackupService(
                 sp.GetRequiredService<DeskBoxDataBackupService>(),

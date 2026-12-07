@@ -131,6 +131,24 @@ const KEYS_104 = [
   K('NumpadDecimal', '.', NUM_X + 2, 5.25, 1),
 ];
 
+// Match the compact 98-key geometry used by the Kuro 2D/3D renderer on Win7 too.
+const KEYS_98 = KEYS_104.filter(k => !['PrintScreen', 'ScrollLock', 'Pause', 'Home', 'End', 'ContextMenu'].includes(k.code)).map(k => {
+  const spec = { ...k };
+  if (['Insert', 'Delete', 'PageUp', 'PageDown'].includes(k.code)) {
+    spec.rowY = 0;
+    spec.uStart = 15.5 + ['Insert', 'Delete', 'PageUp', 'PageDown'].indexOf(k.code);
+  } else if (k.code.startsWith('Numpad') || k.code === 'NumLock') spec.uStart -= NUM_X - 15.5;
+  if (k.code === 'ShiftRight') spec.uWidth = 1.75;
+  if (k.code === 'AltRight') Object.assign(spec, { uStart: 10, uWidth: 1 });
+  if (k.code === 'MetaRight') Object.assign(spec, { label: 'Fn', uStart: 11, uWidth: 1 });
+  if (k.code === 'ControlRight') Object.assign(spec, { uStart: 12, uWidth: 1 });
+  if (k.code === 'ArrowUp') spec.uStart = 14.25;
+  if (k.code === 'ArrowLeft') spec.uStart = 13.25;
+  if (k.code === 'ArrowDown') spec.uStart = 14.25;
+  if (k.code === 'ArrowRight') spec.uStart = 15.25;
+  if (k.code === 'Numpad0') Object.assign(spec, { uStart: 16.5, uWidth: 1 });
+  return spec;
+});
 const LAYOUTS = {};
 const legendText = spec => {
   if (spec.code === 'Space') return '';
@@ -141,7 +159,7 @@ const legendText = spec => {
   return ({ Backspace: 'Back', Tab: 'Tab', CapsLock: 'Caps', Enter: 'Enter', NumpadEnter: 'Enter', ContextMenu: 'Menu' })[spec.code] || spec.label;
 };
 // All printed legends share one atlas; the caps keep their existing input and paw coordinates.
-const legendLabels = [...new Set([...specsFromRows(ROWS), ...KEYS_104].map(legendText).filter(Boolean))];
+const legendLabels = [...new Set([...specsFromRows(ROWS), ...KEYS_98, ...KEYS_104].map(legendText).filter(Boolean))];
 const legendCanvas = document.createElement('canvas'), LEGEND_CELL = 128, LEGEND_COLUMNS = 16;
 legendCanvas.width = LEGEND_CELL * LEGEND_COLUMNS; legendCanvas.height = LEGEND_CELL * 8;
 const legendContext = legendCanvas.getContext('2d');
@@ -203,6 +221,7 @@ function buildLayout(id, totalUnits, totalRows, specs) {
   return layout;
 }
 buildLayout('65', 15, 5, specsFromRows(ROWS));
+buildLayout('98', 19.5, 6.25, KEYS_98);
 buildLayout('104', 22.7, 6.25, KEYS_104);
 let activeLayout = LAYOUTS['65'];
 let board = activeLayout.group;
@@ -210,6 +229,7 @@ let keys = activeLayout.keys;
 let MOUSE_AT = activeLayout.mouseAt.clone();
 let showKeyboard = true, showMouse = true;
 LAYOUTS['104'].group.visible = false;
+LAYOUTS['98'].group.visible = false;
 /* ---------- keyboard landing bursts ---------- */
 const keyImpacts = new THREE.Group(); keyImpacts.name = 'keyboard-impacts'; keyImpacts.renderOrder = 10; scene.add(keyImpacts);
 const impactTexture = star => {
@@ -304,7 +324,7 @@ function setHanded(leftMouse) {
   MOUSE_AT.copy(activeLayout.mouseAt);
 }
 function applyLayout(id) {
-  const next = id === '104' ? LAYOUTS['104'] : LAYOUTS['65'];
+  const next = LAYOUTS[id] || LAYOUTS['65'];
   if (next === activeLayout) { next.group.visible = !visitPose && showKeyboard; return; }
   clearKeyImpacts(true);
   [...S.down.keys()].forEach(keyUp);

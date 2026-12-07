@@ -1,5 +1,6 @@
 import * as THREE from './three.module.min.js';
 import { createTreeMap } from './tree-map.js';
+import { createTreePixelEffects } from './pixel-effects.js';
 
 // Coordinates are the native 260 x 260 scene, including the 50px tree offset.
 // C# supplies fruit locations, animal trajectories and decoration transforms.
@@ -48,6 +49,7 @@ let wildlifeKey = '';
 let decorationKey = '';
 let weatherKey = '';
 let animal = null;
+let wildlifeEffectOrigin = null;
 let clock = 0;
 let animalStart = 0;
 let request = 0;
@@ -240,7 +242,7 @@ function makeFruits(items) {
       item.y + 82, 24, 28, 10, true);
     object.position.copy(fruits.worldToLocal(treeAttachment(item.x, item.y, surfaces).point));
     object.userData = { type: 'fruit', index: item.index, pendingId: String(item.pendingId || '0') };
-    object.material.opacity = item.picking ? .35 : 1;
+    object.material.opacity = item.picking ? 0 : 1;
     object.userData.disabled = !!item.picking;
     const label = document.createElement('canvas');
     label.width = 384; label.height = 96;
@@ -257,7 +259,7 @@ function makeFruits(items) {
     badge.position.set(0, -.52, .03);
     badge.renderOrder = object.renderOrder + 1;
     badge.userData = { ...object.userData };
-    badge.material.opacity = item.picking ? .35 : 1;
+    badge.material.opacity = item.picking ? 0 : 1;
     object.add(badge);
   }
 }
@@ -303,55 +305,26 @@ function makeDecorations(items) {
 }
 function makeWeather(condition, isDay) {
   clear(weather);
-  sunlight.intensity = isDay ? 3 : .75;
-  ambient.intensity = isDay ? 2.1 : 1.2;
-  if (condition === 'Clear') {
-    const object = mesh(weather, new THREE.SphereGeometry(12, 12, 8), isDay ? 0xffd579 : 0xd7e5ee, 222, 32, -10);
-    if (isDay) {
-      for (let i = 0; i < 8; i++) {
-        const ray = mesh(weather, new THREE.BoxGeometry(2, 7, 1), 0xf8cf6b,
-          222 + Math.cos(i * Math.PI / 4) * 20, 32 + Math.sin(i * Math.PI / 4) * 20, -11);
-        ray.rotation.z = Math.PI / 2 - i * Math.PI / 4;
-      }
-    } else object.scale.x = .8;
+  if (condition === 'Clear' && isDay) {
+    mesh(weather, new THREE.SphereGeometry(12, 12, 8), 0xffd579, 222, 32, -10);
+    for (let i = 0; i < 8; i++) {
+      const ray = mesh(weather, new THREE.BoxGeometry(2, 7, 1), 0xf8cf6b,
+        222 + Math.cos(i * Math.PI / 4) * 20, 32 + Math.sin(i * Math.PI / 4) * 20, -11);
+      ray.rotation.z = Math.PI / 2 - i * Math.PI / 4;
+    }
   }
-  if (['Cloudy', 'Drizzle', 'Rain', 'Snow', 'Thunderstorm'].includes(condition)) {
-    const dark = ['Rain', 'Thunderstorm'].includes(condition);
+  if (condition === 'Cloudy') {
     for (let i = 0; i < 6; i++) {
-      const cloud = mesh(weather, new THREE.IcosahedronGeometry(1, 1), dark ? 0x899da8 : 0xe9f1ee,
+      const cloud = mesh(weather, new THREE.IcosahedronGeometry(1, 1), 0xe9f1ee,
         32 + i * 36, 25 + (i % 3) * 7, -20);
       cloud.scale.set(20, 8 + (i % 2) * 4, 6);
     }
   }
-  if (condition === 'Fog') {
-    for (let i = 0; i < 3; i++) {
-      const fog = mesh(weather, new THREE.PlaneGeometry(230, 20), 0xe2ede9, 130, 80 + i * 64, 100);
-      fog.material.transparent = true;
-      fog.material.opacity = .24;
-    }
-  }
-  const snow = condition === 'Snow';
-  const count = snow ? 24 : condition === 'Drizzle' ? 9 : ['Rain', 'Thunderstorm'].includes(condition) ? 28 : 0;
-  for (let i = 0; i < count; i++) {
-    const drop = mesh(weather, snow ? new THREE.SphereGeometry(1.7, 5, 4) : new THREE.BoxGeometry(.9, 9, .9),
-      snow ? 0xffffff : 0x91cbe7, (i * 79 + 11) % W, (i * 43 + 9) % H, 110);
-    drop.userData.drop = true;
-  }
-  if (snow) mesh(weather, new THREE.SphereGeometry(1, 24, 8), 0xe5f2f4, 130, 238, 20).scale.set(94, 6, 30);
-  if (condition === 'Thunderstorm') {
-    const bolt = mesh(weather, new THREE.ConeGeometry(5, 24, 3), 0xffed97, 204, 62, 100);
-    bolt.rotation.z = -.3;
-  }
+  sunlight.intensity = isDay ? 3 : .75;
+  ambient.intensity = isDay ? 2.1 : 1.2;
+  pixelEffects.setWeather(condition, isDay);
 }
-function makeLeaves(value) {
-  clear(leaves);
-  if (value < 3) return;
-  for (let i = 0; i < (value === 3 ? 2 : 3); i++) {
-    const leaf = mesh(leaves, new THREE.IcosahedronGeometry(1, 0), 0xb9cb76, 90 + i * 30, 170, 40);
-    leaf.scale.set(3, 1.3, .6);
-    leaf.userData.phase = i * 2.1;
-  }
-}
+function makeLeaves() { clear(leaves); }
 function sampleMotion(item, elapsed, enabled) {
   const frames = item.frames || [];
   if (!frames.length) return { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 };
@@ -384,18 +357,7 @@ function updateAnimation() {
     animal.material.opacity = motion.opacity * (item.capturing ? .35 : 1);
     animal.userData.disabled = !!item.capturing;
   }
-  const snow = state.weather === 'Snow';
-  weather.children.forEach(object => {
-    if (!object.userData.drop) return;
-    const i = weather.children.indexOf(object);
-    object.position.y = H - ((clock * (snow ? 11 : 95) + i * 43) % H);
-  });
-  leaves.visible = animationEnabled && !['Rain', 'Snow', 'Thunderstorm'].includes(state.weather);
-  leaves.children.forEach((leaf, i) => {
-    const phase = (clock + leaf.userData.phase) % 10;
-    leaf.position.set(90 + i * 30 + Math.sin(phase) * 15, 100 - phase * 9, 40);
-    leaf.rotation.z = phase;
-  });
+  pixelEffects.update(clock);
 }
 function render(time) {
   request = 0;
@@ -453,12 +415,14 @@ function setSceneState(next) {
 }
 function setVisibility(value) {
   visible = !!value;
+  if (!visible) pixelEffects.clearBursts();
   lastFrame = 0;
   if (!visible && request) { cancelAnimationFrame(request); request = 0; }
   if (visible) requestRender();
 }
 function setAnimationEnabled(value) {
   animationEnabled = !!value;
+  if (!animationEnabled) pixelEffects.clearBursts();
   lastFrame = 0;
   requestRender();
 }
@@ -492,7 +456,10 @@ function tapAtNormalized(x, y) {
   const rect = canvas.getBoundingClientRect();
   const hit = hitTest({ clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height });
   if (hit?.type === 'fruit') report({ type: 'fruitTapped', index: hit.index, pendingId: hit.pendingId });
-  if (hit?.type === 'wildlife') report({ type: 'wildlifeTapped', encounterId: hit.encounterId });
+  if (hit?.type === 'wildlife') {
+    wildlifeEffectOrigin = { x: animal.position.x, y: H - animal.position.y };
+    report({ type: 'wildlifeTapped', encounterId: hit.encounterId });
+  }
 }
 let drag = null;
 canvas.addEventListener('pointerdown', event => {
@@ -540,6 +507,7 @@ window.addEventListener('pagehide', () => {
   clear(weather); clear(leaves); clear(ground); clear(map.world);
   textures.forEach(map => map.dispose());
   textures.clear();
+  pixelEffects.dispose();
   renderer.dispose();
 });
 window.addEventListener('error', event => fail(event.error || event.message));
@@ -554,6 +522,13 @@ window.DeskBoxTree3D = {
   setVisibility: guarded(setVisibility),
   setAnimationEnabled: guarded(setAnimationEnabled),
   resetScene: guarded(resetScene),
+  playPixelEffect: guarded((id,x,y,scale)=>{
+    if(visible && animationEnabled && [x,y,scale].every(Number.isFinite)) {
+      const origin = id === 'holy/feather-burst' ? wildlifeEffectOrigin : null;
+      pixelEffects.play(id,origin?.x ?? x,origin?.y ?? y,scale);
+      if (origin) wildlifeEffectOrigin = null;
+    }
+  }),
   enableFrameTransport: guarded(() => { frameTransport = true; requestRender(); }),
   acknowledgeFrame: () => { framePending = false; if (frameDirty) requestRender(); },
   tapAtNormalized: guarded(tapAtNormalized),
@@ -562,6 +537,7 @@ window.DeskBoxTree3D = {
   zoomBy: guarded(steps=>{ if(visible) map.zoomBy(steps); }),
   resetView: guarded(()=>{ if(visible) map.reset(); })
 };
+const pixelEffects = await createTreePixelEffects(scene, camera, requestRender);
 const map = createTreeMap(scene, camera, requestRender);
 new ResizeObserver(resize).observe(document.documentElement);
 makeTree(1);

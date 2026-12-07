@@ -141,6 +141,12 @@ internal sealed partial class Tree3DView : UserControl, IDisposable
         if (_ready) Post($"window.DeskBoxTree3D.setAnimationEnabled({Boolean(enabled)})");
     }
 
+    internal void PlayPixelEffect(string id, double x, double y, double scale)
+    {
+        if (!_visible || !_animationEnabled || (id != "holy/feather-burst" && id != "spawn/coin-drop")) return;
+        Post(FormattableString.Invariant($"window.DeskBoxTree3D.playPixelEffect('{id}',{x},{y},{scale})"));
+    }
+
     private static string Boolean(bool value) => value ? "true" : "false";
 
     private void NavigationStarting(WebView2 sender, CoreWebView2NavigationStartingEventArgs args)

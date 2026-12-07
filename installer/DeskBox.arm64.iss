@@ -2,11 +2,11 @@
 ; 零售安装包由 scripts\build-stage-7c1-distribution.ps1 -Platform ARM64 产出（Full Native AOT 载荷）。
 ; 载荷必须由 ..\scripts\publish-aot-retail.ps1 -Platform ARM64 生成，
 ; 以便同时生成 DeskBox.InstallManifest.txt。手动编译示例：
-; ISCC /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=1 /DMyAppReleaseDir=<publish 目录> DeskBox.arm64.iss
+; ISCC /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=0 /DMyAppReleaseDir=<publish 目录> DeskBox.arm64.iss
 
 #define MyAppName "SltBox"
-#define MyAppVersion "2026120401"
-#define MyAppVersionInfo "2026.12.4.1"
+#define MyAppVersion "2026120701"
+#define MyAppVersionInfo "2026.12.7.1"
 #define MyAppPublisher "sltalex"
 #define MyAppExeName "DeskBox.exe"
 #define MyAppOutputBaseName "SltBox_Setup"
@@ -29,10 +29,10 @@ AppId={{5E052824-3456-427E-9759-3BCAE078A1D3}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-#if DeskBoxBundledRuntime
+#if Int(DeskBoxBundledRuntime)
 AppComments=Native AOT build with private Windows App Runtime components for offline installation.
 #elif DeskBoxNativeAot
-AppComments=Native AOT build; Windows App Runtime is installed when missing.
+AppComments=Native AOT build; missing .NET Desktop, Windows App Runtime and WebView2 are downloaded and installed automatically.
 #else
 AppComments={cm:RuntimeDependencyComment}
 #endif
@@ -63,7 +63,7 @@ CloseApplications=force
 CloseApplicationsFilter={#MyAppExeName}
 RestartApplications=no
 OutputDir=..\Output
-#if DeskBoxBundledRuntime
+#if Int(DeskBoxBundledRuntime)
 OutputBaseFilename={#MyAppOutputBaseName}_{#MyAppVersion}_arm64
 #else
 OutputBaseFilename={#MyAppOutputBaseName}_{#MyAppVersion}_arm64{#MyAppPackageSuffix}
@@ -231,7 +231,11 @@ Type: files; Name: "{autodesktop}\{#MyAppName}.lnk"; Tasks: desktopicon
 Type: files; Name: "{autostartup}\{#MyAppName}.lnk"
 
 [Files]
-#if DeskBoxBundledRuntime
+#if !Int(DeskBoxBundledRuntime)
+Source: "..\scripts\check-windows-app-runtime.ps1"; Flags: dontcopy
+Source: "{#MyAppReleaseDir}\Microsoft.WindowsAppRuntime.Bootstrap.dll"; DestName: "DeskBox.RuntimeBootstrap.dll"; Flags: dontcopy
+#endif
+#if Int(DeskBoxNativeAot) || Int(DeskBoxBundledRuntime)
 Source: "..\scripts\cleanup-deskbox-install.ps1"; Flags: dontcopy
 Source: "DeskBox.LegacyBundledRuntimeFiles.txt"; Flags: dontcopy
 Source: "{#MyAppReleaseDir}\DeskBox.InstallManifest.txt"; DestDir: "{tmp}"; DestName: "DeskBox.InstallManifest.current.txt"; Flags: ignoreversion deleteafterinstall

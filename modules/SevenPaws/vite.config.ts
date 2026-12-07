@@ -8,6 +8,7 @@ export default defineConfig({
         main: "index.html",
         settings: "settings.html",
         social: "social.html",
+        pickups: "pickups.html",
       },
     },
   },

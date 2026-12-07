@@ -4,6 +4,8 @@ import type { AppSettings, CatInput, CustomCat, PawSide } from "../types";
 import { catAudio } from "../audio";
 import { buildCoatPalette, type CoatPalette } from "./catPalette";
 import type { VisitPose } from "../visitMotion";
+import { onRuntime, onPetAction } from '../runtimeBridge';
+import { runtimePaused } from '../runtimePolicy';
 
 type Region = [number, number, number, number];
 
@@ -15,7 +17,7 @@ export interface RefCatApi {
   tap(side: "Left" | "Right"): void;
   setOptions(options: Record<string, unknown>): void;
   performSocial(kind: string, elapsed: number, side: number): void;
-  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string } | null): void;
+  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string; cursor?: string; effect_counts?:Record<string,number> } | null): void;
   setCustomCoat(coat: CoatPalette): void;
   mouseMoved(): void;
   mouseWheel(delta: number): void;
@@ -25,6 +27,7 @@ export interface RefCatApi {
   headSideAt(clientX: number, clientY: number): number;
   hitRegions(): Region[];
   setPointerNdc(x: number, y: number): void;
+  setGlobalPointer?(x: number, y: number): void;
   setMouseActive(): void;
   nudgeMouse(dx: number, dy: number): void;
   setLayout(layout: string): void;
@@ -48,7 +51,7 @@ export class SevenPawsPet {
   private readonly onRegions: (regions: Region[]) => void;
   private settings: AppSettings;
   private cats: CustomCat[];
-  private layout: "65" | "104";
+  private layout: AppSettings["keyboardLayout"];
   private keys = new Set<string>();
   private buttons = new Set<string>();
   private purrTimer = 0;
@@ -67,6 +70,11 @@ export class SevenPawsPet {
   private visitHidden = false;
   private visitSuspended = false;
   private visitPose: VisitPose | null = null;
+  private runtimeSuspended = false;
+  private destroyed = false;
+  private unsubscribeRuntime = () => {};
+  private unsubscribeActions = () => {};
+  private readonly visibilityChanged = () => this.syncEnabled();
 
   constructor(
     host: HTMLElement,
@@ -75,6 +83,7 @@ export class SevenPawsPet {
     onRegions: (regions: Region[]) => void,
     win7Mode = false,
     private readonly audioOwner = true,
+    localControl = true,
   ) {
     this.win7Mode = win7Mode;
     if (win7Mode && !window.createCat) throw new Error("Reference cat renderer is missing");
@@ -95,6 +104,14 @@ export class SevenPawsPet {
     this.cats = cats;
     this.layout = settings.keyboardLayout;
     this.onRegions = onRegions;
+    this.unsubscribeRuntime = onRuntime(status => {
+      this.runtimeSuspended = runtimePaused(status);
+      this.syncEnabled();
+    });
+    if (localControl) this.unsubscribeActions = onPetAction(emotion => {
+      if (!this.runtimeSuspended && !this.visitHidden && !this.visitSuspended && this.api instanceof KuroCat) this.api.performLocal(emotion);
+    });
+    document.addEventListener('visibilitychange', this.visibilityChanged);
 
     if (this.audioOwner) catAudio.setEnabled(settings.purrPet || settings.purrSleep);
     this.applyOptions(settings);
@@ -104,7 +121,7 @@ export class SevenPawsPet {
 
     this.purrTimer = window.setInterval(() => {
       const state = this.api.state();
-      const target = document.hidden || this.visitHidden || this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
+      const target = document.hidden || this.runtimeSuspended || this.visitHidden || this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
         ? 0.85
         : state === "sleeping" && this.settings.purrSleep
           ? 0.4
@@ -117,7 +134,7 @@ export class SevenPawsPet {
   }
 
   handleInput(ev: CatInput) {
-    if (this.visitSuspended || this.visitPose) return;
+    if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose) return;
     switch (ev.kind) {
       case "keyDown":
         if (ev.repeat) return;
@@ -141,6 +158,14 @@ export class SevenPawsPet {
         if (ev.delta) this.api.mouseWheel(ev.delta);
         break;
       case "mouseMoved": {
+        if (this.api.setGlobalPointer) {
+          const bounds = this.host.getBoundingClientRect();
+          if (bounds.width > 0 && bounds.height > 0) {
+            this.api.setGlobalPointer((ev.nx * window.innerWidth - bounds.left) / bounds.width,
+              (ev.ny * window.innerHeight - bounds.top) / bounds.height);
+          }
+          break;
+        }
         const now = performance.now();
         const dt = this.lastCursorAt ? Math.min(0.1, (now - this.lastCursorAt) / 1000) : 0.016;
         this.lastCursorAt = now;
@@ -220,7 +245,7 @@ export class SevenPawsPet {
     this.visitHidden = hidden;
     this.visitSuspended = suspended;
     this.clearInput();
-    this.api.setInputEnabled(!suspended);
+    this.syncEnabled();
     this.applyOptions(this.settings);
     this.host.style.visibility = hidden ? "hidden" : "";
     if (hidden && this.audioOwner) catAudio.setPurrIntensity(0);
@@ -234,13 +259,20 @@ export class SevenPawsPet {
   }
 
   setVisitView(scale: number) { this.api.setVisitView(scale); }
+  setActorCount(count: number) { if (this.api instanceof KuroCat) this.api.setActorCount(count); }
+
+  private syncEnabled() {
+    this.clearInput();
+    this.api.setInputEnabled(!this.runtimeSuspended && !document.hidden && !this.visitHidden && !this.visitSuspended);
+    if (this.audioOwner) catAudio.setSuspended(this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended);
+  }
 
   performSocial(kind: string, elapsed = 0, side = -1) {
-    if (this.visitSuspended || this.visitPose) return;
+    if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose) return;
     this.api.performSocial(kind, elapsed, side);
   }
 
-  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string } | null) {
+  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string; cursor?: string; effect_counts?:Record<string,number> } | null) {
     this.api.setCare(care);
   }
 
@@ -264,7 +296,7 @@ export class SevenPawsPet {
   }
 
   refreshHitRegions() {
-    requestAnimationFrame(() => this.syncRegions(true));
+    requestAnimationFrame(() => { if (!this.destroyed) this.syncRegions(true); });
   }
 
   press(code: string) {
@@ -276,6 +308,9 @@ export class SevenPawsPet {
   }
 
   destroy() {
+    this.destroyed = true;
+    this.unsubscribeRuntime(); this.unsubscribeActions();
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
     this.api.setAfterRender(null);
     window.clearInterval(this.purrTimer);
     this.api.destroy();

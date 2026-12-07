@@ -35,6 +35,19 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         _name.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) SaveName(); };
         _search.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) Browse(); };
         var root = new StackPanel { Spacing = 8 };
+        var appearance = Action("猫咪外观设置", () =>
+        {
+            try
+            {
+                var local = service.ReadLocalAppearance();
+                service.OpenAppearanceSettings(S(local, "session"));
+                _error = null;
+            }
+            catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
+            { _error = error.Message; _status.Text = error.Message; }
+        });
+        AutomationProperties.SetName(appearance, "猫咪外观设置");
+        var localActions = Actions(); localActions.Children.Add(appearance); root.Children.Add(localActions);
         var status = new Grid { ColumnSpacing = 8 };
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = Star() });
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -276,21 +289,36 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     {
         var wallet = state["account_wallet"];
         _shop.Children.Add(Text(B(wallet, "initialized") ? $"账户金币余额：{N(wallet, "coins")}" : "请先在 Box 水族箱中初始化账户金币钱包。"));
-        var hint = Text("与水族箱、树装饰共用金币；小鱼饭为消耗品，其余商品永久拥有。"); hint.FontSize = 12; hint.Opacity = .7; _shop.Children.Add(hint);
+        var hint = Text("与水族箱、树装饰共用金币；动物可购买多只，设置装备数量后应用，0 为卸下。"); hint.FontSize = 12; hint.Opacity = .7; _shop.Children.Add(hint);
         var categories = CreateTabs("金币商店分类");
         foreach (var (title, category) in new[] { ("食品", "food"), ("玩具", "toy"), ("特效", "effect") })
         {
             var body = new StackPanel { Spacing = 6 };
             var table = Table(body, ("商品", Star(1.1)), ("说明", Star(1.7)), ("金币", new GridLength(64)), ("拥有", new GridLength(44)), ("操作", Star(1.6)));
-            foreach (var item in Rows(state["shop"]).Where(item => (S(item, "kind") == category || category == "effect" && S(item, "kind") == "impact") && S(item, "id") != "bell_badge"))
+            foreach (var item in Rows(state["shop"]).Where(item => (S(item, "kind") == category || category == "effect" && (S(item, "kind") == "impact" || S(item, "kind") == "cursor")) && S(item, "id") != "bell_badge"))
             {
                 string id = S(item, "id"); int owned = N(state["inventory"], id), price = N(item, "price");
                 var actions = Actions();
-                bool canBuy = B(wallet, "initialized") && S(wallet, "currency") == "account_coins" && N(wallet, "coins") >= price && (category == "food" ? owned < 99 : owned == 0);
-                actions.Children.Add(Command(category != "food" && owned > 0 ? "已拥有" : "购买", "buy", new JsonObject { ["item"] = id, ["currency"] = "account_coins" }, canBuy, $"使用 {price} 账户金币购买"));
+                bool repeatable = B(item, "repeatable");
+                bool canBuy = B(wallet, "initialized") && S(wallet, "currency") == "account_coins" && N(wallet, "coins") >= price && (category == "food" || repeatable ? owned < 99 : owned == 0);
+                actions.Children.Add(Command(repeatable && owned > 0 ? "再买一只" : category != "food" && owned > 0 ? "已拥有" : "购买", "buy", new JsonObject { ["item"] = id, ["currency"] = "account_coins" }, canBuy, $"使用 {price} 账户金币购买"));
                 if (owned > 0 && EffectPaletteDefaults.ContainsKey(id))
                     actions.Children.Add(Action("配置", () => TogglePalette(id, me)));
-                if (category == "effect" && owned > 0) actions.Children.Add(Equip(me, S(item, "kind"), id));
+                if (repeatable && owned > 0)
+                {
+                    bool equipped = me["care"]?["effects"] is JsonArray active && active.Any(effect => effect?.GetValue<string>() == id);
+                    var quantity = new NumberBox { Minimum = 0, Maximum = owned, SmallChange = 1,
+                        Value = equipped ? me["care"]?["effect_counts"]?[id]?.GetValue<int>() ?? 1 : 0,
+                        Width = 44, MinWidth = 0, Padding = new Thickness(4),
+                        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden };
+                    AutomationProperties.SetName(quantity, $"{S(item, "name")}装备数量");
+                    var args = new JsonObject { ["slot"] = "effect", ["item"] = id, ["count"] = (int)quantity.Value };
+                    quantity.ValueChanged += (_, _) => args["count"] = double.IsFinite(quantity.Value) ? (int)Math.Clamp(Math.Round(quantity.Value), 0, owned) : 0;
+                    actions.Children.Add(quantity);
+                    actions.Children.Add(Command("应用数量", "equip", args));
+                    actions.Children.Add(Command("卸下", "equip", new JsonObject { ["slot"] = "effect", ["item"] = id, ["count"] = 0 }, equipped));
+                }
+                else if (category == "effect" && owned > 0) actions.Children.Add(Equip(me, S(item, "kind"), id));
                 TableRow(table, Text(S(item, "name")), Text(S(item, "description")), Text(price.ToString()), Text(owned.ToString()), actions);
                 if (owned > 0 && _paletteItem == id) AddPaletteEditor(table, id);
             }
@@ -320,7 +348,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         {
             string id = S(reward, "id"), kind = S(reward, "kind");
             bool unlocked = N(me["care"], "level") >= N(reward, "level") && N(state["inventory"], id) > 0;
-            FrameworkElement action = unlocked ? kind == "action" ? Command("表演", "celebrate") : Equip(me, kind, id) : Text("—");
+            FrameworkElement action = unlocked ? kind == "automatic" ? Text("已自动启用") : kind == "action" ? Command("表演", "celebrate") : Equip(me, kind, id) : Text("—");
             TableRow(table, Text(S(reward, "name")), Text($"Lv.{N(reward, "level")}"), Text(S(reward, "description")), Text(unlocked ? "已解锁" : "未解锁"), action);
         }
         if (table.RowDefinitions.Count == 1) EmptyRow(table, "升级自动获得成长礼物，无需花费金币。");

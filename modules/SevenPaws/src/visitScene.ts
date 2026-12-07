@@ -4,6 +4,10 @@ import { replayVisitActivity, type ActivityPlayback } from "./visitActivity";
 import type { AppSettings, CatInput, CustomCat } from "./types";
 import type { PetProfile, SocialState } from "./socialBridge";
 import { PetAdornments } from "./petAdornments";
+import { FxLayer } from './pet/fxLayer';
+import { transitionEffects } from './pet/effectCatalog';
+import { onRuntime } from './runtimeBridge';
+import { runtimePaused } from './runtimePolicy';
 
 interface Actor {
   id: string;
@@ -13,6 +17,7 @@ interface Actor {
   adornments: PetAdornments;
   appearance: string;
   playback: ActivityPlayback;
+  arrival: FxLayer;
 }
 
 /** Each participant uses the original keyboard pet without a separate visit pose. */
@@ -20,9 +25,12 @@ export class VisitScene {
   private actors: Actor[] = [];
   private destroyed = false;
   private seenEvents = new Set<string>();
+  private paused = false;
+  private stopRuntime: () => void = () => {};
   constructor(private readonly stage: HTMLElement, profiles: PetProfile[], settings: AppSettings, private readonly localId: string,
     cats: CustomCat[], private readonly onRegions: (regions: [number, number, number, number][]) => void = () => {}) {
     stage.classList.add("visit-keyboard-stage");
+    this.stopRuntime=onRuntime(status=>{this.paused=runtimePaused(status);for(const actor of this.actors)actor.arrival.setPaused(this.paused);});
     try { this.update(profiles, settings, cats); }
     catch (error) { this.destroy(); throw error; }
   }
@@ -47,11 +55,22 @@ export class VisitScene {
         const name = document.createElement("div"); name.className = "visit-cat-name";
         layer.append(surface, name);
         this.stage.append(layer);
+        if (!local) { surface.style.visibility='hidden'; name.style.visibility='hidden'; }
         try {
-          actor = { id: profile.user_id, pet: new SevenPawsPet(surface, options, outfit.cats, () => this.syncRegions(), false, false), layer, name, appearance,
+          actor = { id: profile.user_id, pet: new SevenPawsPet(surface, options, outfit.cats, () => this.syncRegions(), false, false, local), layer, name, appearance,
             adornments: new PetAdornments(layer),
+            arrival: new FxLayer(layer),
             playback: { key: "", timers: new Set() } };
           this.actors.push(actor);
+          actor.arrival.setPaused(this.paused);
+          if (!local) {
+            const arriving = actor;
+            arriving.arrival.play(transitionEffects.arrival,[-.4,-.7,1.8,1.8],()=>{
+              if(this.destroyed || !this.actors.includes(arriving))return;
+              surface.style.visibility='';name.style.visibility='';
+              arriving.adornments.update(profile);this.syncRegions();
+            });
+          }
         } catch (error) { layer.remove(); throw error; }
       } else if (actor.appearance !== appearance) {
         actor.pet.applySettings(options, outfit.cats); actor.appearance = appearance;
@@ -59,7 +78,7 @@ export class VisitScene {
       actor.name.textContent = profile.name;
       actor.name.title = profile.name;
       actor.pet.setCare(profile.care ?? null);
-      actor.adornments.update(profile);
+      actor.adornments.update(actor.layer.querySelector<HTMLElement>('.visit-keyboard-pet')?.style.visibility==='hidden' ? null : profile);
       ordered.push(actor);
     }
     this.actors = ordered;
@@ -70,7 +89,7 @@ export class VisitScene {
       const layer = ordered[index].layer;
       if (this.stage.children[index] !== layer) this.stage.insertBefore(layer, this.stage.children[index] ?? null);
     }
-    for (const actor of ordered) actor.pet.refreshHitRegions();
+    for (const actor of ordered) { actor.pet.setActorCount(ordered.length); actor.pet.refreshHitRegions(); }
   }
   async ready() {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -105,14 +124,17 @@ export class VisitScene {
     if (this.seenEvents.size > 200) this.seenEvents = new Set([...this.seenEvents].slice(-100));
   }
   private syncRegions() {
-    if (!this.destroyed) this.onRegions(this.actors.flatMap(actor => actor.pet.hitRegions()));
+    if (!this.destroyed) this.onRegions(this.actors
+      .filter(actor => actor.layer.querySelector<HTMLElement>('.visit-keyboard-pet')?.style.visibility !== 'hidden')
+      .flatMap(actor => actor.pet.hitRegions()));
   }
   private removeActor(actor: Actor) {
     actor.playback.timers.forEach(clearTimeout); actor.playback.timers.clear();
-    actor.adornments.destroy(); actor.pet.destroy(); actor.layer.remove();
+    actor.arrival.destroy(); actor.adornments.destroy(); actor.pet.destroy(); actor.layer.remove();
   }
   destroy() {
     this.destroyed = true;
+    this.stopRuntime();
     this.actors.forEach(actor => this.removeActor(actor)); this.actors = [];
     this.stage.classList.remove("visit-keyboard-stage");
     delete this.stage.dataset.visitCount;

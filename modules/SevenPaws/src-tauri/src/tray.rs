@@ -17,6 +17,7 @@ fn toggle_window(app: &AppHandle) -> bool {
 }
 
 pub fn setup_tray(app: &AppHandle, settings: Arc<Mutex<AppSettings>>) -> tauri::Result<()> {
+    if crate::is_deskbox_managed() { return Ok(()); }
     let initial_visible = crate::main_window_is_visible(app);
     let show_pet = CheckMenuItem::with_id(
         app,

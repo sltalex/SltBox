@@ -9,10 +9,10 @@
     <Product>SltBox</Product>
     <Title>SltBox</Title>
     <Description>SltBox desktop organizer</Description>
-    <Version>2026120401</Version>
-    <AssemblyVersion>2026.12.4.1</AssemblyVersion>
-    <FileVersion>2026.12.4.1</FileVersion>
-    <InformationalVersion>2026120401</InformationalVersion>
+    <Version>2026120701</Version>
+    <AssemblyVersion>2026.12.7.1</AssemblyVersion>
+    <FileVersion>2026.12.7.1</FileVersion>
+    <InformationalVersion>2026120701</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
@@ -52,6 +52,9 @@
     <PublishAot>true</PublishAot>
     <SelfContained>true</SelfContained>
     <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <DeskBoxOnlineDependencies Condition="'$(DeskBoxOnlineDependencies)' == '' and '$(DeskBoxDistribution)' != 'Store'">true</DeskBoxOnlineDependencies>
+    <DeskBoxHelperSelfContained Condition="'$(DeskBoxOnlineDependencies)' == 'true'">false</DeskBoxHelperSelfContained>
+    <DeskBoxHelperSelfContained Condition="'$(DeskBoxHelperSelfContained)' == ''">true</DeskBoxHelperSelfContained>
     <PublishSingleFile>false</PublishSingleFile>
     <PublishTrimmed>true</PublishTrimmed>
     <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
@@ -311,6 +314,7 @@
     <Content Include="..\..\modules\MoYu\assets\pond*runtime.png;..\..\modules\MoYu\assets\pond-*-thumb.jpg;..\..\modules\MoYu\assets\pond-data.js;..\..\modules\MoYu\assets\audio-data.js;..\..\modules\MoYu\assets\drifting-flora.*;..\..\modules\MoYu\assets\lotus-original.png;..\..\modules\MoYu\assets\favicon.svg;..\..\modules\MoYu\assets\ARTWORK.md"
              Link="Assets\MoYu\web\assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\modules\MoYu\assets\audio\SOURCES.md" Link="Assets\MoYu\web\assets\audio\SOURCES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Tree\PixelFX\**\*" Exclude="Assets\Tree\PixelFX\weather-clouds.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Tree\ThreeD\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -414,7 +418,7 @@
           Condition="'$(DesignTimeBuild)' != 'true' and '$(DeskBoxDistribution)' != 'Store' and '$(PublishAot)' != 'true'">
     <MSBuild Projects="..\DeskBox.TemperatureProbe\DeskBox.TemperatureProbe.csproj"
              Targets="Restore;Publish"
-             Properties="Configuration=Release;Platform=AnyCPU;RuntimeIdentifier=$(DeskBoxTemperatureProbeRid);SelfContained=true;PublishDir=$(IntermediateOutputPath)temperature-probe\$(DeskBoxTemperatureProbeRid)\" />
+             Properties="Configuration=Release;Platform=AnyCPU;RuntimeIdentifier=$(DeskBoxTemperatureProbeRid);SelfContained=$(DeskBoxHelperSelfContained);PublishDir=$(IntermediateOutputPath)temperature-probe\$(DeskBoxTemperatureProbeRid)\" />
     <ItemGroup>
       <DeskBoxTemperatureProbePublishedFile Include="$(IntermediateOutputPath)temperature-probe\$(DeskBoxTemperatureProbeRid)\**\*" />
     </ItemGroup>
@@ -602,13 +606,15 @@
     <PropertyGroup>
       <MoYuHostPublishOutput>$([System.IO.Path]::Combine('$(PublishDir)', 'MoYuHost'))\</MoYuHostPublishOutput>
     </PropertyGroup>
-    <!-- The WinForms host carries its own Desktop Runtime, independent of the parent AOT application. -->
+    <!-- Online Direct installs use the shared Desktop Runtime installed by Setup. -->
     <MSBuild Projects="$(MoYuHostProject)" Targets="Restore" RemoveProperties="$(MoYuHostGlobalPropertiesToRemove);OutputPath;AppendTargetFrameworkToOutputPath;AppendRuntimeIdentifierToOutputPath"
-             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=true;PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;PublishDir=$(MoYuHostPublishOutput);MoYuRestoreOnly=true" />
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=$(DeskBoxHelperSelfContained);PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;PublishDir=$(MoYuHostPublishOutput);MoYuRestoreOnly=true" />
     <MSBuild Projects="$(MoYuHostProject)" Targets="Publish" RemoveProperties="$(MoYuHostGlobalPropertiesToRemove);OutputPath;AppendTargetFrameworkToOutputPath;AppendRuntimeIdentifierToOutputPath"
-             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=true;PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;PublishDir=$(MoYuHostPublishOutput)" />
-    <Error Condition="!Exists('$(MoYuHostPublishOutput)DeskBox.MoYuHost.exe') or !Exists('$(MoYuHostPublishOutput)coreclr.dll') or !Exists('$(MoYuHostPublishOutput)hostfxr.dll') or !Exists('$(MoYuHostPublishOutput)System.Windows.Forms.dll')"
+             Properties="Configuration=$(Configuration);MoYuBuildRid=$(MoYuHostRid);SelfContained=$(DeskBoxHelperSelfContained);PublishAot=false;PublishTrimmed=false;PublishSingleFile=false;PublishDir=$(MoYuHostPublishOutput)" />
+    <Error Condition="'$(DeskBoxHelperSelfContained)' == 'true' and (!Exists('$(MoYuHostPublishOutput)DeskBox.MoYuHost.exe') or !Exists('$(MoYuHostPublishOutput)coreclr.dll') or !Exists('$(MoYuHostPublishOutput)hostfxr.dll') or !Exists('$(MoYuHostPublishOutput)System.Windows.Forms.dll'))"
            Text="MoYuHost publish must include its private .NET Desktop Runtime." />
+    <Error Condition="'$(DeskBoxHelperSelfContained)' != 'true' and (!Exists('$(MoYuHostPublishOutput)DeskBox.MoYuHost.exe') or !Exists('$(MoYuHostPublishOutput)DeskBox.MoYuHost.runtimeconfig.json') or Exists('$(MoYuHostPublishOutput)coreclr.dll'))"
+           Text="Online MoYuHost publish must be framework-dependent without a private runtime." />
   </Target>
   <ItemGroup>
     <DesktopMappingInput Include="..\..\native\desktop-mapping\*.cpp;..\..\native\desktop-mapping\*.h;..\..\scripts\build-desktop-mapping.ps1" />

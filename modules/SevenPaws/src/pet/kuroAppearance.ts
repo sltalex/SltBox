@@ -45,10 +45,10 @@ export function keyCodeToVk(code: string): number | undefined {
   if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return 111 + Number(code.slice(1));
   if (/^Numpad[0-9]$/.test(code)) return 96 + Number(code.slice(6));
-  return ({ Space:32, Enter:13, NumpadEnter:13, Backspace:8, Tab:9, Escape:27, ShiftLeft:160, ShiftRight:161,
+  return ({ Space:32, Enter:13, NumpadEnter:0x10d, Backspace:8, Tab:9, Escape:27, ShiftLeft:160, ShiftRight:161,
     ControlLeft:162, ControlRight:163, AltLeft:164, AltRight:165, MetaLeft:91, MetaRight:92, CapsLock:20,
     ArrowLeft:37, ArrowUp:38, ArrowRight:39, ArrowDown:40, Delete:46, Insert:45, Home:36, End:35, PageUp:33, PageDown:34,
     Semicolon:186, Equal:187, Comma:188, Minus:189, Period:190, Slash:191, Backquote:192, BracketLeft:219, Backslash:220,
     BracketRight:221, Quote:222, NumpadMultiply:106, NumpadAdd:107, NumpadSubtract:109, NumpadDecimal:110, NumpadDivide:111,
-    NumLock:144, ScrollLock:145, Pause:19, PrintScreen:44 } as Record<string,number>)[code];
+    NumLock:144, ScrollLock:145, Pause:19, PrintScreen:44, ContextMenu:93 } as Record<string,number>)[code];
 }

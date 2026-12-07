@@ -125,7 +125,8 @@ function renderCare() {
     const r=row(reward.name,`Lv.${reward.level} · ${unlocked?"已解锁":"未解锁"}`);
     const description=document.createElement("p");description.className="hint";description.textContent=reward.description;r.append(description);
     if(unlocked) {
-      if(reward.kind==='action') r.append(button("表演", "celebrate", {}));
+      if(reward.kind==='automatic') { const note=document.createElement('span');note.textContent='已自动启用';r.append(note); }
+      else if(reward.kind==='action') r.append(button("表演", "celebrate", {}));
       else { const equipped=hasEquipment(care,reward.kind,reward.id);r.append(button(equipped?"卸下":"装备","equip",equipmentArgs(care,reward.kind,reward.id),"secondary")); }
     }
     rewards.append(r);
@@ -139,8 +140,8 @@ function renderCare() {
     const description = document.createElement("p"); description.className = "hint"; description.textContent = item.description;
     r.append(description);
     const buttons = document.createElement("div"); buttons.className = "actions";
-    const buy = button(item.kind !== "food" && owned>0 ? "已拥有" : `${item.price} 金币购买`, "buy", {item:item.id,currency:"account_coins"});
-    buy.disabled ||= !wallet?.initialized || wallet.currency!=="account_coins" || wallet.coins<item.price || (item.kind !== "food" && owned>0) || (item.kind==="food" && owned>=99);
+    const buy = button(item.repeatable && owned>0 ? "再买一只" : item.kind !== "food" && owned>0 ? "已拥有" : `${item.price} 金币购买`, "buy", {item:item.id,currency:"account_coins"});
+    buy.disabled ||= !wallet?.initialized || wallet.currency!=="account_coins" || wallet.coins<item.price || (!item.repeatable && item.kind !== "food" && owned>0) || ((item.kind==="food" || !!item.repeatable) && owned>=99);
     buttons.append(buy);
     if (owned > 0 && defaultEffectPalettes[item.id]) {
       const configure=document.createElement("button");configure.textContent="配置";configure.className="secondary";
@@ -148,7 +149,17 @@ function renderCare() {
       configure.onclick=()=>{paletteItem=paletteItem===item.id?"":item.id;if(!paletteDrafts.has(item.id))paletteDrafts.set(item.id,effectPalette(item.id,care.effect_palettes));render(true);};
       buttons.append(configure);
     }
-    if ((item.kind === "badge" || item.kind === "effect" || item.kind === "impact") && owned>0) {
+    if(item.repeatable && owned>0) {
+      const count=document.createElement('input');count.type='number';count.min='0';count.max=String(owned);count.step='1';
+      count.value=String(hasEquipment(care,'effect',item.id)?care.effect_counts?.[item.id]??1:0);
+      count.setAttribute('aria-label',`${item.name}装备数量`);count.className='effect-quantity';
+      const apply=button('应用数量','equip',{});
+      apply.onclick=()=>{const value=Number(count.value);if(Number.isInteger(value)&&value>=0&&value<=owned)void send('equip',{slot:'effect',item:item.id,count:value});};
+      buttons.append(count,apply);
+      const unequip=button('卸下','equip',{slot:'effect',item:item.id,count:0},'secondary');
+      unequip.disabled ||= !hasEquipment(care,'effect',item.id);
+      buttons.append(unequip);
+    } else if ((item.kind === "badge" || item.kind === "effect" || item.kind === "impact" || item.kind === "cursor") && owned>0) {
       const equipped = hasEquipment(care,item.kind,item.id);
       buttons.append(button(equipped ? "卸下" : "装备", "equip", equipmentArgs(care,item.kind,item.id),"secondary"));
     }

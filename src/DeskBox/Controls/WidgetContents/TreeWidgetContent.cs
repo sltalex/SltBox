@@ -87,7 +87,7 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
     private volatile bool _disposed;
     private bool _motionRunning;
     private int _refreshQueued;
-    private int _pickInProgress;
+    private long _fruitPickSessionVersion;
     private long _lastCounterRefreshTicks;
     private int _lastStage;
     private long _lastFruitInventory = -1;
@@ -120,19 +120,12 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
         _drawing.Children.Add(_decorationLayers[-2]);
         _drawing.Children.Add(_decorationLayers[-1]);
         _drawing.Children.Add(_treeSurface);
-        // Clouds occupy the same upper scene coordinates as the canopy. Keep
-        // them above the tree so they remain visible; the tree now uses only a
-        // horizontal translation, so this no longer exercises the SVG rotation
-        // composition path that caused the former stretched-frame artifact.
         _drawing.Children.Add(_weatherSkyLayer);
         _drawing.Children.Add(_decorationLayers[0]);
         _drawing.Children.Add(_wildlifeLayer);
         _drawing.Children.Add(_decorationLayers[1]);
         _drawing.Children.Add(_fallingLeafLayer);
         _drawing.Children.Add(_decorationLayers[2]);
-        _weatherGroundLayer.RenderTransform = new TranslateTransform { Y = TreeIllustrationLayout.GroundVerticalOffset };
-        _drawing.Children.Add(_weatherGroundLayer);
-        _weatherFrontLayer.RenderTransform = _weatherTransform;
         _drawing.Children.Add(_weatherFrontLayer);
         ConfigureMotion();
 
@@ -195,6 +188,8 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
             _counter.Changed += CounterChanged;
             _visualSettings.Changed += VisualSettingsChanged;
             App.Current.FruitService.Changed += FruitChanged;
+            App.Current.TreeFruitPickQueue.Changed += FruitPickQueueChanged;
+            FruitPickQueueChanged();
             App.Current.WildlifeService.Changed += FruitChanged;
             App.Current.TreeDecorationService.Changed += DecorationChanged;
             ApplyVisualMode();
@@ -209,6 +204,7 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
             App.Current.WildlifeService.SetVisible(false);
         };
         Unloaded += (_, _) => App.Current.FruitService.Changed -= FruitChanged;
+        Unloaded += (_, _) => App.Current.TreeFruitPickQueue.Changed -= FruitPickQueueChanged;
         Unloaded += (_, _) => App.Current.TreeDecorationService.Changed -= DecorationChanged;
         Refresh();
     }
@@ -300,60 +296,50 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
 
     private async Task PickFruitAsync(long pendingId, int fruitIndex, ImageSource image)
     {
-        if (Interlocked.Exchange(ref _pickInProgress, 1) != 0) return;
-        FruitPickVisual? visual = null;
-        bool pickedSuccessfully = false;
-        try
+        if (_disposed || !_visible || !IsLoaded || _counter.Snapshot.Stage != 5) return;
+        FruitService fruitService = App.Current.FruitService;
+        FruitOnTreeGroup? group = fruitService.OnTreeGroups.ElementAtOrDefault(fruitIndex);
+        if (group is null || group.Id != pendingId) return;
+        TreeFruitPickQueue queue = App.Current.TreeFruitPickQueue;
+        long session = queue.SessionVersion;
+        if (!queue.TryEnqueue(group, out var submission)) return;
+
+        FruitPickVisual? visual = BeginFruitPickVisual(group, fruitIndex, image);
+        PublishTree3DState(_counter.Snapshot);
+        // The server queue starts immediately and is independent of the local animation or window lifetime.
+        if (visual is not null) await AnimateFruitPickAsync(visual);
+        var picked = await submission;
+        if (_disposed || !_visible || !IsLoaded || session != queue.SessionVersion) return;
+        if (picked.Success)
         {
-            visual = BeginFruitPickVisual(pendingId, fruitIndex, image);
-            PublishTree3DState(_counter.Snapshot);
-            if (visual is null || !await AnimateFruitPickAsync(visual) || _disposed || !_visible || !IsLoaded) return;
-            var fruitService = App.Current.FruitService;
-            if (fruitService.IsAvailable)
+            CompleteFruitPickVisual(visual, picked.Quantity);
+            App.Log($"[Tree] Picked {picked.FruitId}; credited {picked.Quantity} fruit(s).");
+        }
+        else
+        {
+            CancelFruitPickVisual(visual);
+            _wildlifeCaptureConfirmed = false;
+            _wildlifeFeedbackUntil = DateTimeOffset.UtcNow.AddSeconds(4);
+        }
+        _lastFruitSignature = string.Empty;
+        Refresh();
+    }
+
+    private void FruitPickQueueChanged()
+    {
+        if (_disposed) return;
+        _uiQueue.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            long session = App.Current.TreeFruitPickQueue.SessionVersion;
+            if (_fruitPickSessionVersion != session)
             {
-                if (!await App.Current.TreeCloudSyncService.SyncProgressNowAsync())
-                {
-                    App.Log("[Tree] Fruit pick needs a successful tree sync; local tree state was unchanged.");
-                    return;
-                }
-                string selectedFruitId = fruitService.OnTreeGroups.FirstOrDefault(group => group.Id == pendingId)?.FruitId ?? string.Empty;
-                if (string.IsNullOrEmpty(selectedFruitId))
-                {
-                    await fruitService.RefreshAsync();
-                    App.Log("[Tree] The selected fruit type is no longer available.");
-                    return;
-                }
-                var picked = await fruitService.PickAsync(pendingId, selectedFruitId);
-                if (picked.Success)
-                {
-                    CompleteFruitPickVisual(visual, picked.Quantity);
-                    pickedSuccessfully = true;
-                    App.Log($"[Tree] Picked {picked.FruitId}; credited {picked.Quantity} fruit(s).");
-                    await App.Current.TreeCloudSyncService.SyncProgressNowAsync();
-                }
-                else App.Log("[Tree] Fruit pick was rejected; local tree state was unchanged.");
+                _fruitPickSessionVersion = session;
+                ClearFruitPickVisuals();
             }
-            Refresh();
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or AuthApiException)
-        {
-            App.Log($"[Tree] Fruit pick failed: {ex.Message}");
-        }
-        finally
-        {
-            if (!pickedSuccessfully)
-            {
-                CancelFruitPickVisual(visual);
-                if (visual is not null && !_disposed && _visible && IsLoaded)
-                {
-                    _wildlifeCaptureConfirmed = false;
-                    _wildlifeFeedbackUntil = DateTimeOffset.UtcNow.AddSeconds(4);
-                    Refresh();
-                }
-            }
-            Volatile.Write(ref _pickInProgress, 0);
-            if (!_disposed) PublishTree3DState(_counter.Snapshot);
-        }
+            _lastFruitSignature = string.Empty;
+            if (_visible && IsLoaded) Refresh();
+        });
     }
 
     private void DrawFruit(TreeProgress state)
@@ -367,19 +353,22 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
             FruitOnTreeGroup group = groups[i];
             (double x, double y) = TreeIllustrationLayout.FruitPositionAt(group.PositionIndex);
             var fruit = TreeFruitBadge.Create(FruitAssetCatalog.GetImageSource(group.FruitId));
-            fruit.Opacity = _fruitPickVisuals.Any(visual => visual.PendingId == group.Id) ? 0 : 1;
+            fruit.Opacity = App.Current.TreeFruitPickQueue.IsPending(group.FruitId) ||
+                _fruitPickVisuals.Any(visual => visual.PendingId == group.Id) ? 0 : 1;
             Canvas.SetLeft(fruit, x);
             Canvas.SetTop(fruit, y);
             _fruitLayer.Children.Add(fruit);
         }
     }
 
-    private static int FruitGroupIndexAt(IReadOnlyList<FruitOnTreeGroup> groups, double x, double y)
+    private int FruitGroupIndexAt(IReadOnlyList<FruitOnTreeGroup> groups, double x, double y)
     {
         int nearest = -1;
         double distance = double.PositiveInfinity;
         for (int i = groups.Count - 1; i >= 0; i--)
         {
+            if (App.Current.TreeFruitPickQueue.IsPending(groups[i].FruitId) ||
+                _fruitPickVisuals.Any(visual => visual.PendingId == groups[i].Id)) continue;
             (double left, double top) = TreeIllustrationLayout.FruitPositionAt(groups[i].PositionIndex);
             if (x < left - 8 || x > left + 32 || y < top - 8 || y > top + 38) continue;
             double d = (x - left - 12) * (x - left - 12) + (y - top - 14) * (y - top - 14);
@@ -485,11 +474,6 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
         if (shouldAnimate)
         {
             _sway.Begin();
-            if (_fallingLeaves.Children.Count > 0 && !TreeWeatherSceneLayout.SuppressesFallingLeaves(_renderedWeather))
-            {
-                _fallingLeafLayer.Visibility = Visibility.Visible;
-                _fallingLeaves.Begin();
-            }
             StartWeatherMotion();
             if (_wildlifeMotion.Children.Count > 0) _wildlifeMotion.Begin();
             _motionRunning = true;
@@ -520,9 +504,11 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
         _tree3D?.Dispose();
         _counter.Changed -= CounterChanged;
         App.Current.FruitService.Changed -= FruitChanged;
+        App.Current.TreeFruitPickQueue.Changed -= FruitPickQueueChanged;
         App.Current.WildlifeService.Changed -= FruitChanged;
         _timer.Stop();
         StopMotion();
+        _weatherFrontLayer.Dispose();
         ClearFruitPickVisuals();
         _treeWeatherService.Dispose();
         _progress.Dispose();

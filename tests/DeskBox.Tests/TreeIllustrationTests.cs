@@ -338,16 +338,14 @@ public sealed class TreeIllustrationTests
     }
 
     [Fact]
-    public void TwoDimensionalTreeKeepsCloudsVisibleAcrossTheTreeSurface()
+    public void TwoDimensionalTreeKeepsPixelWeatherVisibleAcrossTheTreeSurface()
     {
         string source = File.ReadAllText(TestPaths.FromRepository(
             "src/DeskBox/Controls/WidgetContents/TreeWidgetContent.cs"));
-        int sky = source.IndexOf("_drawing.Children.Add(_weatherSkyLayer)", StringComparison.Ordinal);
         int tree = source.IndexOf("_drawing.Children.Add(_treeSurface)", StringComparison.Ordinal);
         int front = source.IndexOf("_drawing.Children.Add(_weatherFrontLayer)", StringComparison.Ordinal);
 
-        Assert.True(sky >= 0 && tree >= 0 && front >= 0, "Tree and weather layers must be added to the scene.");
-        Assert.True(tree < sky, "The sky cloud layer must remain visible above the tree surface.");
+        Assert.True(tree >= 0 && front >= 0, "Tree and weather layers must be added to the scene.");
         Assert.True(tree < front, "The front weather layer must remain above the tree surface.");
         Assert.Contains("CacheMode = new BitmapCache()", source, StringComparison.Ordinal);
     }

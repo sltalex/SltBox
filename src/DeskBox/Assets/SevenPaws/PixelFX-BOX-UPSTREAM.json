@@ -2,10 +2,36 @@
   "repository": "https://github.com/patch-gg/pixelfx",
   "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
   "license": "MIT",
-  "included": ["src/core", "src/fx/impacts/hit-spark.js", "src/fx/weather/fireflies.js", "src/fx/weather/_lib.js"],
+  "included": [
+    "src/core",
+    "src/fx/impacts/hit-spark.js",
+    "src/fx/weather/fireflies.js",
+    "src/fx/weather/_lib.js",
+    "src/fx/arcane/time-stop.js",
+    "src/fx/arcane/mana-burst.js",
+    "src/fx/arcane/_lib.js",
+    "src/fx/critters/bat.js",
+    "src/fx/critters/bird.js",
+    "src/fx/critters/butterfly.js",
+    "src/fx/critters/jellyfish.js",
+    "src/fx/critters/slime.js",
+    "src/fx/critters/_lib.js",
+    "src/fx/impacts/ground-slam.js",
+    "src/fx/impacts/_lib.js",
+    "src/fx/pickups/power-star.js",
+    "src/fx/pickups/coin-spin.js",
+    "src/fx/pickups/gem-spin.js",
+    "src/fx/pickups/crystal-shard.js",
+    "src/fx/pickups/collect-burst.js",
+    "src/fx/pickups/_lib.js",
+    "src/fx/pickups/chest-open.js"
+  ],
   "localChanges": [
     "Added minimal TypeScript declaration files.",
     "fireflies.js accepts meadow=false to omit the night haze and grass; original insect paths, colors, glow and animation are preserved. No gallery fonts are included."
   ],
-  "notices": ["LICENSE", "NOTICE.md"]
+  "notices": [
+    "LICENSE",
+    "NOTICE.md"
+  ]
 }

@@ -181,6 +181,7 @@ public partial class App : Application
     internal AquariumWallpaperService? AquariumWallpaperService { get; private set; }
     internal TreeDecorationService TreeDecorationService { get; private set; } = null!;
     internal FruitService FruitService { get; private set; } = null!;
+    internal TreeFruitPickQueue TreeFruitPickQueue { get; private set; } = null!;
     internal WildlifeService WildlifeService { get; private set; } = null!;
     private string? _aquariumVisibleIdentity;
     internal DingTalkGroupDocumentSyncService DingTalkGroupDocumentSyncService { get; private set; } = null!;
@@ -331,6 +332,7 @@ public partial class App : Application
         AquariumService = Services.GetRequiredService<AquariumService>();
         TreeDecorationService = Services.GetRequiredService<TreeDecorationService>();
         FruitService = Services.GetRequiredService<FruitService>();
+        TreeFruitPickQueue = Services.GetRequiredService<TreeFruitPickQueue>();
         WildlifeService = Services.GetRequiredService<WildlifeService>();
         WidgetRegistry.AquariumAccessResolver = () => AquariumService.IsAvailable;
         DingTalkGroupDocumentSyncService = Services.GetRequiredService<DingTalkGroupDocumentSyncService>();
@@ -5059,6 +5061,7 @@ public partial class App : Application
             ShutdownStep.Bounded("account-cloud-services", async () =>
             {
                 await DingTalkGroupDocumentSyncService.DisposeAsync();
+                await TreeFruitPickQueue.DisposeAsync();
                 await TreeCloudSyncService.DisposeAsync();
                 AquariumService.Changed -= OnAquariumChanged;
                 await AquariumService.DisposeAsync();

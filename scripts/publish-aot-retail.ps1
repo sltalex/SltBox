@@ -1,11 +1,13 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [ValidateSet("x64", "ARM64")]
     [string]$Platform = "x64",
 
     [string]$DotNetPath = "",
 
-    [string]$ArtifactRoot = ""
+    [string]$ArtifactRoot = "",
+
+    [switch]$OfflineRuntime
 )
 
 $ErrorActionPreference = "Stop"
@@ -276,7 +278,8 @@ $commonProperties = @(
     "-p:JsonSerializerIsReflectionEnabledByDefault=false",
     "-p:IlcUseEnvironmentalTools=true",
     "-p:SelfContained=true",
-    "-p:WindowsAppSDKSelfContained=true"
+    "-p:WindowsAppSDKSelfContained=$($OfflineRuntime.IsPresent.ToString().ToLowerInvariant())",
+    "-p:DeskBoxOnlineDependencies=$((!$OfflineRuntime.IsPresent).ToString().ToLowerInvariant())"
 )
 
 $previousCliLanguage = [Environment]::GetEnvironmentVariable("DOTNET_CLI_UI_LANGUAGE", "Process")
@@ -329,18 +332,21 @@ $temperatureProbeArguments = @(
     "publish", $temperatureProbeProject,
     "--configuration", "Release",
     "--runtime", $runtimeIdentifier,
-    "--self-contained", "true",
+    "--self-contained", $OfflineRuntime.IsPresent.ToString().ToLowerInvariant(),
     "--output", $temperatureProbePublishDir,
     "-v:minimal"
 )
 & $dotnet @temperatureProbeArguments 2>&1 | Tee-Object -FilePath $logPath -Append
 if ($LASTEXITCODE -ne 0) {
-    throw "Temperature probe self-contained publish failed. See '$logPath'."
+    throw "Temperature probe publish failed. See '$logPath'."
 }
-$windowsAppRuntimeInsightsResource = Copy-WindowsAppRuntimeInsightsResource `
+$windowsAppRuntimeInsightsResource = $null
+if ($OfflineRuntime) {
+    $windowsAppRuntimeInsightsResource = Copy-WindowsAppRuntimeInsightsResource `
     -AssetsPath $deskBoxProjectAssetsPath `
     -NativePlatform ($runtimeIdentifier.Substring(4)) `
     -DestinationDirectory $publishDir
+}
 
 $nativeValidation = & (Join-Path $PSScriptRoot "build-rust-native.ps1") `
     -Platform $Platform `
@@ -399,10 +405,6 @@ $requiredFiles = @(
     "DeskBox.pri",
     "deskbox_native.dll",
     "EverythingSdk.dll",
-    "Microsoft.UI.Input.dll",
-    "Microsoft.ui.xaml.dll",
-    "Microsoft.WindowsAppRuntime.dll",
-    "Microsoft.WindowsAppRuntime.Insights.Resource.dll",
     $installManifestName,
     "ThirdParty/Everything/LICENSE.txt",
     "ThirdParty/LibreHardwareMonitor/NOTICE.md",
@@ -411,6 +413,7 @@ $requiredFiles = @(
     "TemperatureProbe/LibreHardwareMonitorLib.dll",
     "TemperatureProbe/licenses/HidSharp-LICENSE.txt"
 )
+if ($OfflineRuntime) { $requiredFiles += @("Microsoft.UI.Input.dll", "Microsoft.ui.xaml.dll", "Microsoft.WindowsAppRuntime.dll", "Microsoft.WindowsAppRuntime.Insights.Resource.dll") }
 foreach ($requiredFile in $requiredFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishDir $requiredFile) -PathType Leaf)) {
         throw "AOT retail output is missing '$requiredFile'."
@@ -418,7 +421,8 @@ foreach ($requiredFile in $requiredFiles) {
 }
 
 $symbolFiles = @(Get-ChildItem -LiteralPath $symbolsDir -File -Recurse)
-& (Join-Path $PSScriptRoot "audit-bundled-runtime-payload.ps1") -PublishDirectory $publishDir -SummaryPath (Join-Path $runRoot "bundled-runtime-audit.json") | Out-Host
+$payloadAudit = if ($OfflineRuntime) { "audit-bundled-runtime-payload.ps1" } else { "audit-online-runtime-payload.ps1" }
+& (Join-Path $PSScriptRoot $payloadAudit) -PublishDirectory $publishDir -SummaryPath (Join-Path $runRoot "runtime-audit.json") | Out-Host
 foreach ($requiredSymbolFile in @(
         "DeskBox.pdb",
         "DeskBox.Updater.pdb",
@@ -459,6 +463,7 @@ $peResults = @(
             "deskbox_native.dll",
             "EverythingSdk.dll",
             "Microsoft.WindowsAppRuntime.Insights.Resource.dll")) {
+        if (!$OfflineRuntime -and $fileName -eq "Microsoft.WindowsAppRuntime.Insights.Resource.dll") { continue }
         $path = Join-Path $publishDir $fileName
         $machine = Get-PeMachine -Path $path
         if ($machine -ne $expectedMachine) {
@@ -538,8 +543,9 @@ $summary = [ordered]@{
     deploymentProfile = "full"
     smokeHarnessEnabled = $false
     selfContained = $true
-    temperatureProbeRuntime = "self-contained .NET JIT; main DeskBox executable is Native AOT"
-    windowsAppSdkSelfContained = $true
+    dependencyMode = if ($OfflineRuntime) { "offline" } else { "online" }
+    temperatureProbeRuntime = if ($OfflineRuntime) { "self-contained .NET JIT" } else { "framework-dependent .NET JIT; installed by Setup" }
+    windowsAppSdkSelfContained = $OfflineRuntime.IsPresent
     windowsAppRuntimeInsightsResource = $windowsAppRuntimeInsightsResource
     gitCommit = $sourceSnapshotBefore.GitCommit
     gitDirty = $sourceSnapshotBefore.GitDirty

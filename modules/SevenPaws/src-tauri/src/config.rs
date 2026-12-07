@@ -38,6 +38,8 @@ pub struct AppSettings {
     pub left_mouse: bool,
     pub coat: String,
     pub render_mode: String,
+    pub frame_rate: String,
+    pub pause_hotkey: bool,
     pub sleep_minutes: u32,
     pub idle_actions: bool,
     pub show_key_labels: bool,
@@ -66,11 +68,13 @@ impl Default for AppSettings {
             left_mouse: false,
             coat: "tuxedo".to_string(),
             render_mode: "3d".to_string(),
+            frame_rate: "auto".to_string(),
+            pause_hotkey: true,
             sleep_minutes: 5,
             idle_actions: true,
             show_key_labels: true,
             keyboard_layout: "65".to_string(),
-            show_tray_icon: true,
+            show_tray_icon: false,
             mcp_enabled: true,
             reminder_enabled: false,
             reminder_text: String::new(),
@@ -93,6 +97,8 @@ pub(crate) fn is_hex_color(value: &str) -> bool {
 
 impl AppSettings {
     pub fn normalize(&mut self) {
+        if crate::is_deskbox_managed() { self.show_tray_icon = false; }
+        if !matches!(self.frame_rate.as_str(), "auto" | "30" | "60") { self.frame_rate = "auto".into(); }
         if self.render_mode != "2d" { self.render_mode = "3d".to_string(); }
         self.scale = self.scale.clamp(MIN_SCALE, MAX_SCALE);
         self.opacity = self.opacity.clamp(0.1, 1.0);
@@ -103,7 +109,7 @@ impl AppSettings {
         if !COATS.contains(&self.coat.as_str()) && !is_slug(&self.coat) {
             self.coat = "tuxedo".to_string();
         }
-        if self.keyboard_layout != "104" {
+        if !matches!(self.keyboard_layout.as_str(), "65" | "87" | "98" | "104") {
             self.keyboard_layout = "65".to_string();
         }
     }
@@ -215,8 +221,10 @@ mod defaults_tests {
     #[test]
     fn new_and_partial_settings_do_not_enable_topmost() {
         assert!(!AppSettings::default().always_on_top);
+        assert!(!AppSettings::default().show_tray_icon);
         let partial: AppSettings = serde_json::from_str(r#"{"scale":0.35}"#).unwrap();
         assert!(!partial.always_on_top);
+        assert!(!partial.show_tray_icon);
         assert_eq!(partial.scale, 0.35);
     }
 

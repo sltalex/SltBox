@@ -39,7 +39,6 @@ foreach ($file in @('catEngine.ts', 'catEngine3d.ts')) {
     }
     if ($file -eq 'catEngine.ts') {
         $text = $text.Replace('public boxIdleActions = true;', 'public boxIdleActions = true; public boxLeftMouse = true; private get boxMousePaw() { return this.boxLeftMouse ? this.leftPaw : this.rightPaw; }')
-        $text = $text.Replace('    this.peekTransform = this.computePeekTransform2D();', '    if (!this.boxLeftMouse) this.mouseBaseX = this.logicalW - this.mouseBaseX; this.peekTransform = this.computePeekTransform2D();')
         $text = $text.Replace("this.leftPaw.mode = 'mouse'", "this.boxMousePaw.mode = 'mouse'")
         $text = $text.Replace("this.leftPaw.mode === 'mouse'", "this.boxMousePaw.mode === 'mouse'")
         $text = $text.Replace("this.leftPaw.mode !== 'mouse'", "this.boxMousePaw.mode !== 'mouse'")
@@ -56,12 +55,20 @@ foreach ($file in @('catEngine.ts', 'catEngine3d.ts')) {
     }
     [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))
 }
+& node (Join-Path $PSScriptRoot 'adapt-seven-paws-tkl.mjs')
+if ($LASTEXITCODE -ne 0) { throw '7paws TKL keyboard adaptation failed.' }
+& node (Join-Path $PSScriptRoot 'adapt-seven-paws-runtime.mjs') $target
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat runtime adaptation failed.' }
 & node (Join-Path $PSScriptRoot 'adapt-seven-paws-keyboard.mjs')
 if ($LASTEXITCODE -ne 0) { throw '7paws keyboard feedback adaptation failed.' }
 & node (Join-Path $PSScriptRoot 'adapt-seven-paws-social.mjs')
 if ($LASTEXITCODE -ne 0) { throw '7paws social gesture adaptation failed.' }
 & node (Join-Path $PSScriptRoot 'adapt-seven-paws-pixelfx.mjs')
 if ($LASTEXITCODE -ne 0) { throw '7paws PixelFX landing adaptation failed.' }
+& node (Join-Path $PSScriptRoot 'adapt-seven-paws-layout.mjs')
+if ($LASTEXITCODE -ne 0) { throw '7paws desktop layout adaptation failed.' }
+& node (Join-Path $PSScriptRoot 'adapt-seven-paws-cursor.mjs')
+if ($LASTEXITCODE -ne 0) { throw '7paws global cursor adaptation failed.' }
 foreach ($file in @('LICENSE', 'NOTICE.md', 'BOX-UPSTREAM.json')) {
     Copy-Item -LiteralPath (Join-Path $repository "modules/SevenPaws/vendor/pixelfx/$file") -Destination (Join-Path $repository "src/DeskBox/Assets/SevenPaws/PixelFX-$file") -Force
 }

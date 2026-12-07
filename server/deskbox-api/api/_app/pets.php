@@ -106,6 +106,7 @@ function pets_outfit(mixed $raw): array {
 function pets_expire(PDO $db, int $now): void {
     $rows=pets_query($db,"SELECT * FROM pet_sessions WHERE status IN ('invited','active') AND expires_at<=?",[$now])->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as $s) {
+        pet_visit_return_chest($db,$s,(int)$s['expires_at']);
         $finished=$s['kind']==='focus' && $s['status']==='active';
         pets_query($db,'UPDATE pet_sessions SET status=? WHERE id=?',[$finished?'completed':'expired',$s['id']]);
         if ($finished) foreach ([$s['sender'],$s['recipient']] as $id) {
@@ -143,6 +144,7 @@ function pets_input_activity(PDO $db, string $id, mixed $activity, int $now): vo
 function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): array {
     $me=pets_profile($db,$id); $directory=[];
     $myCare=pet_care_view(pet_care_ensure($db,$id,$now));
+    $pickups=pet_pickups_state($db,$id,$myCare,$now);
     $search=mb_substr(trim($search),0,80);
     $pattern='%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%';
     $rows=pets_query($db,"SELECT p.*,u.username FROM pet_profiles p JOIN auth_users u ON u.id=p.user_id WHERE p.user_id<>? AND u.status='active' AND (?='' OR p.name LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.friend_code=?) ORDER BY p.name,p.user_id LIMIT 51",[$id,$search,$pattern,$pattern,strtoupper($search)])->fetchAll(PDO::FETCH_ASSOC);
@@ -175,7 +177,7 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
         'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
         'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,
-        'visit_roster'=>$roster,'input_activity'=>$activity,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true]];
+        'visit_roster'=>$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'desktop_pickups'=>true]];
 }
 function pets_request(PDO $db, string $id, array $body, int $now): array {
     $op=(string)($body['action']??'state');
@@ -203,6 +205,7 @@ function pets_request(PDO $db, string $id, array $body, int $now): array {
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
 }
 function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
+    if ($op==='collect_pickup') { pet_collect_pickup($db,$id,$b,$now); return; }
     if (pet_care_action($db,$id,$op,$b,$now)) return;
     if ($op==='profile') {
         $me=pets_profile($db,$id);
@@ -241,7 +244,10 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
     if (in_array($op,['session_accept','session_end'],true)) {
         $s=pets_query($db,'SELECT * FROM pet_sessions WHERE id=?',[(string)($b['session']??'')])->fetch(PDO::FETCH_ASSOC);
         if (!$s || !in_array($id,[$s['sender'],$s['recipient']],true)) pets_error('无法访问这个邀请。',403);
-        if ($op==='session_end') { pets_query($db,"UPDATE pet_sessions SET status='ended' WHERE id=? AND status IN ('invited','active')",[$s['id']]); return; }
+        if ($op==='session_end') {
+            pet_visit_return_chest($db,$s,$now);
+            pets_query($db,"UPDATE pet_sessions SET status='ended' WHERE id=? AND status IN ('invited','active')",[$s['id']]); return;
+        }
         if ($s['recipient']!==$id || $s['status']!=='invited') pets_error('邀请已失效或不属于你。',409);
         pets_assert_session_available($db,$s['kind'],$s['sender'],$s['recipient'],$now);
         pets_query($db,"UPDATE pet_sessions SET status='active',started_at=?,expires_at=? WHERE id=?",[$now,$now+(int)$s['duration_seconds'],$s['id']]); return;

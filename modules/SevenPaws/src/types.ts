@@ -39,10 +39,12 @@ export interface AppSettings {
   leftMouse: boolean;
   coat: string;
   renderMode?: "3d" | "2d";
+  frameRate?: "auto" | "30" | "60";
+  pauseHotkey?: boolean;
   sleepMinutes: number;
   idleActions: boolean;
   showKeyLabels: boolean;
-  keyboardLayout: "65" | "104";
+  keyboardLayout: "65" | "87" | "98" | "104";
   showTrayIcon: boolean;
   mcpEnabled: boolean;
   reminderEnabled: boolean;

@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --experimental-strip-types --import ./tests/register-typescript.mjs --test tests/*.test.ts",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
