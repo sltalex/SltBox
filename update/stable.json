@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026120401",
-  "releaseDate": "2026-12-04",
+  "version": "2026120701",
+  "releaseDate": "2026-12-07",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120401/SltBox_Setup_2026120401_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120401_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120701/SltBox_Setup_2026120701_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120701_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "28b366ccf0b40bd9ea47e3c411a129a3c5ce5665d63d56f951b75459916df84c",
-  "size": 532601721,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120401",
+  "sha256": "ea2de1b20936199ef6747467e0912207e2d2c0862004e90de11ef776b81dd9af",
+  "size": 178053289,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120701",
   "summary": {
-    "zh-CN": "SltBox 2026120401：喵咪全新可调外观、串门同步、叠加特效与调色配置；完整运行环境和 WebView2 离线安装器随包提供。",
-    "en-US": "SltBox 2026120401: customizable cats, synchronized visits, stacked effects and effect palettes, with bundled runtimes and an offline WebView2 installer."
+    "zh-CN": "SltBox 2026120701：新增桌面寻宝与串门返程宝箱，丰富喵咪和种树特效，采用自动补齐环境的联网安装包。",
+    "en-US": "SltBox 2026120701: desktop treasure, visit-return chests, richer cat and tree effects, and an online installer that automatically installs missing dependencies."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026120401\n\n本次更新集中完善「喵咪」桌面陪伴、串门与商店体验，继续使用包含运行环境的 Windows x64 完整安装包。\n\n## 喵咪外观与操作\n\n- 桌面小猫统一命名为「喵咪」，接入新的 3D 小猫外观，保留新增「我的猫」、毛色、花纹、五官、体型和配饰调整能力。\n- 外观设置集中在右击猫咪打开的面板中；移除旧颜色搭配和重复的模板、使用按钮。按住猫咪即可拖动位置。\n- 保留敲键盘的击打感与字符向上飘出的效果，调整生气图标的位置与大小，修复 3D 玩毛线球时的动作显示。\n- 默认关闭「始终置顶」，升级时也关闭已有设置；后续仍可自行开启。\n\n## 串门与陪伴\n\n- 自己的猫去朋友家串门期间，本地猫暂时消失，结束串门后恢复。\n- 修复串门时主人与访客皮肤混用；朋友看到的访客外观、装扮和特效跟随猫咪本人的设置。\n- 修复挥手等互动的动作展示，同步匿名键鼠活动，不传输实际输入文字；访客猫底部显示名字。\n- 修复接待访客后无法右击自己的猫打开控制面板的问题。\n\n## 设置与金币商店\n\n- 猫咪互动入口跳转到 Box 的原生喵咪设置页；猫咪资料与陪伴成长并排，正在陪伴的表格放在最下方。\n- 大家的小猫、金币商店、成长礼物、最近互动合并为选项卡，采用紧凑表格；最近互动显示最近 8 条。\n- 金币商店增加食品、玩具、特效分类，移除铃铛名牌商品，特效商品统一为 1000 金币。\n- 新增「击中火花」键盘特效和「萤火虫」装饰特效，装饰特效可以叠加。\n- 购买萤火虫或击中火花后，可点击操作按钮后的「配置」调整调色盘颜色；配置跟随账号保存并用于串门展示。\n\n## 完整安装环境\n\n- 主程序和更新器采用 Full Native AOT，安装包携带私有 Windows App Runtime；池塘宿主和硬件监测助手各自携带所需的 .NET 环境。\n- 额外内置经过 Microsoft 数字签名校验的 WebView2 离线安装器。系统缺少 WebView2 时由安装程序自动安装，无需用户另行下载安装运行环境。\n- 安装器生成前检查运行组件与升级清单完整性。现有账号、存档与本地设置沿用原位置。\n- 东部小镇继续独立分发，不包含在 Box 安装包中；MoYu 锦鲤池塘保留原有灰度开放范围。\n\n适用于 Windows 10 21H2（19044）及以上 x64 系统。本次不发布 ARM64 或 Microsoft Store 包。Windows 11、多屏混合 DPI、两台真实设备串门，以及完全没有共享运行环境的干净系统仍需对应环境实测。\n",
-    "en-US": "Updates the desktop cat appearance and native settings tables, fixes visitor appearance and interactions, adds stackable effects and configurable firefly/hit-spark palettes. The x64 Full Native AOT installer includes private Windows App Runtime, self-contained helper runtimes and the signed WebView2 offline installer. 5454 full tests, 88 focused post-fix checks and 39 cat frontend tests passed. Upgrade from 2026120301 and all 8853 installed payload files were verified on Windows 10 x64. Clean systems without shared runtimes, Windows 11, ARM64 and multi-monitor environments were not available for verification."
+    "zh-CN": "# SltBox 2026120701 更新说明\n\n本次更新新增「桌面寻宝」，丰富喵咪和种树格子的像素特效，并优化特效装备、摘果响应与安装体验。\n\n## 新增桌面寻宝\n\n- 喵咪达到 **7 级**后自动解锁，无需购买或装备。\n- 每隔 **20 分钟**有 **50% 概率**在任务栏上方的桌面底部出现一个随机宝物。\n- 星星、金币、宝石、水晶碎片分别奖励 **5、10、15、20 金币**，计入 Box 账户金币余额。\n- 宝物尺寸小巧，位置随机错落，可累积保留；出现后 **3 小时**未领取会自动消失。\n- 点击立即播放收集特效，后台完成金币结算，重复点击或多设备领取不会重复发放。\n- 宝物仅在桌面层显示，办公和游戏窗口可覆盖，不抢焦点；空白区域鼠标穿透。\n- 修复鼠标移开宝物后，桌面底部出现整排黑色背景的问题。\n- 新增串门返程宝箱：主动回家、主人结束来访或串门自然结束后，外出的猫咪获得一只宝箱，以闭合状态显示在桌面宝物区域。\n- 点击宝箱播放箱盖打开、金币和宝石飞出的动画，随机获得 **10–30 金币**；每次串门只发一只，重复开箱不会重复奖励。返程宝箱无需达到 7 级，**3 小时**未打开会消失。\n\n## 喵咪特效与串门\n\n- 右击猫咪直接打开 Box 的猫咪设置页；在该页点击「猫咪外观设置」，弹出外观编辑窗口，集中调整毛色、五官、体型和配饰。重复打开保留未保存的外观草稿。\n- 金币商店新增蝙蝠、小鸟、蝴蝶、水母和史莱姆，**每只 500 金币**，可购买多只，每种最多拥有 99 只。\n- 支持同时装备多种动物、自定义各自数量，并增加独立「卸下」按钮；数量输入框缩为两位数宽度。\n- 小鸟、蝙蝠和蝴蝶在猫咪身后往返飞动，小鸟随移动方向转身；水母保留自然收缩、舒张与触须摆动，缓慢向上游动。\n- 史莱姆在键盘旁、鼠标的另一侧弹跳；动物的位置和动画相位随机，串门时随猫咪一同展示。\n- 新增 **1000 金币**的「鼠标重击」商品，在猫咪手上的鼠标处播放冲击特效；特效宽高放大为初版的 **2 倍**，更清楚地展示冲击波与粒子，可与击键火花及动物特效同时开启。\n- 外出串门增加时停特效，来访增加魔法出现特效；播放到一半时切换猫咪显隐，特效放大以覆盖猫咪身体。\n\n## 种树格子\n\n- 更新雨雪、夜间萤火虫和流星、晴天落叶与樱花等天气特效。\n- 晴天恢复树上方原来的太阳，移除阳光光束；阴天、多云保留原版云层。\n- 草地增加青蛙，夜间出现幽灵，并偶尔有蝴蝶飞过。\n- 点击收藏动物立即播放羽毛特效，点击摘果立即播放金币特效，无需等待网络返回。\n- 支持连续点击不同果实，前端立即响应，后台按顺序提交收获；失败后恢复可领取状态，避免重复提交。\n- 2D 和 3D 视图均保留对应天气与收集效果。\n\n## 安装体验\n\n- 联网安装包自动检测并下载安装缺少的运行组件，校验 Microsoft 数字签名，减少手动安装步骤。\n- 修复部分 Windows 10 电脑已安装 Windows App Runtime、仍提示运行环境不可用的问题，安装后再次检查实际启动能力。\n- 主程序和更新器继续使用 Native AOT；联网安装包按需下载依赖，不再内置整套运行环境。\n\n适用于 Windows 10 21H2（19044）及以上 x64 系统。缺少运行环境时需要联网，安装器自动下载并安装；已有环境直接复用。本次提供 x64 安装包，ARM64 和 Windows 11 目标环境未进行实机验收。\n",
+    "en-US": "Adds level-seven desktop treasure and visit-return reward chests, configurable companion critters, mouse impact and visit effects. Improves cat appearance navigation and responsive tree harvesting. Native AOT x64 installer automatically downloads missing .NET Desktop Runtime, Windows App Runtime and WebView2. Windows App Runtime is verified through the real bootstrap under the original interactive user. Windows 10 x64 installation was user-tested with this method; ARM64 and Windows 11 were not tested in this release."
   }
 }
