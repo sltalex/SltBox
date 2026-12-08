@@ -115,6 +115,45 @@ async page => {
   });
   if(alpha.join(',')!=='0,196,167,255') throw new Error('Map covered the custom background: '+alpha);
   await page.screenshot({path:'output/playwright/tree-map-tile.png',omitBackground:true});
+  // Keep the same weather active while widening the canvas at a fixed height.
+  const weatherEdges = {};
+  for (const [weather, top, bottom, minimum] of [['Cloudy',.15,.29,.08],['Rain',.025,.10,.8]]) {
+    await page.evaluate(value=>window.DeskBoxTree3D.setSceneState(value),{...state,weather,month:12});
+    await page.waitForLoadState('networkidle');
+    weatherEdges[weather] = [];
+    for (const width of [320, 960]) {
+      const beforeResize = await page.evaluate(()=>window.treeFrames);
+      await page.setViewportSize({width,height:130});
+      await page.waitForFunction(frame=>window.treeFrames>frame,beforeResize);
+      const edges = await page.evaluate(async ({ top, bottom }) => {
+        const image = new Image();
+        image.src = window.treeFrame;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        const stripWidth = Math.ceil(canvas.height * .13);
+        const y = Math.ceil(canvas.height * top);
+        const height = Math.ceil(canvas.height * bottom) - y;
+        return [0, canvas.width - stripWidth].map(x => {
+          const pixels = ctx.getImageData(x, y, stripWidth, height).data;
+          let painted = 0;
+          for (let index = 3; index < pixels.length; index += 4) {
+            if (pixels[index] > 32) painted++;
+          }
+          return painted / (stripWidth * height);
+        });
+      }, {top, bottom});
+      if (edges.some(coverage => coverage < minimum)) {
+        throw new Error(`${weather} sky did not reach both sides at ${width} × 130: ${edges}`);
+      }
+      weatherEdges[weather].push(edges);
+    }
+  }
+  await page.evaluate(value=>window.DeskBoxTree3D.setSceneState(value),state);
+  await page.setViewportSize({width:300,height:130});
   await page.evaluate(()=>window.DeskBoxTree3D.setAnimationEnabled(true));
   const frames=await page.evaluate(()=>window.treeFrames);await page.waitForTimeout(300);
   if((await page.evaluate(()=>window.treeFrames))<=frames) throw new Error('Animation transport froze');
@@ -128,5 +167,5 @@ async page => {
   if(errors.length||runtimeErrors.length) throw new Error(JSON.stringify({errors,runtimeErrors}));
   if(requests.some(url=>!url.startsWith('http://127.0.0.1:8765/'))) throw new Error('External asset request');
   return { stages:5, weatherModes:7, mouseOrbit:true, arrowKeys:4, homeReset:true,
-    rotatedHitTests:3, resizePreservesCamera:true, wheelZoom:true, zoomLimits:true, transparentCorner:alpha, hiddenStopped:true, resumed:true, errors };
+    rotatedHitTests:3, resizePreservesCamera:true, weatherEdges, wheelZoom:true, zoomLimits:true, transparentCorner:alpha, hiddenStopped:true, resumed:true, errors };
 }

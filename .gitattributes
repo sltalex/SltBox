@@ -1,1 +1,5 @@
 .githooks/** text eol=lf
+
+# The pinned KuroCat snapshot and its patch must have matching line endings.
+modules/KuroCat-5.2.2/** text=auto eol=lf
+scripts/patches/kurocat-5.2.2-box.patch text eol=lf

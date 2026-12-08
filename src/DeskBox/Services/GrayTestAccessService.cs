@@ -13,6 +13,7 @@ internal sealed class GrayTestAccessService : IDisposable
     private ITimer? _timer;
     private CancellationTokenSource? _request;
     private Task? _refresh;
+    private string? _observedUser;
     private string? _grantedUser;
     private long _generation;
     private bool _started, _disposed;
@@ -22,16 +23,19 @@ internal sealed class GrayTestAccessService : IDisposable
         _auth = auth;
         _api = api;
         _time = time ?? TimeProvider.System;
+        _observedUser = AuthenticatedUserId;
         _auth.SessionChanged += OnSessionChanged;
     }
+
+    private string? AuthenticatedUserId => _auth.IsAuthenticated ? _auth.CurrentUser?.Id : null;
 
     internal bool IsAllowed
     {
         get
         {
             lock (_gate)
-                return !_disposed && _auth.IsAuthenticated && _grantedUser is not null &&
-                    string.Equals(_grantedUser, _auth.CurrentUser?.Id, StringComparison.Ordinal);
+                return !_disposed && _grantedUser is not null &&
+                    string.Equals(_grantedUser, AuthenticatedUserId, StringComparison.Ordinal);
         }
     }
 
@@ -59,8 +63,8 @@ internal sealed class GrayTestAccessService : IDisposable
         lock (_gate)
         {
             if (_disposed) return Task.CompletedTask;
-            string? currentUser = _auth.CurrentUser?.Id;
-            if (!_auth.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser))
+            string? currentUser = AuthenticatedUserId;
+            if (string.IsNullOrWhiteSpace(currentUser))
             {
                 changed = _grantedUser is not null;
                 _grantedUser = null;
@@ -116,7 +120,7 @@ internal sealed class GrayTestAccessService : IDisposable
         lock (_gate)
         {
             if (!_disposed && generation == _generation && ReferenceEquals(_request, request) &&
-                _auth.IsAuthenticated && string.Equals(_auth.CurrentUser?.Id, userId, StringComparison.Ordinal))
+                string.Equals(AuthenticatedUserId, userId, StringComparison.Ordinal))
             {
                 string? next = allowed && !request.IsCancellationRequested ? userId : null;
                 changed = !string.Equals(_grantedUser, next, StringComparison.Ordinal);
@@ -136,6 +140,11 @@ internal sealed class GrayTestAccessService : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
+            string? currentUser = AuthenticatedUserId;
+            // A token renewal can occur inside the eligibility request itself. Keep the
+            // current grant and let that request finish when the account has not changed.
+            if (string.Equals(_observedUser, currentUser, StringComparison.Ordinal)) return;
+            _observedUser = currentUser;
             _generation++;
             _grantedUser = null;
             request = _request;

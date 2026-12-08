@@ -45,7 +45,7 @@ internal sealed partial class SevenPawsDesktopService
         var settings = SevenPawsAppearanceStore.Read(DataRoot)["settings"]!.AsObject();
         foreach (var (key, value) in patch)
         {
-            if (key is not ("coat" or "renderMode" or "scale" or "opacity" or "alwaysOnTop" or "clickThroughLocked" or "purrPet" or "purrSleep" or "privacyMode" or "leftMouse" or "sleepMinutes" or "idleActions" or "showKeyLabels" or "keyboardLayout"))
+            if (key is not ("coat" or "renderMode" or "scale" or "opacity" or "alwaysOnTop" or "clickThroughLocked" or "purrPet" or "purrSleep" or "privacyMode" or "leftMouse" or "mouseStyle" or "sleepMinutes" or "idleActions" or "showKeyLabels" or "keyboardLayout"))
                 throw new InvalidOperationException("不支持的本机设置。");
             bool valid = key switch
             {
@@ -53,6 +53,7 @@ internal sealed partial class SevenPawsDesktopService
                     (new[] { "tuxedo", "orange", "tabby", "calico", "siamese", "black", "white", "blue", "gray-white", "orange-white", "tortie", "cream", "silver" }.Contains(coat) ||
                      SevenPawsAppearanceStore.Read(DataRoot)["cats"]!.AsArray().Any(cat => cat?["id"]?.GetValue<string>() == coat)),
                 "renderMode" => value?.ToString() is "2d" or "3d",
+                "mouseStyle" => value?.ToString() is "classic" or "critter",
                 "keyboardLayout" => value?.ToString() is "65" or "87" or "98" or "104",
                 "scale" or "opacity" => value is JsonValue n && n.TryGetValue<double>(out var number) && double.IsFinite(number) && number >= .1 && number <= (key == "scale" ? 1.5 : 1),
                 "sleepMinutes" => value is JsonValue i && i.TryGetValue<int>(out var minutes) && minutes is >= 0 and <= 120,

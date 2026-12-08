@@ -63,7 +63,8 @@
       "square",
       "wide",
       "fox",
-      "oval"
+      "oval",
+      "yuumi"
     ]
   },
   "earShape": {
@@ -131,5 +132,60 @@
   },
   "headphones": {
     "kind": "bool"
+  },
+  "plushFur": {
+    "kind": "bool"
+  },
+  "plushFurAmount": {
+    "kind": "number",
+    "min": 0,
+    "max": 1
+  },
+  "plushFurRadius": {
+    "kind": "number",
+    "min": 0,
+    "max": 0.075
+  },
+  "plushFurSilver": {
+    "kind": "number",
+    "min": 0,
+    "max": 1
+  },
+  "plushFurGhost": {
+    "kind": "number",
+    "min": 0,
+    "max": 1
+  },
+  "plushFurBelly": {
+    "kind": "number",
+    "min": 0,
+    "max": 1
+  },
+  "plushFurToeColor": {
+    "kind": "color"
+  },
+  "character": {
+    "kind": "enum",
+    "values": [
+      "cat",
+      "naiwa"
+    ]
+  },
+  "eyeCatchlightStyle": {
+    "kind": "enum",
+    "values": [
+      "auto",
+      "none",
+      "single",
+      "double",
+      "star"
+    ]
+  },
+  "tailStyle": {
+    "kind": "enum",
+    "values": [
+      "classic",
+      "plume"
+    ]
   }
 }

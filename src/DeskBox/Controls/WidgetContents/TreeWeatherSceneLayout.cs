@@ -7,6 +7,18 @@ internal static class TreeWeatherSceneLayout
 {
     public const double CloudLoopDistance = TreeIllustrationLayout.Width;
     public const int CloudCopies = 3;
+    public static double SceneWidthForViewport(double width) =>
+        double.IsFinite(width) && width > 0
+            ? Math.Max(TreeIllustrationLayout.Width,
+                width * TreeIllustrationLayout.Height / TreeIllustrationLayout.DisplayHeight)
+            : TreeIllustrationLayout.Width;
+
+    public static (double X, double Y) WeatherScale(double sceneWidth, double frameWidth, double frameHeight)
+    {
+        double heightScale = TreeIllustrationLayout.Height / frameHeight;
+        return (Math.Max(sceneWidth / frameWidth, heightScale), heightScale);
+    }
+
     public static IReadOnlyList<CloudLane> CloudLanes { get; } = Array.AsReadOnly<CloudLane>(
     [
         new(-18, 3, 90, 43, 64, CloudShape.Puffy, .96),

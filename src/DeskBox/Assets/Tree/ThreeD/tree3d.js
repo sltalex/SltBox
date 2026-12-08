@@ -303,8 +303,9 @@ function makeDecorations(items) {
     }
   }
 }
-function makeWeather(condition, isDay) {
+function makeWeather(condition, isDay, month) {
   clear(weather);
+  (condition === 'Cloudy' ? camera : scene).add(weather);
   if (condition === 'Clear' && isDay) {
     mesh(weather, new THREE.SphereGeometry(12, 12, 8), 0xffd579, 222, 32, -10);
     for (let i = 0; i < 8; i++) {
@@ -316,13 +317,24 @@ function makeWeather(condition, isDay) {
   if (condition === 'Cloudy') {
     for (let i = 0; i < 6; i++) {
       const cloud = mesh(weather, new THREE.IcosahedronGeometry(1, 1), 0xe9f1ee,
-        32 + i * 36, 25 + (i % 3) * 7, -20);
+        0, 0, 0);
       cloud.scale.set(20, 8 + (i % 2) * 4, 6);
     }
+    layoutClouds();
   }
   sunlight.intensity = isDay ? 3 : .75;
   ambient.intensity = isDay ? 2.1 : 1.2;
-  pixelEffects.setWeather(condition, isDay);
+  pixelEffects.setWeather(condition, isDay, month);
+}
+function layoutClouds() {
+  if (weather.parent !== camera) return;
+  weather.children.forEach((cloud, index) => {
+    const edgeInset = cloud.scale.x * .85;
+    const x = THREE.MathUtils.lerp(camera.left + edgeInset, camera.right - edgeInset,
+      index / (weather.children.length - 1));
+    const y = THREE.MathUtils.lerp(camera.bottom, camera.top, .8 - (index % 3) * .025);
+    cloud.position.set(x, y, -800);
+  });
 }
 function makeLeaves() { clear(leaves); }
 function sampleMotion(item, elapsed, enabled) {
@@ -409,8 +421,9 @@ function setSceneState(next) {
   }
   const dk = JSON.stringify(state.decorations || []);
   if (dk !== decorationKey) { decorationKey = dk; makeDecorations(state.decorations || []); }
-  const weatherSignature = JSON.stringify([state.weather, state.isDay]);
-  if (weatherSignature !== weatherKey) { weatherKey = weatherSignature; makeWeather(state.weather, state.isDay !== false); }
+  const month = state.month || new Date().getMonth() + 1;
+  const weatherSignature = JSON.stringify([state.weather, state.isDay, month]);
+  if (weatherSignature !== weatherKey) { weatherKey = weatherSignature; makeWeather(state.weather, state.isDay !== false, month); }
   requestRender();
 }
 function setVisibility(value) {
@@ -538,7 +551,10 @@ window.DeskBoxTree3D = {
   resetView: guarded(()=>{ if(visible) map.reset(); })
 };
 const pixelEffects = await createTreePixelEffects(scene, camera, requestRender);
-const map = createTreeMap(scene, camera, requestRender);
+const map = createTreeMap(scene, camera, () => {
+  layoutClouds();
+  requestRender();
+});
 new ResizeObserver(resize).observe(document.documentElement);
 makeTree(1);
 resize();

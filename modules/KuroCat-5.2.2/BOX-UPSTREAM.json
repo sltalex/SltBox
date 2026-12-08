@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/qianyiai/KuroCat",
+  "commit": "56293a599b7116c734c5afd1eac82b2638b0c7f5",
+  "release": "v5.2.2",
+  "scope": "Official frontend source and locales, with DeskBox patch applied during preparation"
+}

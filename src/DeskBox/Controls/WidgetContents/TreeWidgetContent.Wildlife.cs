@@ -77,7 +77,7 @@ public sealed partial class TreeWidgetContent
                 (double effectLeft, double effectTop) = WildlifeMotionCatalog.HitTargetPosition(motion, visualSize, skyFlight);
                 var effectOrigin = new Windows.Foundation.Point(effectLeft + hitSize / 2, effectTop + hitSize / 2);
                 if (!_visualSettings.UseThreeD || _threeDFailed)
-                    effectOrigin = hitTarget.TransformToVisual(_drawing)
+                    effectOrigin = hitTarget.TransformToVisual(_wildlifeLayer)
                         .TransformPoint(new Windows.Foundation.Point(hitSize / 2, hitSize / 2));
                 PlayTreePixelEffect("holy/feather-burst", effectOrigin.X, effectOrigin.Y, .7);
                 if (WindowsCompatibilityService.ShouldAnimate)

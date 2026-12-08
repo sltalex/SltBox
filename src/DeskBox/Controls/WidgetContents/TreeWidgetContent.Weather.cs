@@ -14,6 +14,23 @@ public sealed partial class TreeWidgetContent
     private bool _treeWeatherRefreshRunning;
     private readonly TreePixelEffectsView _weatherFrontLayer = new();
 
+    private void ResizeWeatherViewport(double displayWidth)
+    {
+        if (_disposed || !double.IsFinite(displayWidth) || displayWidth <= 0) return;
+        double width = TreeWeatherSceneLayout.SceneWidthForViewport(displayWidth);
+        if (Math.Abs(_drawing.Width - width) < .1) return;
+        _drawing.Width = width;
+        _weatherFrontLayer.SetViewportWidth(width);
+        _weatherSkyLayer.Width = width;
+        _weatherSkyLayer.Clip = new RectangleGeometry
+        {
+            Rect = new Windows.Foundation.Rect(0, 0, width, 82)
+        };
+        // Rebuild only the sky tracks; the centered tree and its hit targets keep their scale.
+        RenderLegacyClouds(WeatherVisualStateService.Instance.Snapshot?.Condition,
+            WeatherVisualStateService.Instance.Snapshot?.IsDay == true, force: true);
+    }
+
     private async Task RefreshTreeWeatherIfDueAsync()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;

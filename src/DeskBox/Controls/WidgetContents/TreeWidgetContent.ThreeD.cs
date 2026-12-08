@@ -191,7 +191,7 @@ public sealed partial class TreeWidgetContent
         _tree3D.SetSceneState(new Tree3DSceneState(
             progress.Stage, progress.TotalEnergy, progress.ShowEnergy, progress.Paused,
             fruits, wildlife, decorations, weather?.Condition.ToString(), weather?.IsDay ?? true,
-            WindowsCompatibilityService.ShouldAnimate && _visible));
+            WindowsCompatibilityService.ShouldAnimate && _visible, DateTime.Now.Month));
         _tree3D.SetAnimationEnabled(WindowsCompatibilityService.ShouldAnimate && _visible);
     }
 }

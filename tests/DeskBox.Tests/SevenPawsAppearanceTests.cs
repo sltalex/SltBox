@@ -77,6 +77,93 @@ public sealed class SevenPawsAppearanceTests : IDisposable
     }
 
     [Fact]
+    public void NewAppearanceStaysLocalUntilServerAcceptsIt()
+    {
+        var cat = SevenPawsAppearanceStore.Create("black", new());
+        var oldServer = JsonNode.Parse("""{"capabilities":{"kuro_appearance_v1":true}}""")!.AsObject();
+        var newServer = JsonNode.Parse("""{"capabilities":{"kuro_appearance_v1":true,"kuro_appearance_521":true}}""")!.AsObject();
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(SevenPawsDesktopService.ReadOutfit(_root), oldServer));
+
+        cat["kuro"]!["character"] = "naiwa";
+        cat["kuro"]!["tailStyle"] = "plume";
+        cat["kuro"]!["eyeCatchlightStyle"] = "star";
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+
+        var saved = SevenPawsDesktopService.ReadOutfit(_root);
+        Assert.False(SevenPawsDesktopService.CanSyncOutfit(saved, oldServer));
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(saved, newServer));
+        Assert.True(JsonNode.DeepEquals(cat["kuro"], saved["cats"]![0]!["kuro"]));
+    }
+
+    [Fact]
+    public void PlushFurUsesTheServerCapabilityAndSurvivesLocalSave()
+    {
+        var cat = SevenPawsAppearanceStore.Create("black", new());
+        cat["kuro"]!["plushFur"] = true;
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        var saved = SevenPawsDesktopService.ReadOutfit(_root);
+        var server = JsonNode.Parse("""{"capabilities":{"kuro_appearance_v1":true,"kuro_appearance_521":true,"kuro_plaza_parts":true}}""")!.AsObject();
+        Assert.True(saved["cats"]![0]!["kuro"]!["plushFur"]!.GetValue<bool>());
+        Assert.False(SevenPawsDesktopService.CanSyncOutfit(saved, server));
+        server["capabilities"]!["kuro_plush_fur"] = true;
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(saved, server));
+    }
+
+    [Theory]
+    [InlineData("plushFurAmount", "0.72")]
+    [InlineData("plushFurRadius", "0.075")]
+    [InlineData("plushFurSilver", "0.85")]
+    [InlineData("plushFurGhost", "0")]
+    [InlineData("plushFurBelly", "0.65")]
+    [InlineData("plushFurToeColor", "\"#967388\"")]
+    public void OfficialPlushFurParametersRequireVersionSixAndSurviveLocalSave(string key, string json)
+    {
+        var cat = SevenPawsAppearanceStore.Create("black", new());
+        cat["kuro"]![key] = JsonNode.Parse(json);
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        var saved = SevenPawsDesktopService.ReadOutfit(_root);
+        Assert.True(JsonNode.DeepEquals(cat["kuro"]![key], saved["cats"]![0]!["kuro"]![key]));
+        var server = JsonNode.Parse("""{"capabilities":{"kuro_appearance_v1":true,"kuro_appearance_521":true,"kuro_plush_fur":true}}""")!.AsObject();
+        Assert.False(SevenPawsDesktopService.CanSyncOutfit(saved, server));
+        server["capabilities"]!["kuro_plush_fur_config"] = true;
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(saved, server));
+    }
+
+    [Fact]
+    public void YuumiContourRequiresVersionSevenAndSurvivesLocalSave()
+    {
+        var cat = SevenPawsAppearanceStore.Create("black", new());
+        cat["kuro"]!["faceShape"] = "yuumi";
+        cat["kuro"]!["plushFurAmount"] = 0.72;
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        var saved = SevenPawsDesktopService.ReadOutfit(_root);
+        Assert.Equal("yuumi", saved["cats"]![0]!["kuro"]!["faceShape"]!.GetValue<string>());
+        var server = JsonNode.Parse("""{"capabilities":{"kuro_appearance_v1":true,"kuro_appearance_521":true,"kuro_plush_fur_config":true}}""")!.AsObject();
+        Assert.False(SevenPawsDesktopService.CanSyncOutfit(saved, server));
+        server["capabilities"]!["kuro_face_yuumi"] = true;
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(saved, server));
+        cat["kuro"]!["faceShape"] = "round";
+        SevenPawsAppearanceStore.Save(_root, cat, true);
+        server["capabilities"]!.AsObject().Remove("kuro_face_yuumi");
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(SevenPawsDesktopService.ReadOutfit(_root), server));
+    }
+
+    [Theory]
+    [InlineData("plushFurAmount", "1.01")]
+    [InlineData("plushFurRadius", "0.076")]
+    [InlineData("plushFurSilver", "-0.01")]
+    [InlineData("plushFurGhost", "\"0.5\"")]
+    [InlineData("plushFurBelly", "true")]
+    [InlineData("plushFurToeColor", "\"red\"")]
+    public void InvalidOfficialPlushFurParametersAreRejected(string key, string json)
+    {
+        var cat = SevenPawsAppearanceStore.Create("black", new());
+        cat["kuro"]![key] = JsonNode.Parse(json);
+        Assert.Throws<InvalidOperationException>(() => SevenPawsAppearanceStore.Save(_root, cat, true));
+    }
+
+    [Fact]
     public void CloudRoundtripKeepsExtensionAndHashIgnoresPropertyOrder()
     {
         var cat = SevenPawsAppearanceStore.Create("siamese", new());

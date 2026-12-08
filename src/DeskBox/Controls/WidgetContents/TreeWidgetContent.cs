@@ -140,6 +140,9 @@ public sealed partial class TreeWidgetContent : UserControl, IDisposable
         {
             Child = _drawing, Height = TreeIllustrationLayout.DisplayHeight, Stretch = Stretch.Uniform
         };
+        // The layout spans the content slot even when the Viewbox is still
+        // arranging a narrower scene from the previous size.
+        layout.SizeChanged += (_, args) => ResizeWeatherViewport(args.NewSize.Width);
         // Keep the 2D renderer as a direct scene child. The 3D host is a
         // separate sibling so a hidden WebView surface cannot participate in
         // 2D layout or leave a stale composition surface behind the clouds.

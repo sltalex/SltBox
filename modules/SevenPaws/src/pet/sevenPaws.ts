@@ -6,6 +6,7 @@ import { buildCoatPalette, type CoatPalette } from "./catPalette";
 import type { VisitPose } from "../visitMotion";
 import { onRuntime, onPetAction } from '../runtimeBridge';
 import { runtimePaused } from '../runtimePolicy';
+import type { CatActivityCommand } from './catActivities';
 
 type Region = [number, number, number, number];
 
@@ -96,7 +97,7 @@ export class SevenPawsPet {
       manualRender: win7Mode,
       onError: win7Mode ? (message) => this.logDebug(`webgl:${message}`) : undefined,
       onDebug: win7Mode ? (message) => this.logDebug(message) : undefined,
-    }) : new KuroCat(host, settings, cats, true);
+    }) : new KuroCat(host, settings, cats, true, localControl && this.audioOwner ? () => this.refreshHitRegions() : undefined);
     if (!api) throw new Error("Reference cat renderer failed to start");
     this.api = api;
     this.host = host;
@@ -135,6 +136,7 @@ export class SevenPawsPet {
 
   handleInput(ev: CatInput) {
     if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose) return;
+    if (this.api instanceof KuroCat) this.api.recordActivityInput(ev);
     switch (ev.kind) {
       case "keyDown":
         if (ev.repeat) return;
@@ -297,6 +299,14 @@ export class SevenPawsPet {
 
   refreshHitRegions() {
     requestAnimationFrame(() => { if (!this.destroyed) this.syncRegions(true); });
+  }
+
+  setActivityAccess(allowed: boolean) {
+    if (this.api instanceof KuroCat) this.api.setActivityAccess(allowed);
+  }
+
+  performActivityCommand(command: CatActivityCommand) {
+    if (this.api instanceof KuroCat) return this.api.performActivityCommand(command);
   }
 
   press(code: string) {

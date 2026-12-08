@@ -60,6 +60,7 @@ enum RawHookMsg {
     MouseUp(&'static str),
     MouseMoved { x: i32, y: i32 },
     MouseWheel { delta: i32 },
+    PickupCollect(String),
 }
 
 static HOOK_TX: OnceLock<mpsc::Sender<RawHookMsg>> = OnceLock::new();
@@ -135,6 +136,9 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
                 continue;
             }
             match msg {
+                RawHookMsg::PickupCollect(id) => {
+                    let _ = app.emit_to("desktop-pickups", "desktop-pickup-collect", id);
+                }
                 RawHookMsg::KeyDown {
                     vk,
                     scan,
@@ -347,6 +351,12 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: usize, lparam: isiz
         let ms = &*(lparam as *const MSLLHOOKSTRUCT);
         let msg = wparam as u32;
         if let Some(tx) = HOOK_TX.get() {
+            let (consumed,pickup)=crate::desktop_pickups::mouse_input(msg,ms.pt.x,ms.pt.y);
+            if let Some(id)=pickup {let _=tx.send(RawHookMsg::PickupCollect(id));}
+            if consumed {
+                let _=tx.send(if msg==WM_LBUTTONDOWN {RawHookMsg::MouseDown("left")} else {RawHookMsg::MouseUp("left")});
+                return 1;
+            }
             match msg {
                 WM_MOUSEMOVE => {
                     // Bound high-polling mice before allocating/enqueuing IPC work.

@@ -56,7 +56,7 @@ public sealed class Tree3DPresentationTests
                 [new WildlifeMotionFrame(0, 0, 0, 0, -1, 1, 1),
                  new WildlifeMotionFrame(1, -240, 3, 5, -1, 1, .5)], true, false),
             [new Tree3DDecorationState("ground", "bench", "Decorations/Source/bench.svg",
-                50, .5, .94, 1.2, 15, -1)], "Rain", true, false);
+                50, .5, .94, 1.2, 15, -1)], "Rain", true, false, 4);
         string json = JsonSerializer.Serialize(state, Tree3DJsonContext.Default.Tree3DSceneState);
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -65,6 +65,7 @@ public sealed class Tree3DPresentationTests
         Assert.Equal(-240, root.GetProperty("wildlife").GetProperty("frames")[1].GetProperty("x").GetDouble());
         Assert.Equal(.94, root.GetProperty("decorations")[0].GetProperty("y").GetDouble());
         Assert.False(root.GetProperty("animationEnabled").GetBoolean());
+        Assert.Equal(4, root.GetProperty("month").GetInt32());
         Assert.DoesNotContain("sessionToken", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("inventory", json, StringComparison.OrdinalIgnoreCase);
     }

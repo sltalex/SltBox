@@ -11,6 +11,7 @@ namespace DeskBox.Views.SettingsSections;
 
 public sealed partial class SevenPawsSettingsSection : UserControl
 {
+    private readonly SevenPawsDesktopService _service;
     private readonly SevenPawsSettingsController _editor;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly TextBlock _status = Text("");
@@ -28,7 +29,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
 
     public SevenPawsSettingsSection()
     {
-        var service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
+        var service = _service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
         _editor = new(service.ReadSettingsSnapshot, service.SubmitSettingsCommand);
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Styles/SettingsOverviewResources.xaml") });
         AutomationProperties.SetName(_name, "猫咪名字"); AutomationProperties.SetName(_search, "搜索猫咪");
@@ -48,6 +49,8 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         });
         AutomationProperties.SetName(appearance, "猫咪外观设置");
         var localActions = Actions(); localActions.Children.Add(appearance); root.Children.Add(localActions);
+        _activityPanel = CreateActivityPanel(service);
+        root.Children.Add(_activityPanel);
         var status = new Grid { ColumnSpacing = 8 };
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = Star() });
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -82,7 +85,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         _onlineHost.Content = _online; root.Children.Add(_onlineHost); Content = root;
         _timer.Tick += (_, _) => Refresh();
         Loaded += (_, _) => { if (_active) { Refresh(); _timer.Start(); } };
-        Unloaded += (_, _) => _timer.Stop();
+        Unloaded += (_, _) => { _timer.Stop(); _activityPanel.IsExpanded = false; };
     }
 
     private static TabView CreateTabs(string name)
@@ -109,7 +112,11 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     }
 
     internal void SetActive(bool active)
-    { _active = active; if (active) { Refresh(); _timer.Start(); } else _timer.Stop(); }
+    {
+        _active = active;
+        if (active) { Refresh(); _timer.Start(); }
+        else { _timer.Stop(); _activityPanel.IsExpanded = false; }
+    }
 
     private static TextBlock Text(string value) => new() { Text = value, FontSize = 13, TextWrapping = TextWrapping.Wrap };
     private static GridLength Star(double value = 1) => new(value, GridUnitType.Star);
@@ -206,6 +213,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private void Refresh()
     {
         if (!_active) return;
+        RefreshActivities(_service);
         try
         {
             _editor.Refresh();

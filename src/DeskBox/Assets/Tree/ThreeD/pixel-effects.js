@@ -1,11 +1,12 @@
 import * as THREE from './three.module.min.js';
 
-export function weatherChoices(condition, isDay) {
-  if (condition === 'Snow') return ['weather/snow'];
+export function weatherChoices(condition, isDay, month) {
+  if (condition === 'Snow') return [12, 1, 2].includes(month) ? ['weather/snow'] : [];
   if (['Drizzle', 'Rain', 'Thunderstorm'].includes(condition)) return ['weather/storm'];
   if (condition === 'Cloudy') return [];
   if (!isDay) return ['weather/fireflies', 'weather/shooting-stars'];
-  if (condition === 'Clear') return ['weather/falling-leaves', 'weather/cherry-blossoms'];
+  if (condition === 'Clear' && month >= 3 && month <= 5) return ['weather/cherry-blossoms'];
+  if (condition === 'Clear' && month >= 9 && month <= 11) return ['weather/falling-leaves'];
   return [];
 }
 
@@ -58,8 +59,9 @@ export async function createTreePixelEffects(scene, camera, invalidate) {
     const rows = Math.ceil(spec.frames/spec.columns);
     texture.offset.set(frame%spec.columns/spec.columns, 1-(Math.floor(frame/spec.columns)+1)/rows);
     if(item.screen) {
-      const scale = Math.max((camera.right-camera.left)/spec.width,(camera.top-camera.bottom)/spec.height);
-      sprite.scale.set(spec.width*scale,spec.height*scale,1);
+      const height = camera.top - camera.bottom;
+      const width = Math.max(camera.right - camera.left, spec.width * height / spec.height);
+      sprite.scale.set(width, height, 1);
     }
   }
   function changeWeather() {
@@ -75,8 +77,8 @@ export async function createTreePixelEffects(scene, camera, invalidate) {
     set('weather', currentWeather, 0,0,1,true);
     nextWeather = now+35+Math.random()*20;
   }
-  function setWeather(condition, isDay) {
-    const next = weatherChoices(condition,isDay);
+  function setWeather(condition, isDay, month) {
+    const next = weatherChoices(condition,isDay,month);
     if(next.join() !== choices.join()) { choices=next; changeWeather(); }
     if(!ambient.has('frog')) set('frog','critters/frog',79,238,.68);
     if(night === !isDay) return;

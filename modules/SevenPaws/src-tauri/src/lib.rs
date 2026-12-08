@@ -3,6 +3,7 @@
 mod cats;
 mod social;
 mod settings_navigation;
+mod activity_bridge;
 mod desktop_pickups;
 mod config;
 mod input_hook;
@@ -356,7 +357,6 @@ fn start_hit_test_loop(
             thread::sleep(Duration::from_millis(sleep_ms));
 
             social::update_guest_hit_test(&app);
-            desktop_pickups::update_hit_test(&app);
 
             let Some(win) = app.get_webview_window("main") else {
                 sleep_ms = 120;
@@ -458,6 +458,23 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 }
 
 #[tauri::command]
+fn get_cat_activities() -> Option<serde_json::Value> {
+    let path = config::app_data_dir().join("cat-activities.json");
+    let metadata = std::fs::metadata(&path).ok()?;
+    if metadata.len() > 16 * 1024 { return None; }
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+#[tauri::command]
+fn save_cat_activities(progress: serde_json::Value) -> Result<(), String> {
+    let json = serde_json::to_string(&progress).map_err(|error| error.to_string())?;
+    if !progress.is_object() || json.len() > 16 * 1024 {
+        return Err("Invalid cat activity progress".into());
+    }
+    config::atomic_json_write(&config::app_data_dir().join("cat-activities.json"), &json)
+}
+
+#[tauri::command]
 fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -481,6 +498,7 @@ fn update_settings(
     s.autostart = patch.autostart;
     s.privacy_mode = patch.privacy_mode;
     s.left_mouse = patch.left_mouse;
+    s.mouse_style = patch.mouse_style;
     s.coat = patch.coat;
     if !cats::is_builtin_coat(&s.coat) {
         let known = state
@@ -1100,10 +1118,16 @@ fn start_storage_watcher(
     thread::spawn(move || {
         let mut last_settings = file_mtime(&config_path());
         let mut last_cats = file_mtime(&cats::cats_path());
+        let root = config::app_data_dir();
+        let managed = std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_some();
+        let mut last_activity_access = false;
         loop {
             thread::sleep(Duration::from_millis(400));
-            if settings_navigation::take_appearance_request(&config::app_data_dir(),now_millis()/1000) {
+            if settings_navigation::take_appearance_request(&root,now_millis()/1000) {
                 show_appearance_window(&app);
+            }
+            if managed {
+                activity_bridge::poll(&app, &root, &mut last_activity_access);
             }
             let now_cats = file_mtime(&cats::cats_path());
             if now_cats != last_cats {
@@ -1374,6 +1398,8 @@ fn run_inner(_restarting: bool) {
             runtime::get_pet_runtime,
             runtime::toggle_pet_pause,
             runtime::pet_local_action,
+            activity_bridge::get_cat_activity_access,
+            activity_bridge::publish_cat_activity_status,
             social::get_social,
             social::submit_social,
             desktop_pickups::set_pickup_regions,
@@ -1381,6 +1407,8 @@ fn run_inner(_restarting: bool) {
             social::open_social,
             is_deskbox_managed,
             get_settings,
+            get_cat_activities,
+            save_cat_activities,
             update_settings,
             open_settings,
             close_settings,

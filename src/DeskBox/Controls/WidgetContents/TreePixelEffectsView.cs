@@ -44,7 +44,7 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
     {
         if (_disposed) return;
         bool night = weather?.IsDay == false;
-        IReadOnlyList<string> choices = TreePixelEffectPolicy.Weather(weather?.Condition, !night);
+        IReadOnlyList<string> choices = TreePixelEffectPolicy.Weather(weather?.Condition, !night, DateTime.Now.Month);
         string group = string.Join('|', choices);
         if (_weatherGroup != group)
         {
@@ -59,6 +59,18 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
             if (night) SetAmbient("ghost", "critters/ghost", 192, 230, .55);
             else RemoveAmbient("ghost");
         }
+    }
+
+    internal void SetViewportWidth(double width)
+    {
+        if (_disposed || !double.IsFinite(width) || width <= 0 || Math.Abs(Width - width) < .1) return;
+        double shift = (width - Width) / 2;
+        Width = width;
+        Clip = new RectangleGeometry { Rect = new Rect(0, 0, Width, Height) };
+        foreach (Sprite sprite in _ambient.Values.Concat(_bursts))
+            SetLeft(sprite.View, GetLeft(sprite.View) + shift);
+        if (_ambient.TryGetValue("weather", out Sprite? weather))
+            PlaceWeather(weather);
     }
 
     internal void SetActive(bool active)
@@ -92,11 +104,19 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
         string? previous = _ambient.GetValueOrDefault("weather")?.Id;
         string[] choices = _weatherChoices.Where(id => id != previous).ToArray();
         string id = choices.Length > 0 ? choices[_random.Next(choices.Length)] : _weatherChoices[0];
-        // Retain the weather's aspect ratio and place its floor at the grass.
         if (_catalog.TryGetValue(id, out var effect))
-            SetAmbient("weather", id, Width / 2, 246,
-                Math.Max(Width / effect.Width, Height / effect.Height));
+        {
+            SetAmbient("weather", id, TreeIllustrationLayout.Width / 2, 246, Height / effect.Height);
+            if (_ambient.TryGetValue("weather", out Sprite? weather)) PlaceWeather(weather);
+        }
         _weatherUntil = _clock.Elapsed.TotalSeconds + _random.Next(35, 56);
+    }
+
+    private void PlaceWeather(Sprite weather)
+    {
+        // Widen the weather frame while keeping the clouds and ground at their original heights.
+        (double scaleX, double scaleY) = TreeWeatherSceneLayout.WeatherScale(Width, weather.Effect.Width, weather.Effect.Height);
+        weather.Place(Width / 2, 246, scaleX, scaleY);
     }
 
     private void SetAmbient(string key, string id, double x, double y, double scale)
@@ -120,7 +140,7 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
             Images[id] = new WeakReference<BitmapImage>(bitmap);
         }
         var sprite = new Sprite(id, effect, bitmap, scale, started);
-        SetLeft(sprite.View, x - effect.OriginX * scale);
+        SetLeft(sprite.View, x + (Width - TreeIllustrationLayout.Width) / 2 - effect.OriginX * scale);
         SetTop(sprite.View, y - effect.OriginY * scale);
         SetZIndex(sprite.View, 2);
         Children.Add(sprite.View);
@@ -191,6 +211,12 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
             _frame = frame;
             _translation.X = -(frame % Effect.Columns) * Effect.Width * _scale;
             _translation.Y = -(frame / Effect.Columns) * Effect.Height * _scale;
+        }
+        internal void Place(double x, double y, double scaleX, double scaleY)
+        {
+            View.RenderTransform = new ScaleTransform { ScaleX = scaleX / _scale, ScaleY = scaleY / _scale };
+            SetLeft(View, x - Effect.OriginX * scaleX);
+            SetTop(View, y - Effect.OriginY * scaleY);
         }
     }
 }

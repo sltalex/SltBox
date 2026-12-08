@@ -1,12 +1,6 @@
 {
-  "missing_files": 0,
   "source": "https://github.com/qianyiai/KuroCat",
-  "commit": "8aaf8d45ccbfd3127971415a0691b4a7666cebec",
-  "source_file_count": 307,
-  "local_modifications": [],
-  "version": "5.1.9",
-  "archive_sha256": "0CA4B810560C71C02556D48F0699B50064405D753DC9694890505915B055A8F3",
-  "downloaded_on": "2026-12-03",
-  "purpose": "Source-only comparison for DeskBox SevenPaws integration; not bundled or enabled",
-  "download_method": "GitHub codeload tar.gz"
+  "commit": "56293a599b7116c734c5afd1eac82b2638b0c7f5",
+  "release": "v5.2.2",
+  "scope": "Official frontend source and locales, with DeskBox patch applied during preparation"
 }

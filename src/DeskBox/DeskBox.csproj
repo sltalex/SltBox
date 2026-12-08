@@ -9,10 +9,10 @@
     <Product>SltBox</Product>
     <Title>SltBox</Title>
     <Description>SltBox desktop organizer</Description>
-    <Version>2026120701</Version>
-    <AssemblyVersion>2026.12.7.1</AssemblyVersion>
-    <FileVersion>2026.12.7.1</FileVersion>
-    <InformationalVersion>2026120701</InformationalVersion>
+    <Version>2026120801</Version>
+    <AssemblyVersion>2026.12.8.1</AssemblyVersion>
+    <FileVersion>2026.12.8.1</FileVersion>
+    <InformationalVersion>2026120801</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>

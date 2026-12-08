@@ -97,6 +97,13 @@ function pets_outfit(mixed $raw): array {
             $spot['color']=$s['color']; $item['spots'][]=$spot;
         }
         if (array_key_exists('kuro',$c)) $item['kuro']=pets_kuro($c['kuro']);
+        if (isset($c['plaza'])) {
+            $plaza=is_object($c['plaza'])?get_object_vars($c['plaza']):$c['plaza'];
+            if (!is_array($plaza) || array_is_list($plaza) ||
+                array_diff(array_keys($plaza), ['sprite2d','procedural3d','glb3d','accessories','fur','customParts2D','customParts3D']) ||
+                strlen(json_encode($plaza,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))>24576) pets_error('广场外观数据无效或过大。');
+            $item['plaza']=$plaza;
+        }
         $clean[]=$item;
     }
     $builtins=['tuxedo','orange','tabby','calico','siamese','black','white','blue','gray-white','orange-white','tortie','cream','silver'];
@@ -177,7 +184,7 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
         'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
         'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,
-        'visit_roster'=>$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'desktop_pickups'=>true]];
+        'visit_roster'=>$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'kuro_appearance_521'=>true,'kuro_plaza'=>true,'kuro_plaza_parts'=>true,'kuro_plush_fur'=>true,'kuro_plush_fur_config'=>true,'kuro_face_yuumi'=>true,'desktop_pickups'=>true]];
 }
 function pets_request(PDO $db, string $id, array $body, int $now): array {
     $op=(string)($body['action']??'state');
@@ -212,15 +219,59 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
         if (!is_int($b['revision']??null) || (int)$me['revision']!==$b['revision']) throw new ApiError('pet_revision_conflict','外观已在另一台设备更新，请先同步。',409);
         $name=trim((string)($b['name']??$me['name'])); if ($name==='' || mb_strlen($name)>40) pets_error('猫咪名字需要 1–40 个字。');
         $outfit=pets_outfit($b['outfit']??null);
-        // Older clients cannot represent the extension; keep it on cats they retain.
-        if (($b['appearance_version']??0)!==1) {
+        $appearanceVersion=$b['appearance_version']??0;
+        if ($appearanceVersion!==7) {
             $previous=json_decode($me['outfit_json'],true,512,JSON_THROW_ON_ERROR);
-            foreach ($outfit['cats'] as &$cat) foreach ($previous['cats']??[] as $old) {
-                if ($cat['id']===$old['id'] && !isset($cat['kuro']) && isset($old['kuro'])) $cat['kuro']=$old['kuro'];
+            $previousCats=array_column($previous['cats']??[],null,'id');
+            foreach ($outfit['cats'] as &$cat) {
+                $previousCat=$previousCats[$cat['id']]??[];
+                $old=$previousCat['kuro']??null;
+                if (!in_array($appearanceVersion,[1,2,3,4,5,6],true) && $old && !isset($cat['kuro'])) $cat['kuro']=$old;
+                if (($old['faceShape']??null)==='yuumi') {
+                    $cat['kuro']??=['version'=>1];
+                    $cat['kuro']['faceShape']='yuumi';
+                } elseif (($cat['kuro']['faceShape']??null)==='yuumi') {
+                    unset($cat['kuro']['faceShape']);
+                    if (isset($old['faceShape'])) $cat['kuro']['faceShape']=$old['faceShape'];
+                }
+                if ($appearanceVersion===6) continue;
+                foreach (['plushFurAmount','plushFurRadius','plushFurSilver','plushFurGhost','plushFurBelly','plushFurToeColor'] as $key) {
+                    if (isset($cat['kuro'])) unset($cat['kuro'][$key]);
+                    if (isset($old[$key])) {
+                        $cat['kuro']??=['version'=>1];
+                        $cat['kuro'][$key]=$old[$key];
+                    }
+                }
+                if ($appearanceVersion===5) continue;
+                if (isset($cat['kuro'])) unset($cat['kuro']['plushFur']);
+                if (isset($old['plushFur'])) {
+                    $cat['kuro']??=['version'=>1];
+                    $cat['kuro']['plushFur']=$old['plushFur'];
+                }
+                if ($appearanceVersion===4) continue;
+                if ($appearanceVersion===3) {
+                    foreach (['customParts2D','customParts3D'] as $key) {
+                        if (isset($cat['plaza'])) unset($cat['plaza'][$key]);
+                        if (isset($previousCat['plaza'][$key])) $cat['plaza'][$key]=$previousCat['plaza'][$key];
+                    }
+                    if (isset($cat['plaza']) && !$cat['plaza']) unset($cat['plaza']);
+                    continue;
+                }
+                unset($cat['plaza']);
+                if (isset($previousCat['plaza'])) $cat['plaza']=$previousCat['plaza'];
+                if ($appearanceVersion===2) continue;
+                if (!is_array($old)) continue;
+                if (!isset($cat['kuro'])) continue;
+                foreach (['character','eyeCatchlightStyle','tailStyle'] as $key) {
+                    unset($cat['kuro'][$key]);
+                    if (isset($old[$key])) $cat['kuro'][$key]=$old[$key];
+                }
             }
             unset($cat);
         }
-        pets_query($db,'UPDATE pet_profiles SET name=?,outfit_json=?,revision=revision+1 WHERE user_id=?',[$name,json_encode($outfit,JSON_THROW_ON_ERROR),$id]); return;
+        $outfitJson=json_encode($outfit,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        if (strlen($outfitJson)>64000) pets_error('云端外观容量不足。',413);
+        pets_query($db,'UPDATE pet_profiles SET name=?,outfit_json=?,revision=revision+1 WHERE user_id=?',[$name,$outfitJson,$id]); return;
     }
     if ($op==='daily') {
         $day=gmdate('Y-m-d',$now+28800); $me=pets_profile($db,$id);
@@ -245,7 +296,6 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
         $s=pets_query($db,'SELECT * FROM pet_sessions WHERE id=?',[(string)($b['session']??'')])->fetch(PDO::FETCH_ASSOC);
         if (!$s || !in_array($id,[$s['sender'],$s['recipient']],true)) pets_error('无法访问这个邀请。',403);
         if ($op==='session_end') {
-            pet_visit_return_chest($db,$s,$now);
             pets_query($db,"UPDATE pet_sessions SET status='ended' WHERE id=? AND status IN ('invited','active')",[$s['id']]); return;
         }
         if ($s['recipient']!==$id || $s['status']!=='invited') pets_error('邀请已失效或不属于你。',409);

@@ -3408,22 +3408,30 @@ svc:Localized.DescriptionKey="Settings.DefaultWidth.Description"
                                         Text="{Binding UpdateDetailText}"
                                         TextWrapping="Wrap" />
 
-                                    <Button
+                                    <Expander
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
-                                        Padding="14,10"
-                                        Click="ViewReleaseNotesButton_Click"
-                                        IsEnabled="{Binding CanViewReleaseNotes}"
-                                        AutomationProperties.Name="{Binding ViewReleaseNotesButtonText}"
+                                        IsExpanded="False"
                                         Visibility="{Binding UpdateSummaryVisibility}">
-                                        <TextBlock
-                                            FontSize="13"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            MaxLines="2"
-                                            Text="{Binding UpdateSummaryText}"
-                                            TextTrimming="CharacterEllipsis"
-                                            TextWrapping="Wrap" />
-                                    </Button>
+                                        <Expander.Header>
+                                            <TextBlock
+                                                MaxLines="1"
+                                                Text="{Binding UpdateSummaryText}"
+                                                TextTrimming="CharacterEllipsis"
+                                                TextWrapping="Wrap" />
+                                        </Expander.Header>
+                                        <StackPanel Spacing="8">
+                                            <TextBlock
+                                                Style="{StaticResource SettingDescriptionTextStyle}"
+                                                Text="{Binding UpdateSummaryText}"
+                                                TextWrapping="Wrap" />
+                                            <Button
+                                                HorizontalAlignment="Left"
+                                                Click="ViewReleaseNotesButton_Click"
+                                                IsEnabled="{Binding CanViewReleaseNotes}"
+                                                Content="{Binding ViewReleaseNotesButtonText}" />
+                                        </StackPanel>
+                                    </Expander>
 
                                     <StackPanel Spacing="6" Visibility="{Binding UpdateProgressVisibility}">
                                         <ProgressBar

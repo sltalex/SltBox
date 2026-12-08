@@ -8,4 +8,11 @@ src-tauri/gen/
 *.log
 .DS_Store
 Thumbs.db
-/vendor/
+/vendor/*
+!/vendor/kurocat-5.2.1/
+/vendor/kurocat-5.2.1/*
+!/vendor/kurocat-5.2.1/LICENSE
+!/vendor/kurocat-5.2.1/UPSTREAM.json
+!/vendor/kurocat-5.2.1/src/
+/vendor/kurocat-5.2.1/src/*
+!/vendor/kurocat-5.2.1/src/plushFur3d.ts

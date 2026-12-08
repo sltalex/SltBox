@@ -12,7 +12,8 @@ internal sealed record Tree3DSceneState(
     IReadOnlyList<Tree3DDecorationState> Decorations,
     string? Weather,
     bool IsDay,
-    bool AnimationEnabled);
+    bool AnimationEnabled,
+    int Month);
 
 internal sealed record Tree3DFruitState(int Index, string PendingId, string FruitId, string Asset,
     double X, double Y, bool Picking, string Quantity = "1");

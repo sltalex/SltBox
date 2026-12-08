@@ -1,4 +1,7 @@
+using System.Net;
+using System.Reflection;
 using System.Text.Json.Nodes;
+using DeskBox.Contracts;
 using DeskBox.Services;
 
 namespace DeskBox.Tests;
@@ -53,6 +56,88 @@ public sealed class SevenPawsAccountTests
     }
 
     [Fact]
+    public void LocalActivityStatusOnlyReadsRecentHelperState()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sevenpaws-local-activity-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "cat-activities-state.json");
+            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 100));
+            File.WriteAllText(path, """{"timestamp":100,"ready":true,"fishing":{"active":true}}""");
+            Assert.True(SevenPawsDesktopService.ReadActivityState(root, 115)?["fishing"]?["active"]?.GetValue<bool>() == true);
+            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 116));
+            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 98));
+            File.WriteAllText(path, """{"timestamp":"100"}""");
+            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 100));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task LockedSocialSnapshotRecoversWithoutRestartingWorkerOrReplayingCommand()
+    {
+        const string account = "host";
+        const string commandId = "0123456789abcdef0123456789abcdef";
+        const string oldSnapshot = """{"connected":false,"message":"Old status"}""";
+        string root = Path.Combine(Path.GetTempPath(), "sevenpaws-social-lock-" + Guid.NewGuid().ToString("N"));
+        string commands = Path.Combine(root, "social-commands");
+        string commandPath = Path.Combine(commands, commandId + ".json");
+        string snapshotPath = Path.Combine(root, "social.json");
+        Directory.CreateDirectory(commands);
+
+        var auth = new FixtureAuth(account);
+        var api = new FixtureSocialApi(account);
+        using var access = new GrayTestAccessService(auth, api);
+        using var service = new SevenPawsDesktopService(auth, api, access);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        Task? worker = null;
+        try
+        {
+            File.WriteAllText(snapshotPath, oldSnapshot);
+            File.WriteAllText(commandPath, new JsonObject { ["action"] = "wave", ["operation_id"] = commandId }.ToJsonString());
+            string hash = SevenPawsDesktopService.OutfitHash(SevenPawsDesktopService.ReadOutfit(root));
+            File.WriteAllText(Path.Combine(root, "cloud-baseline.json"), new JsonObject { ["revision"] = 1, ["hash"] = hash }.ToJsonString());
+
+            using (var reader = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var run = typeof(SevenPawsDesktopService).GetMethod("RunSocialAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                worker = (Task)run.Invoke(service, [root, account, stop.Token])!;
+                // A second state poll proves the first write was attempted with the read lock held.
+                Assert.Same(api.SecondStateRequest.Task,
+                    await Task.WhenAny(api.SecondStateRequest.Task, worker).WaitAsync(stop.Token));
+                Assert.Equal(oldSnapshot, File.ReadAllText(snapshotPath));
+                Assert.False(File.Exists(commandPath));
+            }
+
+            while (true)
+            {
+                using (var reader = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var state = JsonNode.Parse(reader);
+                    if (state?["result_id"]?.GetValue<string>() == commandId)
+                    {
+                        Assert.True(state["connected"]?.GetValue<bool>() == true);
+                        break;
+                    }
+                }
+                await Task.Delay(50, stop.Token);
+            }
+            Assert.False(worker.IsCompleted);
+            await stop.CancelAsync();
+            await worker;
+            Assert.Empty(Directory.GetFiles(root, "social.json.*.tmp"));
+            Assert.Equal(1, api.CommandCount);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { if (worker is not null) await worker; }
+            finally { Directory.Delete(root, recursive: true); }
+        }
+    }
+
+    [Fact]
     public void PartiallyWrittenCatsCannotUploadAnEmptyAppearance()
     {
         string root = Path.Combine(Path.GetTempPath(), "sevenpaws-test-" + Guid.NewGuid().ToString("N"));
@@ -84,5 +169,43 @@ public sealed class SevenPawsAccountTests
             Assert.Equal(new[] { "coat", "cats" }, outfit.Select(x => x.Key));
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private sealed class FixtureAuth(string account) : IAuthSession
+    {
+        public event Action? SessionChanged { add { } remove { } }
+        public bool IsAuthenticated => true;
+        public AuthUser CurrentUser { get; } = new(account, account);
+        public Task<AuthUser> RegisterAsync(string username, string password, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AuthUser> SignInAsync(string username, string password, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RestoreAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SignOutAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FixtureSocialApi(string account) : IAuthenticatedAccountApi
+    {
+        private int _stateCount;
+        public int CommandCount { get; private set; }
+        public TaskCompletionSource SecondStateRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<HttpResponseMessage> SendAsync(HttpMethod method, string relativePath, byte[]? jsonBody,
+            string? contentEncoding, CancellationToken cancellationToken = default)
+        {
+            if (JsonNode.Parse(jsonBody!)!["action"]?.GetValue<string>() == "state")
+            {
+                if (++_stateCount == 2) SecondStateRequest.TrySetResult();
+            }
+            else CommandCount++;
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""
+                    {"server_time":{{now}},"me":{"user_id":"{{account}}","name":"Cat","revision":1},"sessions":[
+                        {"kind":"visit","status":"active","sender":"{{account}}","recipient":"target","expires_at":{{now + 30}} }]}
+                    """)
+            });
+        }
     }
 }

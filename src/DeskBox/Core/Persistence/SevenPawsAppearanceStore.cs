@@ -72,6 +72,9 @@ internal static partial class SevenPawsAppearanceStore
             }
             cat["kuro"] = clean;
         }
+        if (cat["plaza"] is JsonNode plaza &&
+            (plaza is not JsonObject || System.Text.Encoding.UTF8.GetByteCount(plaza.ToJsonString()) > 4 * 1024 * 1024))
+            throw new InvalidOperationException("广场外观数据无效或过大。");
         return cat;
     }
     internal static JsonObject Create(string preset, JsonArray cats)

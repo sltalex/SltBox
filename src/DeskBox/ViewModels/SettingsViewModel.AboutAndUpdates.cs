@@ -70,8 +70,9 @@ public partial class SettingsViewModel
         : FormatByteSize(_updateBytesReceived);
 
     // One-click update properties
-    public string UpdateSummaryText =>
-        GetUpdateSummaryPreview(_availableUpdateManifest?.GetLocalizedSummary(_localizationService.CurrentCultureName));
+    public string UpdateSummaryText => string.Join(Environment.NewLine,
+        GetUpdateSummaryLines(_availableUpdateManifest?.GetLocalizedSummary(_localizationService.CurrentCultureName))
+            .Take(4));
     public Visibility UpdateSummaryVisibility =>
         _availableUpdateManifest is not null &&
         !IsDownloadingUpdate &&
@@ -517,9 +518,14 @@ public partial class SettingsViewModel
 
     internal static string GetUpdateSummaryPreview(string? summary)
     {
-        return string.Join(" ", SimpleMarkdownRenderer.Parse(summary)
+        return string.Join(" ", GetUpdateSummaryLines(summary));
+    }
+
+    private static IEnumerable<string> GetUpdateSummaryLines(string? summary)
+    {
+        return SimpleMarkdownRenderer.Parse(summary)
             .Select(block => string.Concat(block.Inlines.Select(inline => inline.Text)))
-            .Where(text => !string.IsNullOrWhiteSpace(text)));
+            .Where(text => !string.IsNullOrWhiteSpace(text));
     }
 
     private static bool HasManifestManualDownloadUrl(AppUpdateManifest? manifest)

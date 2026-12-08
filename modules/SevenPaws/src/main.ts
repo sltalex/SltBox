@@ -9,6 +9,7 @@ import { defaultSettings } from "./defaults";
 import type { AppSettings, CatInput, CustomCat } from "./types";
 import { bootGuest, startSocialPresentation } from "./socialPet";
 import { recordVisitInput } from "./visitActivity";
+import type { CatActivityCommand } from './pet/catActivities';
 
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
@@ -147,14 +148,19 @@ async function boot() {
 
   document.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    if (isTauri) {
-      void invoke("open_settings");
-    } else {
-      window.open("settings.html", "_blank", "width=268,height=540");
-    }
+    if (isTauri) void invoke("open_settings");
+    else window.open("settings.html", "_blank", "width=268,height=540");
   });
 
   if (isTauri) {
+    let accessChanged = false;
+    await listen<boolean>('cat-activity-access', event => {
+      accessChanged = true;
+      scene.setActivityAccess(event.payload === true);
+    });
+    await listen<CatActivityCommand>('cat-activity-action', event => { void scene.performActivityCommand(event.payload); });
+    const activityAccess = await invoke<boolean>('get_cat_activity_access').catch(() => false);
+    if (!accessChanged) scene.setActivityAccess(activityAccess === true);
     await listen<CatInput>("cat-input", (ev) => { scene.handleInput(ev.payload); recordVisitInput(ev.payload); });
     if (win7Mode) {
       await listen<{ kind: "move" | "down" | "up"; x: number; y: number; button: number }>("win7-pointer", (ev) => {

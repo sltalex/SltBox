@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/qianyiai/KuroCat",
+  "commit": "fd873cd157613f1f326dfc30b865ed7bd8c43370",
+  "release": "v5.2.1",
+  "scope": "Offline Naiwa renderer, GLB loader, bundled assets, and adapted plush fur shader"
+}

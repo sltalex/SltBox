@@ -2,23 +2,30 @@ import { KuroCatEngine3D } from '../../vendor/kurocat/src/catEngine3d';
 import { KuroCatEngine } from '../../vendor/kurocat/src/catEngine';
 import { catAudio as upstreamAudio } from '../../vendor/kurocat/src/audio';
 import { applyPetInteraction } from '../../vendor/kurocat/src/petInteraction';
-import type { AppSettings, CustomCat } from '../types';
+import type { AppSettings, CatInput, CustomCat } from '../types';
 import type { RefCatApi } from './sevenPaws';
 import { keyCodeToVk, resolveAppearance } from './kuroAppearance';
 import { invoke } from '@tauri-apps/api/core';
 import { beginPointerDrag } from './pointerDrag';
+import { normalizePlazaExtras } from '../plazaAppearance';
 import { PixelPetEffects } from './pixelEffects';
 import { actorFrameCap, type PetEmotion } from '../runtimePolicy';
 import { PetStroke } from './petStroke';
+import { CatActivities, type CatActivityCommand } from './catActivities';
 
 type Engine = KuroCatEngine | KuroCatEngine3D;
+type RenderMode = '2d' | '3d';
 type Region = [number, number, number, number];
+const CONTEXT_RETRY_INTERVAL_MS = 30_000;
 
 /** Rendering only: Box retains account, input, sound, care and visit ownership. */
 export class KuroCat implements RefCatApi {
   private engine!: Engine;
   private canvas!: HTMLCanvasElement;
-  private mode = '';
+  private mode: RenderMode = '2d';
+  private requestedMode?: RenderMode;
+  private lastContextLoss = -Infinity;
+  private globalPointer?: { x: number; y: number };
   private enabled = true;
   private disposed = false;
   private held = new Set<number>();
@@ -36,14 +43,17 @@ export class KuroCat implements RefCatApi {
   private cancelDrag?: () => void;
   private observer: ResizeObserver;
   private readonly pixelEffects: PixelPetEffects;
+  private readonly activities?: CatActivities;
   private readonly visibility = () => {
     if (!this.enabled || document.hidden) this.clear();
     this.engine.setDisplaySleeping(!this.enabled || document.hidden);
     this.pixelEffects.setPaused(!this.enabled || document.hidden);
+    this.activities?.setPolicy(this.enabled && !document.hidden, this.settings.privacyMode);
   };
-  constructor(private host: HTMLElement, private settings: AppSettings, private cats: CustomCat[], private readonly draggable = false) {
+  constructor(private host: HTMLElement, private settings: AppSettings, private cats: CustomCat[], private readonly draggable = false, refreshActivityRegions?: () => void) {
     upstreamAudio.setMuted(true);
     this.pixelEffects = new PixelPetEffects(host,()=>this.engine?.boxMouseEffectAnchor() ?? {x:settings.leftMouse?.18:.82,y:.8,width:.06});
+    if (refreshActivityRegions) this.activities = new CatActivities(host, refreshActivityRegions);
     this.configure(settings, cats);
     this.observer = new ResizeObserver(() => { this.engine.resize(); this.pixelEffects.resize(); this.regionsAt = 0; });
     this.observer.observe(host);
@@ -52,30 +62,96 @@ export class KuroCat implements RefCatApi {
   configure(settings: AppSettings, cats: CustomCat[]) {
     if (this.settings.keyboardLayout !== settings.keyboardLayout) this.clear();
     this.settings = settings; this.cats = cats;
-    const mode = settings.renderMode === '2d' ? '2d' : '3d';
-    if (this.mode !== mode) {
-      this.cancelDrag?.();
-      this.clear(); this.engine?.dispose(); this.canvas?.remove();
-      this.canvas = document.createElement('canvas'); this.canvas.dataset.renderer = `kuro-${mode}`;this.canvas.style.cssText='position:relative;z-index:1';
-      this.host.insertBefore(this.canvas, this.host.firstChild); this.mode = mode;
-      try { this.engine = mode === '3d' ? new KuroCatEngine3D(this.canvas, {embedded:true}) : new KuroCatEngine(this.canvas, {embedded:true}); }
-      catch (error) {
-        if (mode === '2d') throw error;
-        this.canvas.remove(); this.canvas = document.createElement('canvas'); this.host.insertBefore(this.canvas, this.host.firstChild);
-        this.canvas.dataset.renderer = 'kuro-2d-fallback';this.canvas.style.cssText='position:relative;z-index:1'; this.mode = '2d';
-        this.engine = new KuroCatEngine(this.canvas, {embedded:true});
-      }
-      this.canvas.addEventListener('pointermove', this.pointerMove);
-      this.canvas.addEventListener('pointerleave', () => { this.stroke.reset(); this.movePointer(0, 0, false); });
-      this.canvas.addEventListener('pointerdown', this.pointerDown);
-      this.engine.start();
+    const plaza = normalizePlazaExtras(cats.find(cat => cat.id === settings.coat)?.plaza);
+    const mode = plaza?.sprite2d || (plaza?.customParts2D && !plaza.customParts3D) ? '2d' :
+      plaza?.glb3d || plaza?.procedural3d || (plaza?.customParts3D && !plaza.customParts2D) ? '3d' :
+      settings.renderMode === '2d' ? '2d' : '3d';
+    if (this.requestedMode !== mode) {
+      this.requestedMode = mode;
+      this.lastContextLoss = -Infinity;
+      this.replaceRenderer(mode);
     }
-    const {skin, collar, headphones} = resolveAppearance(settings.coat, cats);
-    if (this.engine instanceof KuroCatEngine3D) { this.engine.setCatSkin(skin); this.engine.setCollar(collar as 'red'); }
+    this.applyRendererSettings();
+  }
+  private installCanvas(mode: RenderMode) {
+    const canvas = document.createElement('canvas');
+    canvas.dataset.renderer = `kuro-${mode}`;
+    canvas.style.cssText = 'position:relative;z-index:1';
+    this.host.prepend(canvas);
+    return canvas;
+  }
+  private replaceRenderer(mode: RenderMode) {
+    this.cancelDrag?.();
+    this.clear();
+    this.activities?.detach();
+    this.canvas?.removeEventListener('webglcontextlost', this.contextLost);
+    this.engine?.dispose();
+    this.canvas?.remove();
+    this.canvas = this.installCanvas(mode);
+    this.mode = mode;
+    try {
+      this.engine = mode === '3d'
+        ? new KuroCatEngine3D(this.canvas, {embedded: true})
+        : new KuroCatEngine(this.canvas, {embedded: true});
+    } catch (error) {
+      if (mode === '2d') throw error;
+      console.warn('[SevenPaws] Could not initialize 3D rendering. Using 2D.', error);
+      this.canvas.remove();
+      this.canvas = this.installCanvas('2d');
+      this.mode = '2d';
+      this.engine = new KuroCatEngine(this.canvas, {embedded: true});
+    }
+    if (this.mode === '3d') this.canvas.addEventListener('webglcontextlost', this.contextLost);
+    else if (this.requestedMode === '3d') this.canvas.dataset.renderer = 'kuro-2d-fallback';
+    this.canvas.addEventListener('pointermove', this.pointerMove);
+    this.canvas.addEventListener('pointerleave', () => { this.stroke.reset(); this.movePointer(0, 0, false); });
+    this.canvas.addEventListener('pointerdown', this.pointerDown);
+    if (this.activities) this.activities.attach(this.engine);
+    else if (this.engine instanceof KuroCatEngine3D) this.engine.setKnittingEnabled(false);
+    this.engine.start();
+    if (this.globalPointer) this.engine.boxFollowPointer(this.globalPointer.x, this.globalPointer.y);
+  }
+  private readonly contextLost = (event: Event) => {
+    const canvas = event.currentTarget;
+    queueMicrotask(() => {
+      if (this.disposed || canvas !== this.canvas) return;
+      const now = performance.now();
+      const retry = now - this.lastContextLoss >= CONTEXT_RETRY_INTERVAL_MS;
+      this.lastContextLoss = now;
+      console.warn(retry ? '[SevenPaws] WebGL context lost. Rebuilding 3D rendering.'
+        : '[SevenPaws] WebGL context lost again. Using 2D.');
+      this.replaceRenderer(retry ? '3d' : '2d');
+      this.applyRendererSettings();
+    });
+  };
+  private applyRendererSettings() {
+    const settings = this.settings;
+    const cats = this.cats;
+    const {skin, collar, headphones, character, plushFur} = resolveAppearance(settings.coat, cats);
+    const plaza = normalizePlazaExtras(cats.find(cat => cat.id === settings.coat)?.plaza);
+    if (this.engine instanceof KuroCatEngine3D) {
+      this.engine.setCatSkin(skin);
+      this.engine.setPlushFur(character === 'cat' && skin.id !== 'naiwa' && !plaza?.glb3d && !plaza?.procedural3d && !plaza?.customParts3D ? plushFur : null);
+      this.engine.setCollar(collar as 'red');
+      this.engine.boxSetMouseStyle(settings.mouseStyle === 'critter');
+      this.engine.boxSetNaiwa(character === 'naiwa' && !plaza?.glb3d && !plaza?.procedural3d);
+    }
     else this.engine.setCatAppearance(skin.id, skin);
     this.engine.setNameTag({enabled:collar !== 'none', collarEnabled:collar !== 'none', name:skin.name,
       strap:collar === 'none' ? 'red' : collar as 'red', withBell:true});
-    this.engine.setHeadphones(headphones);
+    this.engine.setHeadphones(headphones || plaza?.accessories?.headset === true);
+    if (this.engine instanceof KuroCatEngine3D) {
+      this.engine.boxSetPlaza(plaza?.glb3d ? { kind:'glb_3d', id:skin.id, glb3d:plaza.glb3d } :
+        plaza?.procedural3d ? { kind:'procedural_3d', id:skin.id, procedural3d:plaza.procedural3d } : undefined,
+        plaza?.accessories ? { ...plaza.accessories, headset: headphones || plaza.accessories.headset } : undefined);
+    } else {
+      this.engine.boxSetPlaza(plaza?.sprite2d, plaza?.accessories);
+    }
+    if (this.engine instanceof KuroCatEngine3D) {
+      this.engine.boxSetParts(plaza?.glb3d || plaza?.procedural3d || character === 'naiwa' ? undefined : plaza?.customParts3D, skin);
+    } else {
+      this.engine.boxSetParts(plaza?.sprite2d ? undefined : plaza?.customParts2D, skin);
+    }
     this.engine.boxLeftMouse = settings.leftMouse;
     this.engine.boxKeyLanding = (x, y) => this.pixelEffects.land(x, y);
     this.engine.setKeyboardConfig(settings.keyboardLayout === '104' ? '108' : settings.keyboardLayout, 'cat', true);
@@ -147,9 +223,10 @@ export class KuroCat implements RefCatApi {
   setInputEnabled(enabled: boolean) { if(!enabled)this.cancelDrag?.();this.clear();this.enabled=enabled;this.visibility(); }
   headSideAt(x: number,y: number) { return this.enabled && this.engine.hitTestCatZoneAtClientPoint(x,y) ? (x<this.canvas.getBoundingClientRect().left+this.canvas.clientWidth/2?-1:1) : 0; }
   hitRegions(): Region[] {
+    const overlays = this.activities?.hitRegions(this.host) ?? [];
     // Frozen pets retain their right-click target so the user can resume from settings.
-    if(!this.enabled)return this.regions;
-    if(performance.now()-this.regionsAt<900 && this.regions.length)return this.regions;
+    if(!this.enabled)return [...this.regions, ...overlays];
+    if(performance.now()-this.regionsAt<900 && this.regions.length)return [...this.regions, ...overlays];
     this.regionsAt=performance.now(); this.regions=[];
     const r=this.canvas.getBoundingClientRect(), cols=24, rows=18;
     for(let y=0;y<rows;y++) {
@@ -161,11 +238,12 @@ export class KuroCat implements RefCatApi {
         if(!hit && begin>=0){this.regions.push([Math.max(0,(begin-.5)/cols),Math.max(0,(y-.5)/rows),Math.min(1,(x-begin+1)/cols),1.5/rows]);begin=-1;}
       }
     }
-    return this.regions;
+    return [...this.regions, ...overlays];
   }
   setPointerNdc(x:number,y:number) { this.engine.onGlobalMouseMove((x+1)/2,(y+1)/2); }
   setGlobalPointer(x:number,y:number) {
     if (!this.enabled || document.hidden || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    this.globalPointer = { x, y };
     this.engine.boxFollowPointer(x, y);
   }
   mouseWheel(delta:number) { if(this.enabled)this.engine.onMouseWheel(delta); }
@@ -199,5 +277,8 @@ export class KuroCat implements RefCatApi {
   setLayout(_layout:string) {}
   setAfterRender(_callback:(()=>void)|null) {}
   captureFrame(_opacity:number):ImageData|null {return null;}
-  destroy() {this.disposed=true;this.cancelDrag?.();this.clear();this.observer.disconnect();document.removeEventListener('visibilitychange',this.visibility);this.pixelEffects.destroy();this.engine.dispose();this.canvas.remove();}
+  recordActivityInput(event: CatInput) { this.activities?.recordInput(event); }
+  setActivityAccess(allowed: boolean) { this.activities?.setAccess(allowed); }
+  performActivityCommand(command: CatActivityCommand) { return this.activities?.performCommand(command); }
+  destroy() {this.disposed=true;this.activities?.destroy();this.cancelDrag?.();this.clear();this.observer.disconnect();document.removeEventListener('visibilitychange',this.visibility);this.pixelEffects.destroy();this.canvas.removeEventListener('webglcontextlost',this.contextLost);this.engine.dispose();this.canvas.remove();}
 }

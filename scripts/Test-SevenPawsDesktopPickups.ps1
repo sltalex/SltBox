@@ -20,8 +20,12 @@ public static class PickupNative {
  [DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")]public static extern bool GetCursorPos(out Point p);
  [DllImport("user32.dll")]public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+ [DllImport("user32.dll")]public static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
  [DllImport("user32.dll")]public static extern uint GetDpiForWindow(IntPtr hwnd);
  [DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")]public static extern bool IsChild(IntPtr parent,IntPtr child);
+ [DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
+ [DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
  [StructLayout(LayoutKind.Sequential)]public struct Rect {public int Left,Top,Right,Bottom;}
  [StructLayout(LayoutKind.Sequential)]public struct Point {public int X,Y;public Point(int x,int y){X=x;Y=y;}}
 }
@@ -43,8 +47,30 @@ $previous=$env:DESKBOX_SEVENPAWS_HOME
 $before=[PickupNative]::GetForegroundWindow()
 $cursor=[PickupNative+Point]::new(0,0);[void][PickupNative]::GetCursorPos([ref]$cursor)
 $cover=$null;$runtime=$null;$checks=[Collections.Generic.List[string]]::new()
+$shell=New-Object -ComObject Shell.Application
 function Verify([bool]$ok,[string]$message){if(!$ok){throw $message};$checks.Add($message);Write-Output "PASS $message"}
+function VerifyDesktopContextMenu([int]$pointerX,[int]$pointerY,[string]$label){
+ [PickupNative]::keybd_event(0x1B,0,0,[UIntPtr]::Zero);[PickupNative]::keybd_event(0x1B,0,2,[UIntPtr]::Zero)
+ [void][PickupNative]::SetCursorPos($pointerX,$pointerY);Start-Sleep -Milliseconds 150
+ [PickupNative]::mouse_event(8,0,0,0,[UIntPtr]::Zero);[PickupNative]::mouse_event(16,0,0,0,[UIntPtr]::Zero)
+ $script:menuOwner=0
+ for($attempt=0;$attempt -lt 20 -and !$script:menuOwner;$attempt++){
+  Start-Sleep -Milliseconds 100
+  [void][PickupNative]::EnumWindows({param($handle,$unused)
+   $menuClass=[Text.StringBuilder]::new(128);[void][PickupNative]::GetClassName($handle,$menuClass,128)
+   if([PickupNative]::IsWindowVisible($handle) -and $menuClass.ToString() -eq '#32768'){
+    [uint32]$ownerPid=0;[void][PickupNative]::GetWindowThreadProcessId($handle,[ref]$ownerPid);$script:menuOwner=$ownerPid;return $false
+   };return $true
+  },[IntPtr]::Zero)
+ }
+ [PickupNative]::keybd_event(0x1B,0,0,[UIntPtr]::Zero);[PickupNative]::keybd_event(0x1B,0,2,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 150
+ [uint32]$desktopPid=0;[void][PickupNative]::GetWindowThreadProcessId($parent,[ref]$desktopPid)
+ Verify ($script:menuOwner -eq $desktopPid) ($label+' opens the Explorer context menu instead of a browser menu')
+ Verify (@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) ($label+' never collects treasure')
+}
 try {
+ $shell.MinimizeAll();Start-Sleep -Milliseconds 700
  $env:DESKBOX_SEVENPAWS_HOME=$fixture
  $runtimePath=if($UseDebug){'modules/SevenPaws/src-tauri/target/debug/7paws.exe'}else{'src/DeskBox/Assets/SevenPaws/native/喵咪.exe'}
  $runtime=Start-Process -FilePath (Join-Path $repo $runtimePath) -WorkingDirectory $fixture -WindowStyle Hidden -PassThru
@@ -54,11 +80,13 @@ try {
   [void][PickupNative]::EnumWindows({param($hwnd,$param)
    [void][PickupNative]::EnumChildWindows($hwnd,{param($child,$unused)
     $title=[Text.StringBuilder]::new(128);[void][PickupNative]::GetWindowText($child,$title,128)
-    if($title.ToString() -eq '桌面寻宝'){$script:pickupHandle=$child;return $false};return $true
+    [uint32]$ownerPid=0;[void][PickupNative]::GetWindowThreadProcessId($child,[ref]$ownerPid)
+    if($title.ToString() -eq '桌面寻宝' -and $ownerPid -eq $runtime.Id){$script:pickupHandle=$child;return $false};return $true
    },[IntPtr]::Zero);return $true
   },[IntPtr]::Zero)
  }
  Verify ($script:pickupHandle -ne [IntPtr]::Zero) 'Native pickup window created'
+ Start-Sleep -Milliseconds 1500
  $hwnd=$script:pickupHandle;$parent=[PickupNative]::GetParent($hwnd)
  $class=[Text.StringBuilder]::new(128);[void][PickupNative]::GetClassName($parent,$class,128)
  Verify ($class.ToString() -eq 'SHELLDLL_DefView') 'Window is a child of the Explorer desktop view'
@@ -70,15 +98,24 @@ try {
  Verify ($rect.Bottom -le $work.Bottom -and $rect.Top -ge $work.Top) 'Pickup strip stays above taskbar within desktop work area'
  Verify ([PickupNative]::IsWindowVisible($hwnd)) 'Native desktop strip is visible'
  $dpi=[PickupNative]::GetDpiForWindow($hwnd)/96.0
- $positionCode='import {pickupPosition} from "./modules/SevenPaws/src/pickupModel.ts";console.log(JSON.stringify(pickupPosition(9,Number(process.argv[1]),Number(process.argv[2]),"00000000000000000000000000000004")));'
+ $positionCode='import {pickupPosition} from "./modules/SevenPaws/src/pickupModel.ts";console.log(JSON.stringify(pickupPosition(9,Number(process.argv[2]),Number(process.argv[3]),"00000000000000000000000000000004")));'
  Push-Location $repo
- try { $pose=(& node --experimental-strip-types --input-type=module --eval $positionCode (($rect.Right-$rect.Left)/$dpi) (($rect.Bottom-$rect.Top)/$dpi)) | ConvertFrom-Json } finally {Pop-Location}
+ try {
+  $pose=($positionCode | & node --experimental-strip-types --input-type=module - (($rect.Right-$rect.Left)/$dpi) (($rect.Bottom-$rect.Top)/$dpi)) | ConvertFrom-Json
+  if($LASTEXITCODE -ne 0 -or !$pose){throw 'Pickup fixture position calculation failed'}
+ } finally {Pop-Location}
  $x=[int]($rect.Left+$pose.x*$dpi);$y=[int]($rect.Top+($pose.floor-$(if($Chest){10}else{25})*$pose.scale)*$dpi)
  [void][PickupNative]::SetCursorPos($x,$y);Start-Sleep -Milliseconds 600
- Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -eq 0) 'Rendered item hit region accepts pointer input'
+ Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Rendered treasure keeps the native browser mouse-transparent'
+ $point=[PickupNative+Point]::new($x,$y)
+ $target=[PickupNative]::WindowFromPoint($point)
+ Verify ($target -ne $hwnd -and ![PickupNative]::IsChild($hwnd,$target)) 'Native browser never receives treasure pointer input'
  $bmp=[Drawing.Bitmap]::new($rect.Right-$rect.Left,$rect.Bottom-$rect.Top);$graphics=[Drawing.Graphics]::FromImage($bmp)
  $graphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size);$bmp.Save((Join-Path $repo 'output/playwright/desktop-pickups-native.png'));$graphics.Dispose();$bmp.Dispose()
  [void][PickupNative]::SetCursorPos($rect.Left+2,$rect.Top+2);Start-Sleep -Milliseconds 250
+ [PickupNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[PickupNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 250
+ Verify (@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) 'Left-clicking transparent space leaves treasure uncollected'
  if($CheckBackground){
   $sampleX=$rect.Left+[int](($rect.Right-$rect.Left)*.9);$sampleY=$rect.Bottom-18
   function SamplePixel { $bmp=[Drawing.Bitmap]::new(1,1);$g=[Drawing.Graphics]::FromImage($bmp);$g.CopyFromScreen($sampleX,$sampleY,0,0,$bmp.Size);$color=$bmp.GetPixel(0,0);$g.Dispose();$bmp.Dispose();return $color }
@@ -97,12 +134,27 @@ try {
  Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Empty desktop area is click-through'
  $emptyPoint=[PickupNative+Point]::new($rect.Left+2,$rect.Top+2)
  Verify ([PickupNative]::GetAncestor([PickupNative]::WindowFromPoint($emptyPoint),1) -ne $hwnd) 'Empty desktop point resolves outside pickup surface'
+ VerifyDesktopContextMenu ($rect.Left+2) ($rect.Top+2) 'Right-clicking transparent space'
+ VerifyDesktopContextMenu $x $y 'Right-clicking a treasure'
  $cover=[Windows.Forms.Form]::new();$cover.Text='Desktop pickup coverage test';$cover.StartPosition='Manual';$cover.Bounds=[Drawing.Rectangle]::new($x-80,$rect.Top,160,$rect.Bottom-$rect.Top);$cover.ShowInTaskbar=$false;$cover.TopMost=$false;$cover.Show()
+ [Windows.Forms.Application]::DoEvents()
+ [void][PickupNative]::SetWindowPos($cover.Handle,[IntPtr]::Zero,$x-80,$y-60,160,120,0x50)
  [Windows.Forms.Application]::DoEvents();[void][PickupNative]::SetCursorPos($x,$y);Start-Sleep -Milliseconds 300
  $point=[PickupNative+Point]::new($x,$y)
  Verify ([PickupNative]::GetAncestor([PickupNative]::WindowFromPoint($point),2) -eq $cover.Handle) 'An ordinary application window covers the pickup'
  Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Covered pickup never captures application mouse input'
+ [PickupNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[PickupNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 250
+ Verify (@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) 'Clicking a covering application never collects hidden treasure'
  $cover.Hide();[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 400
+ [void][PickupNative]::SetCursorPos($rect.Left+2,$rect.Top+2)
+ [PickupNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[void][PickupNative]::SetCursorPos($x,$y);[PickupNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 250
+ Verify (@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) 'Desktop selection ending on treasure does not collect it'
+ [PickupNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[void][PickupNative]::SetCursorPos($rect.Left+2,$rect.Top+2);[PickupNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 250
+ Verify (@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) 'Dragging away from treasure cancels collection'
+ [void][PickupNative]::SetCursorPos($x,$y)
  $snapshot.connected=$false
  [IO.File]::WriteAllText((Join-Path $fixture social.json),($snapshot|ConvertTo-Json -Depth 12))
  Start-Sleep -Milliseconds 1400
@@ -111,11 +163,13 @@ try {
  [IO.File]::WriteAllText((Join-Path $fixture social.json),($snapshot|ConvertTo-Json -Depth 12))
  Start-Sleep -Milliseconds 1600
  Verify ([PickupNative]::IsWindowVisible($hwnd)) 'Reconnect automatically restores the desktop layer'
+ Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Reconnected browser remains mouse-transparent'
+ Start-Sleep -Milliseconds 350
  $foreground=[PickupNative]::GetForegroundWindow()
  [PickupNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[PickupNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
  Start-Sleep -Milliseconds 350
  $commands=@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue)
- Verify ($commands.Count -eq 1) 'Desktop click queues exactly one collection command'
+ Verify ($commands.Count -eq 1) 'Direct left click without Alt queues exactly one collection command'
  $command=Get-Content -LiteralPath $commands[0].FullName -Raw | ConvertFrom-Json
  Verify ($command.action -eq 'collect_pickup' -and $command.pickup -eq $items[-1].id) 'Real desktop click targets the visible pickup'
  Write-Output ('Foreground before='+$foreground+' after='+[PickupNative]::GetForegroundWindow())
@@ -123,9 +177,11 @@ try {
  $report=@{checks=@($checks);parent_class=$class.ToString();rectangle=@{left=$rect.Left;top=$rect.Top;right=$rect.Right;bottom=$rect.Bottom};dpi=$dpi;runtime_pid=$runtime.Id;fixture=$fixture;background_hover=$hover.ToArgb();background_away=$away.ToArgb()}
  [IO.File]::WriteAllText((Join-Path $repo '.ui-tmp/desktop-pickups-native-report.json'),($report|ConvertTo-Json -Depth 8))
 } finally {
+ [PickupNative]::keybd_event(0x1B,0,0,[UIntPtr]::Zero);[PickupNative]::keybd_event(0x1B,0,2,[UIntPtr]::Zero)
  if($cover){$cover.Close();$cover.Dispose()}
  [void][PickupNative]::SetCursorPos($cursor.X,$cursor.Y)
  if($runtime -and !$runtime.HasExited){Stop-Process -Id $runtime.Id -Force}
  $env:DESKBOX_SEVENPAWS_HOME=$previous
+ $shell.UndoMinimizeAll()
 }
 

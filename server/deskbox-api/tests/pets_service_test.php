@@ -355,21 +355,113 @@ check(!isset(callPet('b','state')['me']['outfit']['cats'][0]['kuro']),'Other acc
 foreach (['skinhost','skinguest'] as $id) pets_query($db,'INSERT INTO auth_users(id,username) VALUES(?,?)',[$id,$id]);
 $hostCat=$cat; $hostCat['kuro']['furColor']='#663399';
 $guestCat=$cat; $guestCat['kuro']['furColor']='#2266cc';
+$guestCat['kuro']+=['character'=>'naiwa','eyeCatchlightStyle'=>'star','tailStyle'=>'plume'];
 callPet('skinhost','profile',['revision'=>0,'appearance_version'=>1,'outfit'=>['coat'=>'my-kuro','cats'=>[$hostCat]]]);
-callPet('skinguest','profile',['revision'=>0,'appearance_version'=>1,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestCat]]]);
+callPet('skinguest','profile',['revision'=>0,'appearance_version'=>2,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestCat]]]);
 callPet('skinguest','visit',['target'=>'skinhost']);
 $home=callPet('skinhost','state');
 check($home['visit_roster'][0]['outfit']['cats'][0]['kuro']===$hostCat['kuro'],'Receiving visitor preserves the home skin');
 check($home['visit_roster'][1]['outfit']['cats'][0]['kuro']===$guestCat['kuro'],'Host receives the visitor selected skin');
 check(json_encode(callPet('skinguest','state')['visit_roster'])===json_encode($home['visit_roster']),'Both accounts see identical versioned appearances');
 $guestCat['kuro']['furColor']='#cc3355';
-callPet('skinguest','profile',['revision'=>1,'appearance_version'=>1,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestCat]]]);
+$guestOldClient=$guestCat;
+foreach (['character','eyeCatchlightStyle','tailStyle'] as $key) unset($guestOldClient['kuro'][$key]);
+callPet('skinguest','profile',['revision'=>1,'appearance_version'=>1,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestOldClient]]]);
 $home=callPet('skinhost','state');
 check($home['visit_roster'][1]['outfit']['cats'][0]['kuro']===$guestCat['kuro'],'Visitor skin updates propagate during an active visit');
 check($home['visit_roster'][0]['outfit']['cats'][0]['kuro']===$hostCat['kuro'],'Visitor update cannot overwrite home appearance');
 callPet('skinguest','state',['activity'=>['epoch'=>str_repeat('c',32),'seq'=>1,'typing'=>4,'mouse'=>0]]);
 $home=callPet('skinhost','state');
 check($home['input_activity'][0]['user_id']==='skinguest' && $home['input_activity'][0]['typing']===4,'Away visitor typing reaches the receiving desktop');
+
+$guestReset=callPet('skinguest','profile',['revision'=>2,'appearance_version'=>2,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestOldClient]]]);
+check($guestReset['me']['outfit']['cats'][0]['kuro']===$guestOldClient['kuro'],'New client can reset new appearance options');
+check($guestReset['capabilities']['kuro_appearance_521']===true,'New appearance capability');
+
+$plazaCat=$guestOldClient;
+$plazaCat['plaza']=['accessories'=>['headTop'=>'beret','face'=>'round-glasses','neck'=>null],
+    'fur'=>['tailFluffy'=>true,'tailColor'=>'#4488cc']];
+$plazaOutfit=['coat'=>'my-kuro','cats'=>[$plazaCat]];
+$body=api_decode_body(json_encode(['action'=>'profile','operation_id'=>bin2hex(random_bytes(16)),
+    'revision'=>3,'appearance_version'=>3,'outfit'=>$plazaOutfit]),65536);
+pets_request($db,'skinguest',$body,$now);
+$home=callPet('skinhost','state');
+check($home['visit_roster'][1]['outfit']['cats'][0]['plaza']===$plazaCat['plaza'],'Plaza details arrive in the guest profile');
+check(!isset($home['visit_roster'][0]['outfit']['cats'][0]['plaza']),'Guest import is isolated from home appearance');
+$older=callPet('skinguest','profile',['revision'=>4,'appearance_version'=>2,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestOldClient]]]);
+check($older['me']['outfit']['cats'][0]['plaza']===$plazaCat['plaza'],'Older client cannot strip Plaza details');
+$reset=callPet('skinguest','profile',['revision'=>5,'appearance_version'=>3,'outfit'=>['coat'=>'my-kuro','cats'=>[$guestOldClient]]]);
+check(!isset($reset['me']['outfit']['cats'][0]['plaza']),'Current client can remove Plaza details');
+
+$plazaCat['plaza']['customParts3D']=['body'=>['part'=>'body','croppedDataUrl'=>'data:image/png;base64,iVBORw0KGgo=']];
+$plazaOutfit['cats']=[$plazaCat];
+$new=callPet('skinguest','profile',['revision'=>6,'appearance_version'=>4,'outfit'=>$plazaOutfit]);
+check($new['capabilities']['kuro_plaza_parts']===true,'Custom Plaza parts are advertised');
+check(callPet('skinhost','state')['visit_roster'][1]['outfit']['cats'][0]['plaza']['customParts3D']===$plazaCat['plaza']['customParts3D'],
+    'The visit delivers the author’s clothing texture');
+$withoutParts=$plazaCat; unset($withoutParts['plaza']['customParts3D']);
+$legacyParts=callPet('skinguest','profile',['revision'=>7,'appearance_version'=>3,'outfit'=>['coat'=>'my-kuro','cats'=>[$withoutParts]]]);
+check($legacyParts['me']['outfit']['cats'][0]['plaza']['customParts3D']===$plazaCat['plaza']['customParts3D'],
+    'Older Plaza client preserves custom textures on save');
+
+$plushCat=$plazaCat;
+$plushCat['kuro']['plushFur']=true;
+$plush=callPet('skinguest','profile',['revision'=>8,'appearance_version'=>5,'outfit'=>['coat'=>'my-kuro','cats'=>[$plushCat]]]);
+check($plush['capabilities']['kuro_plush_fur']===true,'Plush fur is advertised');
+check(callPet('skinhost','state')['visit_roster'][1]['outfit']['cats'][0]['kuro']['plushFur']===true,'Visit roster carries plush fur');
+$legacyPlush=callPet('skinguest','profile',['revision'=>9,'appearance_version'=>4,'outfit'=>$plazaOutfit]);
+check($legacyPlush['me']['outfit']['cats'][0]['kuro']['plushFur']===true,'Older client preserves plush fur on save');
+$clearedPlush=callPet('skinguest','profile',['revision'=>10,'appearance_version'=>5,'outfit'=>$plazaOutfit]);
+check(!isset($clearedPlush['me']['outfit']['cats'][0]['kuro']['plushFur']),'Current client can disable plush fur');
+
+$plushConfig=['plushFurAmount'=>0.72,'plushFurRadius'=>0.075,'plushFurSilver'=>0.85,'plushFurGhost'=>0,'plushFurBelly'=>0.65,'plushFurToeColor'=>'#967388'];
+$officialFurCat=$plazaCat;
+$officialFurCat['kuro']=array_replace($officialFurCat['kuro'],$plushConfig);
+$officialFurOutfit=['coat'=>'my-kuro','cats'=>[$officialFurCat]];
+$officialFur=callPet('skinguest','profile',['revision'=>11,'appearance_version'=>6,'outfit'=>$officialFurOutfit]);
+check($officialFur['capabilities']['kuro_plush_fur_config']===true,'Official plush fur configuration is advertised');
+check(array_intersect_key($officialFur['me']['outfit']['cats'][0]['kuro'],$plushConfig)===$plushConfig,'Official plush fur parameters round trip');
+check(array_intersect_key(callPet('skinhost','state')['visit_roster'][1]['outfit']['cats'][0]['kuro'],$plushConfig)===$plushConfig,'Visit roster carries the official plush fur parameters');
+$revision=12;
+foreach ([5,4,3,2,1,0] as $legacyVersion) {
+    $legacyOutfit=$plazaOutfit;
+    $legacyOutfit['cats'][0]['kuro']['plushFurAmount']=0.1;
+    $legacy=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>$legacyVersion,'outfit'=>$legacyOutfit]);
+    check(array_intersect_key($legacy['me']['outfit']['cats'][0]['kuro'],$plushConfig)===$plushConfig,'Older client preserves official plush fur parameters');
+}
+foreach (['plushFurAmount'=>1.01,'plushFurRadius'=>0.076,'plushFurSilver'=>-0.01,'plushFurGhost'=>'0.5','plushFurBelly'=>true,'plushFurToeColor'=>'red'] as $key=>$value) {
+    $invalid=$officialFurOutfit;
+    $invalid['cats'][0]['kuro'][$key]=$value;
+    denied(fn()=>callPet('skinguest','profile',['revision'=>$revision,'appearance_version'=>6,'outfit'=>$invalid]),400);
+}
+$clearedOfficialFur=callPet('skinguest','profile',['revision'=>$revision,'appearance_version'=>6,'outfit'=>$plazaOutfit]);
+check(array_intersect_key($clearedOfficialFur['me']['outfit']['cats'][0]['kuro'],$plushConfig)===[],'Current client can remove official plush fur parameters');
+
+// The Yuumi contour is the upstream switch for both cheek tufts and the neck ruff.
+$revision++;
+$yuumiOutfit=$officialFurOutfit;
+$yuumiOutfit['cats'][0]['kuro']['faceShape']='yuumi';
+$yuumi=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>7,'outfit'=>$yuumiOutfit]);
+check($yuumi['capabilities']['kuro_face_yuumi']===true,'Yuumi contour is advertised');
+check($yuumi['me']['outfit']['cats'][0]['kuro']['faceShape']==='yuumi','Yuumi contour round trips');
+check(callPet('skinhost','state')['visit_roster'][1]['outfit']['cats'][0]['kuro']['faceShape']==='yuumi','Visit roster carries Yuumi contour');
+$v6Outfit=$officialFurOutfit;
+$v6Outfit['cats'][0]['kuro']['faceShape']='round';
+$v6Outfit['cats'][0]['kuro']['plushFurAmount']=0.5;
+$v6=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>6,'outfit'=>$v6Outfit]);
+check($v6['me']['outfit']['cats'][0]['kuro']['faceShape']==='yuumi','Version six preserves Yuumi geometry');
+check($v6['me']['outfit']['cats'][0]['kuro']['plushFurAmount']===0.5,'Version six still edits official plush fur');
+foreach ([5,4,3,2,1,0] as $legacyVersion) {
+    $legacyOutfit=$plazaOutfit;
+    $legacyOutfit['cats'][0]['kuro']['faceShape']='round';
+    $legacy=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>$legacyVersion,'outfit'=>$legacyOutfit]);
+    check($legacy['me']['outfit']['cats'][0]['kuro']['faceShape']==='yuumi','Legacy client preserves Yuumi geometry');
+    check($legacy['me']['outfit']['cats'][0]['kuro']['plushFurAmount']===0.5,'Legacy client preserves official plush fur alongside Yuumi');
+}
+$resetYuumi=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>7,'outfit'=>$v6Outfit]);
+check($resetYuumi['me']['outfit']['cats'][0]['kuro']['faceShape']==='round','Version seven can change Yuumi to another face shape');
+$ignoredYuumi=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>6,'outfit'=>$yuumiOutfit]);
+check($ignoredYuumi['me']['outfit']['cats'][0]['kuro']['faceShape']==='round','Legacy clients cannot create an unsupported Yuumi contour');
 
 // PixelFX purchases, independent equipment and live visit snapshots.
 foreach (['fxhost','fxguest'] as $id) {
@@ -588,53 +680,65 @@ check(callPet('dropwallet','collect_pickup',['pickup'=>$fresh],$base)['account_w
 denied(fn()=>callPet('dropowner','collect_pickup',['pickup'=>[]],$base),400);
 denied(fn()=>callPet('dropowner','collect_pickup',['pickup'=>'wrong'],$base),400);
 
-// A returned visit grants the sender one closed chest, regardless of random-drop level.
+// Only an active visit reaching its deadline grants the sender one closed chest.
 $chestTime=$base+200000;
 foreach(['chestguest','chesthost','cheststranger'] as $id){pets_query($db,'INSERT INTO auth_users(id,username) VALUES(?,?)',[$id,$id]);callPet($id,'state',[],$chestTime);}
 callPet('chesthost','state',[],$chestTime);
 $visit=callPet('chestguest','visit',['target'=>'chesthost'],$chestTime);
 $session=$visit['sessions'][0]['id'];
 check($visit['desktop_pickups']['items']===[],'An outgoing visit never awards the chest early');
-$returned=callPet('chestguest','session_end',['session'=>$session],$chestTime+10);
+$returned=callPet('chestguest','session_end',['session'=>$session],$chestTime+599);
+check($returned['sessions']===[] && $returned['desktop_pickups']['items']===[],'Guest manually returning one second early gets no chest');
+check(callPet('chestguest','session_end',['session'=>$session],$chestTime+600)['desktop_pickups']['items']===[],'Manually ended visit never rewards on retry at the deadline');
+
+callPet('chesthost','state',[],$chestTime+601);
+$visit=callPet('chestguest','visit',['target'=>'chesthost'],$chestTime+601);
+$hostEnded=$visit['sessions'][0]['id'];
+callPet('chesthost','session_end',['session'=>$hostEnded],$chestTime+602);
+check(callPet('chestguest','state',[],$chestTime+1201)['desktop_pickups']['items']===[],'Host ending a visit early also grants no chest at the original deadline');
+check((int)pets_query($db,'SELECT COUNT(*) FROM pet_sessions WHERE id IN (?,?) AND return_chest_id IS NOT NULL',[$session,$hostEnded])->fetchColumn()===0,'Early returns create no reward markers');
+
+callPet('chesthost','state',[],$chestTime+1202);
+$visit=callPet('chestguest','visit',['target'=>'chesthost'],$chestTime+1202);
+$deadline=$visit['sessions'][0]['expires_at'];
+check(callPet('chestguest','state',[],$deadline-1)['desktop_pickups']['items']===[],'An active visit has no chest one second before its deadline');
+$returned=callPet('chestguest','state',[],$deadline);
 $chests=$returned['desktop_pickups']['items'];$chest=$chests[0];
-check(count($chests)===1 && $chest['kind']==='chest-open' && !$returned['desktop_pickups']['unlocked'] && $returned['me']['care']['level']===1,'Level-one returning guest receives a chest without unlocking random drops');
-check($chest['coins_min']===10 && $chest['coins_max']===30 && !isset($chest['coins']) && $chest['expires_at']===$chestTime+10810,'Closed chest exposes reward range and three-hour expiry, not its contents');
-check(callPet('chesthost','state',[],$chestTime+10)['desktop_pickups']['items']===[],'Host receives no guest return reward');
-check(count(callPet('chestguest','session_end',['session'=>$session],$chestTime+10)['desktop_pickups']['items'])===1,'Ending the same visit twice cannot duplicate the chest');
-denied(fn()=>callPet('cheststranger','collect_pickup',['pickup'=>$chest['id']],$chestTime+10),403);
-$beforeChest=callPet('chestguest','state',[],$chestTime+10)['account_wallet'];
-$opened=callPet('chestguest','collect_pickup',['pickup'=>$chest['id'],'coins'=>999999],$chestTime+10);
+check($returned['sessions']===[] && count($chests)===1 && $chest['kind']==='chest-open' && !$returned['desktop_pickups']['unlocked'] && $returned['me']['care']['level']===1,'Level-one guest gets a chest at automatic expiry without unlocking random drops');
+check($chest['coins_min']===10 && $chest['coins_max']===30 && !isset($chest['coins']) && $chest['expires_at']===$deadline+10800,'Closed chest exposes reward range and three-hour expiry, not its contents');
+check(callPet('chesthost','state',[],$deadline)['desktop_pickups']['items']===[],'Host receives no guest return reward');
+check(count(callPet('chestguest','state',[],$deadline)['desktop_pickups']['items'])===1,'Repeated expiry processing never duplicates chests');
+denied(fn()=>callPet('cheststranger','collect_pickup',['pickup'=>$chest['id']],$deadline),403);
+$beforeChest=callPet('chestguest','state',[],$deadline)['account_wallet'];
+$opened=callPet('chestguest','collect_pickup',['pickup'=>$chest['id'],'coins'=>999999],$deadline);
 $earned=$opened['account_wallet']['coins']-($beforeChest['initialized']?$beforeChest['coins']:AQUARIUM_INITIAL_COINS);
 check($earned>=10 && $earned<=30 && $opened['desktop_pickups']['items']===[],'Opening a return chest grants server-selected 10 to 30 gold once');
-$again=callPet('chestguest','collect_pickup',['pickup'=>$chest['id']],$chestTime+11);
+$again=callPet('chestguest','collect_pickup',['pickup'=>$chest['id']],$deadline+1);
 check($again['account_wallet']===$opened['account_wallet'],'Alternate operation retry keeps the same chest payout');
 $chestRow=pets_query($db,'SELECT reward_coins,collected_at FROM pet_desktop_pickups WHERE id=?',[$chest['id']])->fetch(PDO::FETCH_ASSOC);
-check((int)$chestRow['reward_coins']===$earned && (int)$chestRow['collected_at']===$chestTime+10,'Actual randomized reward is persisted with the opening');
-callPet('chesthost','state',[],$chestTime+20);
-$visit=callPet('chestguest','visit',['target'=>'chesthost'],$chestTime+20);$nextSession=$visit['sessions'][0]['id'];
-callPet('chesthost','session_end',['session'=>$nextSession],$chestTime+21);
-check(count(callPet('chestguest','state',[],$chestTime+21)['desktop_pickups']['items'])===1,'Host ending an active visit also gives the returning guest one chest');
-callPet('chesthost','state',[],$chestTime+30);
-$visit=callPet('chestguest','visit',['target'=>'chesthost'],$chestTime+30);
-$auto=callPet('chestguest','state',[],$chestTime+630);
-check(count($auto['desktop_pickups']['items'])===2,'Automatic visit expiry grants one additional return chest');
-check(count(callPet('chestguest','state',[],$chestTime+631)['desktop_pickups']['items'])===2,'Repeated expiry processing never duplicates chests');
-$late=callPet('chestguest','state',[],$chestTime+12000);
+check((int)$chestRow['reward_coins']===$earned && (int)$chestRow['collected_at']===$deadline,'Actual randomized reward is persisted with the opening');
+callPet('chesthost','state',[],$deadline+2);
+$visit=callPet('chestguest','visit',['target'=>'chesthost'],$deadline+2);
+$atDeadline=$visit['sessions'][0]['expires_at'];
+$auto=callPet('chestguest','session_end',['session'=>$visit['sessions'][0]['id']],$atDeadline);
+check(count($auto['desktop_pickups']['items'])===1,'At the deadline expiry settles before an arriving manual request');
+$late=callPet('chestguest','state',[],$atDeadline+10800);
 check($late['desktop_pickups']['items']===[],'Old return chests expire three hours after the actual return');
-callPet('chesthost','state',[],$chestTime+12000);
-$focus=callPet('chestguest','focus',['target'=>'chesthost'],$chestTime+12000);
-callPet('chestguest','session_end',['session'=>$focus['sessions'][0]['id']],$chestTime+12001);
-check(callPet('chestguest','state',[],$chestTime+12001)['desktop_pickups']['items']===[],'Ending focus grants no return chest');
-$invite=auth_random_id();pets_query($db,'INSERT INTO pet_sessions(id,kind,sender,recipient,status,expires_at,duration_seconds,started_at) VALUES(?,?,?,?,?,?,?,?)',[$invite,'visit','chestguest','chesthost','invited',$chestTime+12100,600,0]);
-callPet('chestguest','session_end',['session'=>$invite],$chestTime+12002);
-check(callPet('chestguest','state',[],$chestTime+12002)['desktop_pickups']['items']===[],'Cancelled invitations grant no chest');
+$later=$atDeadline+10800;
+callPet('chesthost','state',[],$later);
+$focus=callPet('chestguest','focus',['target'=>'chesthost'],$later);
+callPet('chestguest','session_end',['session'=>$focus['sessions'][0]['id']],$later+1);
+check(callPet('chestguest','state',[],$later+1)['desktop_pickups']['items']===[],'Ending focus grants no return chest');
+$invite=auth_random_id();pets_query($db,'INSERT INTO pet_sessions(id,kind,sender,recipient,status,expires_at,duration_seconds,started_at) VALUES(?,?,?,?,?,?,?,?)',[$invite,'visit','chestguest','chesthost','invited',$later+100,600,0]);
+callPet('chestguest','session_end',['session'=>$invite],$later+2);
+check(callPet('chestguest','state',[],$later+2)['desktop_pickups']['items']===[],'Cancelled invitations grant no chest');
 // Occupied desktop queues chests instead of replacing existing treasure.
-foreach(range(0,11) as $slot)pets_query($db,'INSERT INTO pet_desktop_pickups(id,user_id,kind,slot,spawned_at,expires_at) VALUES(?,?,?,?,?,?)',[auth_random_id(),'chestguest','coin-spin',$slot,$chestTime+12003,$chestTime+22803]);
-callPet('chesthost','state',[],$chestTime+12003);$visit=callPet('chestguest','visit',['target'=>'chesthost'],$chestTime+12003);
-$queued=callPet('chestguest','session_end',['session'=>$visit['sessions'][0]['id']],$chestTime+12004);
+foreach(range(0,11) as $slot)pets_query($db,'INSERT INTO pet_desktop_pickups(id,user_id,kind,slot,spawned_at,expires_at) VALUES(?,?,?,?,?,?)',[auth_random_id(),'chestguest','coin-spin',$slot,$later+3,$later+10803]);
+callPet('chesthost','state',[],$later+3);$visit=callPet('chestguest','visit',['target'=>'chesthost'],$later+3);
+$queued=callPet('chestguest','state',[],$later+603);
 check($queued['desktop_pickups']['items']===[] && (int)pets_query($db,"SELECT COUNT(*) FROM pet_desktop_pickups WHERE user_id='chestguest' AND kind='chest-open' AND slot=255")->fetchColumn()===1,'Full desktop queues return chest without deleting another item');
 pets_query($db,"DELETE FROM pet_desktop_pickups WHERE user_id='chestguest' AND slot=3");
-$ready=callPet('chestguest','state',[],$chestTime+12005)['desktop_pickups']['items'];
+$ready=callPet('chestguest','state',[],$later+604)['desktop_pickups']['items'];
 check(count($ready)===1 && $ready[0]['kind']==='chest-open' && $ready[0]['slot']===3,'Queued chest claims the first available desktop space');
 
 echo "PASS $checks pet social checks\n";

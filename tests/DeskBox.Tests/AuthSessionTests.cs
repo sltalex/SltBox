@@ -8,6 +8,44 @@ namespace DeskBox.Tests;
 public sealed class AuthSessionTests
 {
     [Fact]
+    public async Task GrayTestAccess_StaysGrantedWhileItsRequestRenewsCredentials()
+    {
+        bool expired = false;
+        int renewals = 0;
+        using var http = Client((request, _) =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/v1/auth/login.php":
+                    return Json(HttpStatusCode.OK, SessionJson("user-1", "Simon", "access-1", "refresh-1"));
+                case "/api/v1/auth/refresh.php":
+                    renewals++;
+                    return Json(HttpStatusCode.OK, SessionJson("user-1", "Simon", "access-2", "refresh-2"));
+                case "/api/v2/town/world.php":
+                    return expired && request.Headers.Authorization?.Parameter == "access-1"
+                        ? Json(HttpStatusCode.Unauthorized, "{}")
+                        : Json(HttpStatusCode.OK, """{"enabled":true,"graylisted":true,"account_id":"user-1"}""");
+                default:
+                    throw new InvalidOperationException($"Unexpected endpoint: {request.RequestUri.AbsolutePath}");
+            }
+        });
+        var session = new DeskBoxAuthSession(new MemoryCredentialStore(), http);
+        await session.SignInAsync("Simon", "secret1");
+        using var access = new GrayTestAccessService(session, session);
+        await access.RefreshAsync();
+        Assert.True(access.IsAllowed);
+        var transitions = new List<bool>();
+        access.Changed += () => transitions.Add(access.IsAllowed);
+
+        expired = true;
+        await access.RefreshAsync();
+
+        Assert.Equal(1, renewals);
+        Assert.Empty(transitions);
+        Assert.True(access.IsAllowed);
+    }
+
+    [Fact]
     public async Task Register_PersistsSessionAndAuthenticatesUser()
     {
         var credentials = new MemoryCredentialStore();

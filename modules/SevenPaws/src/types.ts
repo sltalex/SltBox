@@ -1,3 +1,5 @@
+import type { PlazaExtras } from './plazaAppearance';
+
 export type CatPattern = "solid" | "bicolor" | "tabby" | "calico";
 
 export interface CatSpot {
@@ -21,6 +23,7 @@ export interface CustomCat {
   eye2: string;
   pattern: CatPattern;
   spots: CatSpot[];
+  plaza?: PlazaExtras;
   kuro?: Record<string, string | number | boolean>;
 }
 
@@ -37,6 +40,7 @@ export interface AppSettings {
   runAsAdmin: boolean;
   privacyMode: boolean;
   leftMouse: boolean;
+  mouseStyle?: "classic" | "critter";
   coat: string;
   renderMode?: "3d" | "2d";
   frameRate?: "auto" | "30" | "60";

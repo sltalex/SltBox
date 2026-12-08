@@ -3,14 +3,20 @@
 <body>
 <div class="workspace">
   <header id="titlebar"><strong>喵咪 <span>小猫外观</span></strong><div><button id="socialBtn" hidden>猫咪互动 ↗</button><button id="closeBtn" aria-label="关闭设置">×</button></div></header>
-  <div class="collection"><label>我的猫<select id="catList" aria-label="我的猫"></select></label><button id="addCat">＋ 新增我的猫</button></div>
+  <div class="collection"><label>我的猫<select id="catList" aria-label="我的猫"></select></label><button id="addCat">＋ 新增我的猫</button><button id="togglePlazaImport" aria-expanded="false" aria-controls="plazaImport">导入皮肤或饰品</button></div>
+  <form id="plazaImport" class="plaza-import" hidden>
+    <label for="plazaInput">输入领养码、KCA 饰品码、离线导出码或皮肤 JSON</label>
+    <textarea id="plazaInput" rows="2" maxlength="8388608" required></textarea>
+    <div><label class="plaza-file">选择 JSON 文件<input id="plazaFile" type="file" accept=".json,application/json"></label><button id="readPlaza" type="submit">导入预览</button></div>
+    <p id="plazaMessage" role="status" aria-live="polite"></p>
+  </form>
   <main>
     <section class="preview"><div class="preview-heading"><span id="previewName">小猫预览</span><div class="segments" id="modes"><button data-mode="3d" aria-pressed="true">3D</button><button data-mode="2d" aria-pressed="false">2D</button></div></div><div id="scene" aria-label="小猫实时预览"></div><p>调整后实时预览，保存后应用到桌面。</p><label class="name-field">外观名字<input id="catName" maxlength="16" placeholder="给这只猫起个名字"></label><div class="preview-actions"><button id="saveCopy">另存为新猫</button><button id="deleteCat" class="danger">删除</button></div></section>
     <section class="inspector"><nav id="tabs" role="tablist" aria-label="小猫设置"><button role="tab" aria-selected="true" aria-controls="coat" id="tab-coat" data-tab="coat">毛色花纹</button><button role="tab" aria-selected="false" aria-controls="shape" id="tab-shape" data-tab="shape">五官体型</button><button role="tab" aria-selected="false" aria-controls="extras" id="tab-extras" data-tab="extras">配饰手绘</button><button role="tab" aria-selected="false" aria-controls="desktop" id="tab-desktop" data-tab="desktop">桌面控制</button></nav>
       <div class="pages">
-        <section id="coat" role="tabpanel" aria-labelledby="tab-coat"><h2>毛色与花纹</h2><div class="fields" id="colors"></div><div id="patterns" class="fields"></div></section>
+        <section id="coat" role="tabpanel" aria-labelledby="tab-coat"><h2>毛色与花纹</h2><div class="fields" id="colors"></div><div id="patterns" class="fields"></div><h2>3D 绒毛</h2><p>强度为 0 时使用官方默认外观。仅适用于原生 3D 猫咪模型。</p><div id="furRanges"></div><div class="fur-color-row"><div id="furColor"></div><button id="resetFurToe" type="button">跟随皮肤</button></div><button id="resetFur" type="button">恢复官方默认</button></section>
         <section id="shape" role="tabpanel" aria-labelledby="tab-shape" hidden><h2>五官与体型</h2><div class="fields" id="shapes"></div><div id="sizes"></div></section>
-        <section id="extras" role="tabpanel" aria-labelledby="tab-extras" hidden><h2>配饰</h2><div class="fields" id="accessories"></div><h2>手绘斑点 <small id="spotCount"></small></h2><div class="paint-tools"><label>画笔<input id="brush" type="color" value="#8d604b"></label><label>大小<input id="brushSize" type="range" min="0.025" max="0.14" step="0.005" value="0.065"></label><button id="undo">撤销</button><button id="clearSpots">清空</button></div><canvas id="paint" width="288" height="180" aria-label="手绘脸部斑点"></canvas><p>在脸部绘制，最多显示 16 笔。旧存档中的 24 笔仍完整保留。</p></section>
+        <section id="extras" role="tabpanel" aria-labelledby="tab-extras" hidden><h2>配饰</h2><div class="fields" id="accessories"></div><div id="plazaAccessories" class="fields" aria-label="广场饰品"></div><h2>手绘斑点 <small id="spotCount"></small></h2><div class="paint-tools"><label>画笔<input id="brush" type="color" value="#8d604b"></label><label>大小<input id="brushSize" type="range" min="0.025" max="0.14" step="0.005" value="0.065"></label><button id="undo">撤销</button><button id="clearSpots">清空</button></div><canvas id="paint" width="288" height="180" aria-label="手绘脸部斑点"></canvas><p>在脸部绘制，最多显示 16 笔。旧存档中的 24 笔仍完整保留。</p></section>
         <section id="desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden><h2>互动与暂停</h2><div id="interactionActions"></div><div class="pause-controls"><button id="pausePet">暂停小猫</button><span id="runtimeStatus" role="status"></span></div><p>划过头部或下巴可以抚摸；单击身体分区互动，按住拖动。动作作用于自己的桌面小猫，外出时本机继续隐藏。</p><h2>桌面与性能</h2><div id="desktopRanges"></div><div class="fields" id="desktopSelects"></div><div class="toggles" id="desktopToggles"></div><p>桌面控制即时生效，外观使用下方保存按钮。锁屏、熄屏与系统休眠自动暂停；失去焦点继续陪伴。</p><button id="resetPos">重置桌面位置</button></section>
       </div>
     </section>

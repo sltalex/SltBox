@@ -36,6 +36,7 @@ pub struct AppSettings {
     pub run_as_admin: bool,
     pub privacy_mode: bool,
     pub left_mouse: bool,
+    pub mouse_style: String,
     pub coat: String,
     pub render_mode: String,
     pub frame_rate: String,
@@ -66,6 +67,7 @@ impl Default for AppSettings {
             run_as_admin: false,
             privacy_mode: false,
             left_mouse: false,
+            mouse_style: "classic".into(),
             coat: "tuxedo".to_string(),
             render_mode: "3d".to_string(),
             frame_rate: "auto".to_string(),
@@ -100,6 +102,7 @@ impl AppSettings {
         if crate::is_deskbox_managed() { self.show_tray_icon = false; }
         if !matches!(self.frame_rate.as_str(), "auto" | "30" | "60") { self.frame_rate = "auto".into(); }
         if self.render_mode != "2d" { self.render_mode = "3d".to_string(); }
+        if self.mouse_style != "critter" { self.mouse_style = "classic".into(); }
         self.scale = self.scale.clamp(MIN_SCALE, MAX_SCALE);
         self.opacity = self.opacity.clamp(0.1, 1.0);
         self.sleep_minutes = self.sleep_minutes.min(120);

@@ -15,6 +15,7 @@ export const defaultSettings: AppSettings = {
   frameRate: "auto",
   pauseHotkey: true,
   leftMouse: false,
+  mouseStyle: "classic",
   coat: "tuxedo",
   sleepMinutes: 5,
   idleActions: true,

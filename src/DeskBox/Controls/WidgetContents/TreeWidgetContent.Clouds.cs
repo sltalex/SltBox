@@ -22,11 +22,11 @@ public sealed partial class TreeWidgetContent
     private bool _legacyCloudsVisible;
     private bool _legacySunVisible;
 
-    private void RenderLegacyClouds(WeatherCodeMapper.WeatherCondition? condition, bool isDay)
+    private void RenderLegacyClouds(WeatherCodeMapper.WeatherCondition? condition, bool isDay, bool force = false)
     {
         bool show = condition == WeatherCodeMapper.WeatherCondition.Cloudy;
         bool sun = condition == WeatherCodeMapper.WeatherCondition.Clear && isDay;
-        if (_legacyCloudsVisible == show && _legacySunVisible == sun) return;
+        if (!force && _legacyCloudsVisible == show && _legacySunVisible == sun) return;
         _legacyCloudsVisible = show;
         _legacySunVisible = sun;
         _cloudMotion.Stop();
@@ -51,11 +51,12 @@ public sealed partial class TreeWidgetContent
             RenderTransformOrigin = new Windows.Foundation.Point(.5, .5),
             IsHitTestVisible = false
         };
-        Canvas.SetLeft(glow, 180);
+        double offset = (_weatherSkyLayer.Width - TreeIllustrationLayout.Width) / 2;
+        Canvas.SetLeft(glow, 180 + offset);
         Canvas.SetTop(glow, -5);
         _weatherSkyLayer.Children.Add(glow);
 
-        const double centerX = 220;
+        double centerX = 220 + offset;
         const double centerY = 35;
         for (int i = 0; i < 8; i++)
         {
@@ -72,8 +73,8 @@ public sealed partial class TreeWidgetContent
                 StrokeEndLineCap = PenLineCap.Round
             });
         }
-        AddEllipse(_weatherSkyLayer, 195, 10, 50, 50, 245, 255, 210, 90);
-        AddEllipse(_weatherSkyLayer, 204, 17, 22, 14, 80, 255, 245, 197);
+        AddEllipse(_weatherSkyLayer, 195 + offset, 10, 50, 50, 245, 255, 210, 90);
+        AddEllipse(_weatherSkyLayer, 204 + offset, 17, 22, 14, 80, 255, 245, 197);
 
         var pulse = new DoubleAnimation
         {
@@ -91,19 +92,20 @@ public sealed partial class TreeWidgetContent
 
     private void AddClouds(bool dark)
     {
+        int copies = (int)Math.Ceiling(_weatherSkyLayer.Width / TreeWeatherSceneLayout.CloudLoopDistance) + 2;
         foreach (CloudLane lane in TreeWeatherSceneLayout.CloudLanes)
         {
             var transform = new CompositeTransform();
             _cloudTransforms.Add(transform);
             var train = new Canvas
             {
-                Width = TreeWeatherSceneLayout.CloudLoopDistance * TreeWeatherSceneLayout.CloudCopies,
+                Width = TreeWeatherSceneLayout.CloudLoopDistance * copies,
                 Height = lane.Height,
                 IsHitTestVisible = false,
                 RenderTransform = transform
             };
             Canvas.SetTop(train, lane.Top);
-            for (int copy = 0; copy < TreeWeatherSceneLayout.CloudCopies; copy++)
+            for (int copy = 0; copy < copies; copy++)
             {
                 var cloud = CreateCloud(dark, lane);
                 cloud.Opacity = lane.Opacity;

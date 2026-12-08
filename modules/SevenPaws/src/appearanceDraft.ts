@@ -13,6 +13,8 @@ export function editAppearanceDraft(cat: CustomCat): CustomCat {
   draft.kuro ??= { version: 1, preset: 'black', furColor: draft.fur, bellyBibColor: draft.patch,
     pawColor: draft.patch, maskColor: draft.patch, stripeColor: draft.accent, calicoPatchColor: draft.accent,
     eyeColorTop: draft.eye, rightEyeColorTop: draft.eye2, pattern: draft.pattern };
+  // Old Box-only checkbox is retired; editing/saving uses the official configuration.
+  delete draft.kuro.plushFur;
   return draft;
 }
 
@@ -21,7 +23,13 @@ export function copyAppearanceDraft(cat: CustomCat): CustomCat {
 }
 
 export function updateAppearanceDraft(draft: CustomCat, key: string, value: string | number | boolean): void {
-  draft.kuro![key] = value;
+  if ((key === 'character' && value === 'cat') ||
+      (key === 'eyeCatchlightStyle' && value === 'auto') ||
+      (key === 'tailStyle' && value === 'classic')) {
+    delete draft.kuro![key];
+  } else {
+    draft.kuro![key] = value;
+  }
   const legacy: Record<string, 'fur' | 'patch' | 'accent' | 'eye' | 'eye2'> = {
     furColor: 'fur', bellyBibColor: 'patch', stripeColor: 'accent', eyeColorTop: 'eye', rightEyeColorTop: 'eye2',
   };

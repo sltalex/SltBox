@@ -1,0 +1,1438 @@
+--- a/src/catEngine.ts
++++ b/src/catEngine.ts
+@@ -1,3 +1,5 @@
++import { cursorFollow } from '../../../src/pet/cursorFollow';
++import { socialPawPose, yarnPlayPose, type SocialGesture } from '../../../src/pet/socialGesture';
+ import {
+   KEYBOARD_LAYOUTS,
+   getKeyboardLayout,
+@@ -37,9 +39,11 @@
+ import { computeAnchoredScreenGaze, type ScreenGazeAnchorPoint } from './obsEyeAnchor';
+ import { computeBodySpotTransform, computeDesktop2DViewportTransform } from './cat2dMath';
+ import { drawGoldenCrown2D } from './fishing2dCrown';
++import { PlazaSprite2DRenderer } from './plazaSprite2dRenderer';
++import { drawCustomParts2D, getPartImg } from './wardrobeParts2d';
++import { drawAccessories2D } from './wardrobeAccessories';
++import type { Sprite2DPeripheralTheme, Sprite2DSpec, AccessoryLoadout, CustomCatParts2D } from './wardrobeTypes';
+ import { drawSantaHat2D } from './knitting2dSantaHat';
+-import { PlazaSprite2DRenderer } from './plazaSprite2dRenderer';
+-import type { Sprite2DPeripheralTheme, Sprite2DSpec } from './wardrobeTypes';
+ 
+ export const LOGICAL_W = 420;
+ export const LOGICAL_H = 440;
+@@ -333,7 +337,33 @@
+   private lastTime = 0;
+   private elapsed = 0;
+ 
++  public boxSocialGesture: SocialGesture | null = null;
++  public boxPlaySocial(kind: 'wave' | 'highfive' | 'play', elapsed: number, side: number): void {
++    this.triggerWakeDemo();
++    this.boxSocialGesture = { kind, started: this.elapsed - elapsed, side: side < 0 ? -1 : 1 };
++  }
++  public boxMouseEffectAnchor(): {x:number;y:number;width:number} {
++    const viewport = this.getViewportTransform();
++    return {x:(viewport.offsetX+(this.mouseBaseX+this.mouseOffsetX)*viewport.uniformScale)/this.canvas.width,
++      y:(viewport.offsetY+(this.mouseBaseY+this.mouseOffsetY+this.deskHopY*1.35)*viewport.uniformScale)/this.canvas.height,
++      width:37*viewport.uniformScale/this.canvas.width};
++  }
++  private boxPendingLandings: { x: number; y: number; at: number }[] = [];
++  private boxQueueLanding(x: number, y: number): void {
++    if (this.boxPendingLandings.length >= 32) this.boxPendingLandings.shift();
++    this.boxPendingLandings.push({ x, y, at: this.elapsed + .08 });
++  }
++  public boxKeyLanding?: (x: number, y: number) => void;
+   public showKeyBubbles = true;
++  private boxCursor: ReturnType<typeof cursorFollow> | null = null;
++  public boxFollowPointer(x: number, y: number): void {
++    const next = cursorFollow(x, y, this.catCenterX / this.logicalW, (this.catTopY + .24 * this.catHeight) / this.logicalH, this.boxCursor);
++    this.boxCursor = next;
++    this.cursorRelX = x; this.cursorRelY = y;
++    this.onGlobalMouseMove(next.mouseX, next.mouseY);
++    this.wakeAmbient(performance.now());
++  }
++  public boxFrameCap = 60; private boxNextFrame = 0; public boxSleepSeconds = 300; public boxIdleActions = true; public boxLeftMouse = true; private get boxMousePaw() { return this.boxLeftMouse ? this.leftPaw : this.rightPaw; }
+   public privacyMode = false;
+   public onAfterRender: (() => void) | null = null;
+   /** Invoked inside the 2D fishing cat-space transform (with catShiftY applied) before fishing head overlay & foreground. */
+@@ -400,7 +430,7 @@
+     if (points.length) {
+       this.wakeCat(now, 'abrupt', false);
+       this.lastMouseMoveAt = now;
+-      this.leftPaw.mode = 'mouse';
++      this.boxMousePaw.mode = 'mouse';
+       this.leftPaw.lastActiveAt = now;
+     }
+     this.wakeAction();
+@@ -1159,6 +1189,10 @@
+     );
+   }
+ 
++  public boxHitMouse(x: number, y: number): boolean {
++    const p = this.clientToLogical(x,y);
++    return !!p && Math.hypot(p.x-this.mouseBaseX-this.mouseOffsetX,p.y-this.mouseBaseY-this.mouseOffsetY) < 26;
++  }
+   public hitTestKeyAtClientPoint(clientX: number, clientY: number): KeySpec | null {
+     if (
+       !this.tailPickerActive &&
+@@ -1198,7 +1232,7 @@
+ 
+     const layout = getKeyboardLayout(this.keyboardLayout);
+     const isCatFacing = this.keyboardOrientation === 'cat';
+-    const isCompactWide = this.keyboardLayout === '108' || this.keyboardLayout === '98';
++    const isCompactWide = this.keyboardLayout === '108' || (this.keyboardLayout === '98' || this.keyboardLayout === '87');
+     const rowH = innerH / layout.totalRows;
+     const unitW = innerW / layout.totalUnits;
+     const gap = isCompactWide ? 0.85 : 0.9;
+@@ -1300,7 +1334,7 @@
+   }
+ 
+   private getDafeiyuPivotX(): number {
+-    return this.keyboardLayout === '108' ? 268 : this.keyboardLayout === '98' ? 232 : 192;
++    return this.keyboardLayout === '108' ? 268 : (this.keyboardLayout === '98' || this.keyboardLayout === '87') ? 232 : 192;
+   }
+ 
+   private computePeekTransform2D(): { tx: number; ty: number; rot: number; pivotX: number; pivotY: number } {
+@@ -1746,7 +1780,7 @@
+       const edgeThresholdX =
+         this.keyboardLayout === '108'
+           ? this.kbCenterX + this.kbWidth * 0.22
+-          : this.keyboardLayout === '98'
++          : (this.keyboardLayout === '98' || this.keyboardLayout === '87')
+             ? this.kbCenterX + this.kbWidth * 0.26
+             : this.kbCenterX + this.kbWidth * 0.34;
+       return targetPoint.x >= edgeThresholdX;
+@@ -1791,7 +1825,20 @@
+   private syncLayoutPositions(): void {
+     const isBigFish = this.isAnimeSprite2DBreed();
+     const isAnimeChibi = this.animeChibi.isActive();
+-    if (this.keyboardLayout === '108') {
++    if (this.keyboardLayout === '87') {
++      this.logicalW = 460;
++      this.logicalH = 450;
++      this.catCenterX = 230;
++      this.catTopY = 74;
++      this.catBaseY = 300;
++      this.kbCenterX = isBigFish ? 254 : 244;
++      this.kbCenterY = 355;
++      this.kbWidth = 322;
++      this.kbHeight = 96;
++      this.kbTiltRad = (2.8 * Math.PI) / 180;
++      this.mouseBaseX = isBigFish ? 62 : 50;
++      this.mouseBaseY = isBigFish ? 328 : 338;
++    } else if (this.keyboardLayout === '108') {
+       this.logicalW = 540;
+       this.logicalH = 456;
+       this.catCenterX = 278;
+@@ -1843,6 +1890,13 @@
+       this.mouseBaseX = this.kbCenterX + c * x - s * y;
+       this.mouseBaseY = this.kbCenterY + s * x + c * y;
+     }
++    this.kbWidth *= 0.90;
++    this.kbHeight *= 0.90;
++    if (!this.boxLeftMouse) {
++      this.mouseBaseX = this.logicalW - this.mouseBaseX;
++      this.kbCenterX = this.logicalW - this.kbCenterX;
++      this.catCenterX += 14;
++    }
+     this.peekTransform = this.computePeekTransform2D();
+   }
+ 
+@@ -1980,7 +2034,7 @@
+       this.lastMouseMoveAt = -10000;
+       this.lastMouseClickAt = -10000;
+       this.mouseBadges.length = 0;
+-      if (this.leftPaw.mode === 'mouse') {
++      if (this.boxMousePaw.mode === 'mouse') {
+         this.leftPaw.mode = 'idle';
+       }
+     }
+@@ -2510,9 +2564,18 @@
+     this.animeChibi.setOnImageReady(() => this.wakeAction());
+ 
+     this.resize();
+-    window.addEventListener('resize', () => this.resize());
+-  }
+-
++    window.addEventListener('resize', this.boxResize);
++  }
++
++  private readonly boxResize = () => this.resize();
++  public dispose(): void {
++    this.plazaSprite2d.clear();
++    this.plazaSprite2d.setOnImageReady(null);
++    this.animeChibi.clear();
++    this.animeChibi.setOnImageReady(null);
++    this.stop();
++    window.removeEventListener('resize', this.boxResize);
++  }
+   public resize(): void {
+     // Cap macOS 2D backing store at 1.5x DPR (44% smaller pixel/IOSurface footprint on Retina
+     // while keeping vector paths and key legends crisp, matching 3D mode's 1.25x DPR cap, #161).
+@@ -2968,6 +3031,13 @@
+       this.rafId = null;
+       return;
+     }
++    // Box's shared actor budget bounds draws independently of monitor refresh rate.
++    const boxStep = 1000 / Math.max(10, Math.min(60, this.boxFrameCap));
++    if (now + 1 < this.boxNextFrame) {
++      this.rafId = requestAnimationFrame(this.renderFrame); return;
++    }
++    this.boxNextFrame = this.boxNextFrame <= 0 || now - this.boxNextFrame > 100
++      ? now + boxStep : this.boxNextFrame + boxStep;
+     const frameId = this.rafId;
+     const workStart = performance.now();
+ 
+@@ -3041,7 +3111,7 @@
+       }
+     }
+ 
+-    const maxDt = preTier === 'sleep' ? 0.55 : 0.05;
++    const maxDt = preTier === 'sleep' ? 0.55 : Math.max(0.05, 1 / this.boxFrameCap);
+     const dt = Math.min(maxDt, Math.max(0.001, (now - this.lastTime) / 1000));
+     this.lastTime = now;
+     this.lastRenderMs = now;
+@@ -3563,7 +3633,7 @@
+     const u = Math.max(0, Math.min(1, 1 - t)); // 0 at hips, 1 at head
+     const shearCurve = u * u * (3 - 2 * u); // smoothstep from hips up to head!
+     // Measured mouse-lean shift (-46px at head) + lively typing left-right body/head sway (+-25px)!
+-    const leanAmp = this.keyboardLayout === '108' ? 76 : this.keyboardLayout === '98' ? 62 : 46;
++    const leanAmp = this.keyboardLayout === '108' ? 76 : (this.keyboardLayout === '98' || this.keyboardLayout === '87') ? 62 : 46;
+     const scruffSwingX = this.scruffAmount * this.scruffSwing * 30 * Math.pow(Math.max(0, t - 0.14), 1.3);
+     const peekCalm = 1 - Math.max(0, Math.min(1, this.peekAmount));
+     const leanX =
+@@ -3618,6 +3688,11 @@
+ 
+   // ---- Input event handlers ----
+ 
++  public boxClearKeyboard(): void { this.boxPendingLandings.length = 0;
++    this.bubbles.length = 0;
++    for (const vk of [...this.heldKeys.keys()]) this.onKeyUp(vk);
++    for (const anim of this.keyAnims.values()) { anim.pressed = false; anim.pressAmount = 0; }
++  }
+   private getSmallStageAtten(): number {
+     if (!this.canvas || !Number.isFinite(this.renderScale)) return 1;
+     const cw = this.canvas.width;
+@@ -3757,7 +3832,7 @@
+       this.catTail.heldVks.add(vk);
+       this.catTailHeldAt.set(vk, now);
+       this.catTail.targetX = clampedTailPt.x;
+-      this.catTail.targetY = clampedTailPt.y;
++      this.catTail.targetY = clampedTailPt.y; this.boxQueueLanding(clampedTailPt.x, clampedTailPt.y);
+       // Continuous typing keeps the tip planted on the keycaps: only a key that arrives after a real pause
+       // gets the lift-and-slap windup, otherwise the tip would buzz at the keystroke rate.
+       const sinceLastPat = now - this.catTail.patAt;
+@@ -3791,7 +3866,7 @@
+         ? isCatFacing
+           ? 12.2
+           : 8.4
+-        : this.keyboardLayout === '98'
++        : (this.keyboardLayout === '98' || this.keyboardLayout === '87')
+           ? isCatFacing
+             ? 10.6
+             : 8.0
+@@ -3851,7 +3926,7 @@
+     }
+     const clampedTarget = this.clampToKeyboardSurface(targetPoint);
+     chosen.mode = 'poke';
+-    chosen.target = clampedTarget;
++    chosen.target = clampedTarget; this.boxQueueLanding(clampedTarget.x, clampedTarget.y);
+     chosen.pokeTime = 0;
+     chosen.impactSquash = 0.85;
+     chosen.lastActiveAt = now;
+@@ -3957,7 +4032,7 @@
+     this.tabletTargetPenY = (Math.max(0, Math.min(1, ny)) - 0.5) * 2 * dir;
+     this.lastMouseMoveAt = now;
+ 
+-    this.leftPaw.mode = 'mouse';
++    this.boxMousePaw.mode = 'mouse';
+     this.leftPaw.lastActiveAt = now;
+   }
+ 
+@@ -4038,7 +4113,7 @@
+     this.dafeiyu.onMouseAction(now);
+     this.animeChibi.resetLeftHandForMouse();
+     this.animeChibi.onMouseAction(now);
+-    this.leftPaw.mode = 'mouse';
++    this.boxMousePaw.mode = 'mouse';
+     this.leftPaw.impactSquash = 0.72;
+     this.leftPaw.lastActiveAt = now;
+   }
+@@ -4077,7 +4152,7 @@
+     this.dafeiyu.onMouseAction(now);
+     this.animeChibi.resetLeftHandForMouse();
+     this.animeChibi.onMouseAction(now);
+-    this.leftPaw.mode = 'mouse';
++    this.boxMousePaw.mode = 'mouse';
+     this.leftPaw.lastActiveAt = now;
+   }
+ 
+@@ -4302,12 +4377,12 @@
+   }
+ 
+   private spawnBubble(label: string, isSpace: boolean, keyX: number, now: number): void {
+-    if (this.bubbles.length >= 6) {
++    if (this.bubbles.length >= 24) {
+       this.bubbles.shift();
+     }
+-    const minX = this.keyboardLayout === '108' ? 145 : this.keyboardLayout === '98' ? 136 : 125;
++    const minX = this.keyboardLayout === '108' ? 145 : (this.keyboardLayout === '98' || this.keyboardLayout === '87') ? 136 : 125;
+     const maxX = this.logicalW - 105;
+-    const baseX = Math.max(minX, Math.min(maxX, keyX * 0.45 + this.kbCenterX * 0.55));
++    const baseX = Math.max(20, Math.min(this.logicalW - 20, keyX));
+     const staggerY = 258 + ((this.nextBubbleId % 3) - 1) * 10 + (Math.random() - 0.5) * 6;
+     this.bubbles.push({
+       id: this.nextBubbleId++,
+@@ -4315,16 +4390,16 @@
+       isSpace,
+       x: baseX,
+       targetX: baseX,
+-      y: 292,
+-      targetY: staggerY,
++      y: this.kbCenterY - 15,
++      targetY: this.kbCenterY - 15,
+       rot: ((Math.random() - 0.5) * 4.5 * Math.PI) / 180,
+       createdAt: now,
+-      lifetime: 940,
++      lifetime: 780,
+     });
+     this.layoutBubbles();
+   }
+ 
+-  private layoutBubbles(): void {
++  private layoutBubbles(): void { return;
+     const count = this.bubbles.length;
+     if (count === 0) return;
+ 
+@@ -4332,7 +4407,7 @@
+     const gap = 3.5;
+     const totalW = widths.reduce((a, b) => a + b, 0) + gap * (count - 1);
+     const anchor = this.kbCenterX + 12;
+-    const leftBound = this.keyboardLayout === '108' ? 140 : this.keyboardLayout === '98' ? 133 : 126;
++    const leftBound = this.keyboardLayout === '108' ? 140 : (this.keyboardLayout === '98' || this.keyboardLayout === '87') ? 133 : 126;
+     const rightBound = this.logicalW - 82;
+     let cursor = Math.max(leftBound, Math.min(rightBound - totalW, anchor - totalW * 0.5));
+ 
+@@ -4561,7 +4636,7 @@
+     // Interactive "喂猫条" (Churu squeeze-tube treat) 2D state machine
+     this.updateTreatState2D(dt, now);
+ 
+-    const sleepAfterMs = this.embedded ? 20_000 : 28_000;
++    const sleepAfterMs = this.boxSleepSeconds > 0 ? this.boxSleepSeconds * 1000 : Infinity;
+     const idleMs = now - this.lastInputAt;
+     const blockingSleep =
+       this.agentThinking ||
+@@ -4703,8 +4778,7 @@
+     }
+     if (
+       isCatMode &&
+-      !this.agentThinking &&
+-      !this.idleAct &&
++      this.boxIdleActions && !this.idleAct &&
+       !this.asleep &&
+       !this.privacyMode &&
+       !scruffWanted &&
+@@ -4727,7 +4801,7 @@
+         this.kneadPhase = 0;
+         this.nextIdleActAt = now + 5600;
+         this.wakeAmbient(now);
+-      } else if (!this.dozeDoneThisIdle && idleMs > dozeStartMs && idleMs < sleepAfterMs - 1500) {
++      } else if (this.boxIdleActions && !this.dozeDoneThisIdle && idleMs > dozeStartMs && idleMs < sleepAfterMs - 1500) {
+         this.dozeDoneThisIdle = true;
+         this.dozeJoltFired = false;
+         this.idleAct = { kind: 'doze', t0: now, dur: 3500, side: Math.random() < 0.5 ? -1 : 1 };
+@@ -4901,7 +4975,7 @@
+     this.kbBounce = Math.max(0, this.kbBounce - dt * 15);
+ 
+     // Playful left-right body & head groove sway during pure typing (damped cleanly while peeking so head stays centered between paws!)
+-    const pureTypingActive = !peekWanted && isTypingRecently && this.leftPaw.mode !== 'mouse';
++    const pureTypingActive = !peekWanted && isTypingRecently && this.boxMousePaw.mode !== 'mouse';
+     if (pureTypingActive) {
+       this.typingGroovePhase += dt * (4.8 + this.typingEnergy * 5.2);
+     }
+@@ -4913,7 +4987,7 @@
+       ? 0
+       : pureTypingActive
+         ? Math.max(-1.1, Math.min(1.1, grooveWave * 0.72 + this.lastKeyBias * 0.55)) * typingMotionAtten
+-        : this.leftPaw.mode === 'mouse' && isTypingRecently
++        : this.boxMousePaw.mode === 'mouse' && isTypingRecently
+           ? Math.sin(this.typingGroovePhase) * 0.16 * typingMotionAtten
+           : kneadSway;
+     for (let s = 0; s < eulerSteps; s++) {
+@@ -4924,20 +4998,21 @@
+ 
+     // Measured spine-shear lean via 240Hz spring (1.9 Hz -> organic weighty follow-through!)
+     let targetLean = 0;
+-    if (!peekWanted && this.leftPaw.mode === 'mouse') {
++    if (!peekWanted && this.boxMousePaw.mode === 'mouse') {
+       const mouseSweepBias = (this.mouseOffsetX / 18) * 0.22;
+-      targetLean = this.rightPaw.mode === 'poke'
+-        ? -0.52 + mouseSweepBias
+-        : -0.96 + mouseSweepBias;
++      const mouseSide = this.boxLeftMouse ? -1 : 1;
++      targetLean = mouseSide * ((this.boxLeftMouse ? this.rightPaw : this.leftPaw).mode === 'poke' ? .52 : .72) + mouseSweepBias;
+     } else if (!peekWanted && this.catTail.reach > 0.05) {
+       const tailDir = Math.max(-1, Math.min(1, (this.catTail.tipX - this.catCenterX) / (this.kbWidth * 0.5)));
+       targetLean = tailDir * 0.14 * this.catTail.reach;
+     }
++    if (this.boxCursor && !this.privacyMode && !this.asleep && !this.treatActive && !peekWanted) targetLean += this.boxCursor.lean * 1.4;
+     this.spineLean = this.spineLeanSpring.step(targetLean * peekCalm, dt);
+ 
+     // Screen-center gaze basis on desktop (prevents cats parked in a screen corner from
+     // permanently rolling their eyes toward the opposite corner!), smoothly blending into local
+     // window eye contact whenever the cursor approaches or hovers over the pet itself.
++    if (this.boxCursor) { this.cursorRelX = this.boxCursor.x; this.cursorRelY = this.boxCursor.y; }
+     const eyeRefRelX = this.catCenterX / this.logicalW;
+     const eyeRefRelY = (this.catTopY + 0.24 * this.catHeight) / this.logicalH;
+     const localDx = this.cursorRelX - eyeRefRelX;
+@@ -5189,7 +5264,7 @@
+       const penFollow = 1 - Math.exp(-18 * dt);
+       this.tabletPenX += (this.tabletTargetPenX - this.tabletPenX) * penFollow;
+       this.tabletPenY += (this.tabletTargetPenY - this.tabletPenY) * penFollow;
+-      const drawingNow = this.mouseLeftDown && this.leftPaw.mode === 'mouse' && !this.privacyMode;
++      const drawingNow = this.mouseLeftDown && this.boxMousePaw.mode === 'mouse' && !this.privacyMode;
+       if (drawingNow) {
+         const u = Math.max(0.05, Math.min(0.95, 0.5 + this.tabletPenX * 0.39));
+         const v = Math.max(0.05, Math.min(0.95, 0.5 + this.tabletPenY * 0.37));
+@@ -5350,12 +5425,8 @@
+       targetGazeX = Math.tanh((this.treatTipX - mouth.x) / 76);
+       targetGazeY = Math.tanh((this.treatTipY - (mouth.y - 18)) / 74);
+     }
+-    if (this.thinkAmt > 0.005) {
+-      const w = this.thinkAmt * 0.82;
+-      const thinkGx = -0.42 + Math.sin(this.thinkPhase * 0.5) * 0.20;
+-      const thinkGy = -0.44;
+-      targetGazeX = targetGazeX * (1 - w) + thinkGx * w;
+-      targetGazeY = targetGazeY * (1 - w) + thinkGy * w;
++    if (this.boxCursor && !this.privacyMode && !this.asleep && !this.treatActive && scruffClamped < .1 && !peekWanted) {
++      targetGazeX = this.boxCursor.gazeX; targetGazeY = this.boxCursor.gazeY;
+     }
+     this.eyeLookX = Math.max(-1.05, Math.min(1.05, this.eyeXSpring.step(targetGazeX, dt)));
+     this.eyeLookY = Math.max(-1.05, Math.min(1.05, this.eyeYSpring.step(targetGazeY, dt)));
+@@ -5442,7 +5513,7 @@
+     for (const b of this.bubbles) {
+       const age = (now - b.createdAt) / b.lifetime;
+       b.x += (b.targetX - b.x) * (1 - Math.exp(-18 * dt));
+-      const desiredY = b.targetY - age * 10;
++      const desiredY = b.targetY - (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 70 * (1 - (1 - age) ** 1.6));
+       b.y += (desiredY - b.y) * (1 - Math.exp(-16 * dt));
+     }
+   }
+@@ -5686,7 +5757,7 @@
+       } else if (paw.mode === 'poke') {
+         paw.pokeTime += dt;
+         if (paw.pokeTime > 0.13) {
+-          if (paw.side === 'left' && (this.mouseLeftDown || this.mouseRightDown || now - this.lastMouseMoveAt < 450)) {
++          if ((paw.side === 'left') === this.boxLeftMouse && (this.mouseLeftDown || this.mouseRightDown || now - this.lastMouseMoveAt < 450)) {
+             paw.mode = 'mouse';
+           } else if (now - this.lastAnyKeyAt < 650 || this.heldKeys.size > 0) {
+             paw.mode = 'curled';
+@@ -5708,6 +5779,13 @@
+       }
+     }
+ 
++    const social = socialPawPose(this.boxSocialGesture, this.elapsed, sideSign);
++    if (social) {
++      paw.mode = 'groom'; paw.idleWeight = paw.curlWeight = 0;
++      const head = this.spinePoint(.24, 0);
++      paw.target = { x: head.x + sideSign * (26 + 22 * social.lift + 12 * social.swing + 30 * social.reach),
++        y: head.y + 35 - 66 * social.lift };
++    }
+     // Unconditionally stable, framerate-independent tracking (ZERO Euler spring overshoot at any FPS!)
+     const followRate =
+       paw.mode === 'poke'
+@@ -5774,6 +5852,12 @@
+   // ---- High-fidelity true-scale rendering ----
+ 
+   private render(): void {
++    const viewport = this.getViewportTransform();
++    for (const hit of this.boxPendingLandings) if (this.elapsed >= hit.at && !this.privacyMode && this.peekAmount < .35) {
++      this.boxKeyLanding?.((viewport.offsetX + hit.x * viewport.uniformScale) / this.canvas.width,
++        (viewport.offsetY + hit.y * viewport.uniformScale) / this.canvas.height);
++    }
++    this.boxPendingLandings = this.boxPendingLandings.filter(hit => this.elapsed < hit.at);
+     const ctx = this.ctx;
+     const cw = this.canvas.width;
+     const ch = this.canvas.height;
+@@ -6014,6 +6098,7 @@
+         mouseActive: spriteMouseActive,
+         mouseLeftDown: this.mouseLeftDown,
+         mouseRightDown: this.mouseRightDown,
++        mouseOnLeft: this.boxLeftMouse,
+         mouseTarget: spriteMouseTarget,
+         mouseHome: spriteMouseHome,
+         thinkAmt: this.thinkAmt,
+@@ -6161,6 +6246,7 @@
+       ctx.translate(-pivotX, -pivotY);
+     }
+ 
++    const customParts = this.boxParts;
+     // Layer 2: Plush cat tail (tucks away cleanly when peeking from edge!)
+     if (peekP < 0.55) {
+       ctx.save();
+@@ -6220,6 +6306,9 @@
+     if (!pawsCoverCollar) {
+       drawCollarNameTag();
+     }
++
++    if (customParts) drawCustomParts2D(ctx, this, customParts.parts, customParts.skin, { inCatSpace:true, skipOverlays:true });
++    if (this.boxPlazaAccessories) drawAccessories2D(ctx, this, this.boxPlazaAccessories, this.elapsed, false, true);
+ 
+     // Layer 4.5: Alive cat comic FX (anger 💢 mark, tail-slam starburst & dust puffs, sleepy Zzz, chin hearts, groom sparkles)
+     if (!fishingRc) {
+@@ -6291,14 +6380,25 @@
+     this.squashSpring.kick(2.4);
+   }
+ 
++  private boxPlazaAccessories?: AccessoryLoadout;
++  private boxParts?: { parts: CustomCatParts2D; skin: CatSkinConfig };
++  public boxSetParts(parts: CustomCatParts2D | undefined, skin: CatSkinConfig): void {
++    this.boxParts = parts ? { parts, skin } : undefined;
++    if (parts) for (const part of Object.values(parts)) getPartImg(part.croppedDataUrl, () => this.wakeAction());
++  }
++  public boxSetPlaza(sprite: Sprite2DSpec | undefined, accessories: AccessoryLoadout | undefined): void {
++    this.boxPlazaAccessories = accessories;
++    this.setPlazaSprite2D(sprite ?? null);
++    this.wakeAction();
++  }
+   private drawCatAliveFx(ctx: CanvasRenderingContext2D, now: number, breath: number): void {
+     // 1) Pulsing comic anger vein (💢) beside upper head when grumpy/cross
+     if (this.crossAmount > 0.12 && !this.privacyMode) {
+       const headPt = this.spinePoint(0.18, breath);
+       const slamPulse = 1 + 0.24 * Math.max(0, 1 - (now - this.lastSlamAt) / 250);
+-      const sc = this.crossAmount * slamPulse;
++      const sc = this.crossAmount * slamPulse * 1.5;
+       ctx.save();
+-      ctx.translate(headPt.x - 57 + this.faceTurnX * 0.4, headPt.y - 34);
++      ctx.translate(headPt.x - 57 + this.faceTurnX * 0.4, headPt.y - 104);
+       ctx.rotate(-0.14);
+       ctx.scale(sc, sc);
+       ctx.globalAlpha = Math.min(1, this.crossAmount * 1.1);
+@@ -8298,7 +8398,7 @@
+     nibX: number;
+     nibY: number;
+   } {
+-    const cx = this.keyboardLayout === '108' ? 48 : this.keyboardLayout === '98' ? 46 : 48;
++    const cx = this.keyboardLayout === '108' ? 48 : (this.keyboardLayout === '98' || this.keyboardLayout === '87') ? 46 : 48;
+     const cy = this.mouseBaseY + this.deskHopY * 1.35 + 4;
+     const w = 68;
+     const h = 50;
+@@ -8870,7 +8970,7 @@
+   private drawTabletStylus(ctx: CanvasRenderingContext2D, peekP: number): void {
+     const tm = this.getTablet2DMetrics();
+     const colors = this.getMouseButtonColors();
+-    const holding = this.leftPaw.mode === 'mouse';
++    const holding = this.boxMousePaw.mode === 'mouse';
+     const press = this.mouseLeftPress;
+     const hoverLift = holding ? (1 - press) * 3.0 : 0;
+ 
+@@ -9559,7 +9659,7 @@
+     const mac = layout.id === 'macbook';
+     const isFoundationRgb = this.isFoundationRgbKeyboard() && !mac;
+     const finish = macbookFinishes[this.whiteKeyboard ? 'white' : 'black'];
+-    const isDenseLayout = this.keyboardLayout === '108' || this.keyboardLayout === '98';
++    const isDenseLayout = this.keyboardLayout === '108' || (this.keyboardLayout === '98' || this.keyboardLayout === '87');
+     const padX = 7;
+     const padY = 6;
+     const innerW = this.kbWidth - padX * 2;
+@@ -10404,7 +10504,7 @@
+       ctx.save();
+       ctx.globalAlpha = paw.idleWeight;
+ 
+-      if (paw.side === 'right' && this.leftPaw.mode === 'mouse') {
++      if (paw.side === 'right' && this.boxMousePaw.mode === 'mouse') {
+         const sh = this.getLiveShoulder(paw, breath);
+         const baseSp = this.spinePoint(1.0, breath);
+         this.drawPlumpCatArm(ctx, 'right', sh.x, sh.y + 4, baseSp.x + 30, baseSp.y - 2, 0, true);
+--- a/src/catEngine3d.ts
++++ b/src/catEngine3d.ts
+@@ -1,4 +1,12 @@
++import { YarnToy3D } from '../../../src/pet/yarnToy3d';
++import { cursorFollow } from '../../../src/pet/cursorFollow';
++import { socialPawPose, yarnPlayPose, type SocialGesture } from '../../../src/pet/socialGesture';
+ import * as THREE from 'three';
++import { AccessoryStage3D } from './wardrobeAccessories';
++import { CustomParts3DStage } from './wardrobeParts3d';
++import type { AccessoryLoadout, CustomCatParts2D } from './wardrobeTypes';
++import { KeyStrikeFeedback, keyboardRecoil, pawRebound, HIT_STOP } from '../../../src/pet/keyStrikeFeedback';
++import { KeyLanding3D } from '../../../src/pet/keyLanding3d';
+ import {
+   isNonCatBreedId,
+   resolveCatContour,
+@@ -187,7 +195,7 @@
+   return mat;
+ }
+ 
+-const spriteTexCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
++let boxEngineCount = 0; const spriteTexCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
+ const MAX_POPUP_TEX_CACHE = 20;
+ let popupProbeCtx: CanvasRenderingContext2D | null = null;
+ 
+@@ -221,7 +229,7 @@
+   const hit = spriteTexCache.get(key);
+   if (hit) return hit;
+ 
+-  if (spriteTexCache.size >= MAX_POPUP_TEX_CACHE) {
++  if (boxEngineCount <= 1 && spriteTexCache.size >= MAX_POPUP_TEX_CACHE) {
+     for (const [oldKey, oldEntry] of spriteTexCache) {
+       if (oldKey.startsWith('pop:')) {
+         disposeCanvasTexture(oldEntry.tex);
+@@ -1399,7 +1407,33 @@
+  * (NO KeyCat white sticker rim, NO bobblehead neck seam, NO tall KeyCat ears, NO wired mouse).
+  */
+ export class KuroCatEngine3D {
++  private boxYarn?: YarnToy3D;
++  public boxStopSocial(): void { this.boxSocialGesture = null; this.boxYarn?.clear(); }
++  public boxSocialGesture: SocialGesture | null = null;
++  public boxPlaySocial(kind: 'wave' | 'highfive' | 'play', elapsed: number, side: number): void {
++    this.triggerWakeDemo();
++    this.boxSocialGesture = { kind, started: this.elapsed - elapsed, side: side < 0 ? -1 : 1 };
++  }
++  public boxMouseEffectAnchor(): {x:number;y:number;width:number;freeSideX:number} {
++    const world = this.desk.mouseTopWorld(new THREE.Vector3());
++    const center = world.clone().project(this.camera);
++    const left = world.clone().add(new THREE.Vector3(-.165,0,0)).project(this.camera);
++    const right = world.clone().add(new THREE.Vector3(.165,0,0)).project(this.camera);
++    const free = new THREE.Vector3((this.boxLeftMouse?1:-1)*(this.desk.getBoardWidth()/2+.3),0,0)
++      .applyMatrix4(this.desk.boardGroup.matrixWorld).project(this.camera);
++    return {x:(center.x+1)/2,y:(1-center.y)/2,width:Math.abs(right.x-left.x)/2,freeSideX:(free.x+1)/2};
++  }
++  public boxKeyLanding?: (x: number, y: number) => void;
+   public showKeyBubbles = true;
++  private boxCursor: ReturnType<typeof cursorFollow> | null = null;
++  public boxFollowPointer(x: number, y: number): void {
++    const next = cursorFollow(x, y, .49, .37, this.boxCursor);
++    this.boxCursor = next;
++    this.lastCursorRelX = x; this.lastCursorRelY = y;
++    this.onGlobalMouseMove(next.mouseX, next.mouseY);
++    this.wakeRendering();
++  }
++  public boxFrameCap = 60; private boxNextFrame = 0; public boxSleepSeconds = 300; public boxIdleActions = true; public boxLeftMouse = true;
+   public privacyMode = false;
+ 
+   private readonly canvas: HTMLCanvasElement;
+@@ -1416,7 +1450,46 @@
+   private bodyGeo: THREE.LatheGeometry;
+   private earGeo: THREE.BufferGeometry;
+   private disposed = false;
++  private boxAccessoryLoadout?: AccessoryLoadout;
++  private boxAccessories?: AccessoryStage3D;
++  private boxParts?: CustomParts3DStage;
++  private boxPartsSignature = "";
++  public boxSetParts(parts: CustomCatParts2D | undefined, skin: CatSkinConfig): void {
++    const signature = parts ? JSON.stringify([parts, skin]) : "";
++    if (signature === this.boxPartsSignature) return;
++    this.boxPartsSignature = signature;
++    if (!parts) { this.boxParts?.dispose(); this.boxParts = undefined; return; }
++    this.boxParts ??= new CustomParts3DStage(this);
++    void this.boxParts.apply(parts, skin);
++  }
++  public boxSetPlaza(spec: PlazaCharacter3DInput | undefined, accessories: AccessoryLoadout | undefined): void {
++    this.setPlazaCustomCharacter(spec ?? null);
++    this.boxAccessoryLoadout = accessories;
++    this.applyBoxAccessories();
++  }
++
++  private applyBoxAccessories(): void {
++    if (this.boxAccessoryLoadout) {
++      this.boxAccessories ??= new AccessoryStage3D(this);
++      this.boxAccessories.apply(this.boxAccessoryLoadout);
++    } else {
++      this.boxAccessories?.dispose();
++      this.boxAccessories = undefined;
++    }
++    this.wakeRendering();
++  }
++
++  public boxSetMouseStyle(critter: boolean): void {
++    this.setMouseStyle(critter ? 'critter' : 'classic');
++  }
++
++  public boxSetNaiwa(enabled: boolean): void {
++    if (enabled && this.currentSkin && this.currentSkin.id !== 'naiwa') {
++      this.setCatSkin({ ...this.currentSkin, id: 'naiwa' });
++    }
++  }
++
+   private readonly bodyMesh: THREE.Mesh;
+   private outlineSamplePts: THREE.Vector3[];
+   private currentContour: CatContourResolved = resolveCatContour(null);
+   private lastContourKey = '';
+@@ -1645,6 +1718,28 @@
+   private readonly angerSprite: THREE.Sprite;
+   private readonly dizzyStars: THREE.Sprite[] = [];
+   private readonly popups: Popup3D[] = [];
++  private readonly boxStrikes = new KeyStrikeFeedback();
++  private boxLanding!: KeyLanding3D;
++  private readonly boxReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
++  public boxClearKeyboard(): void {
++    this.boxStrikes.clear(); this.boxLanding?.clear(); this.desk.releaseAllKeys();
++    this.paws.L.down = this.paws.R.down = false;
++    this.paws.L.keyId = this.paws.R.keyId = null;
++    for (const popup of this.popups) { this.scene.remove(popup.sprite); popup.sprite.material.dispose(); }
++    this.popups.length = 0;
++  }
++  private boxUpdateKeyboard(t: number): void {
++    if (this.privacyMode || this.peekAmt > 0.35) { this.boxClearKeyboard(); return; }
++    this.boxStrikes.update(t, strike => {
++      this.desk.setKeyDown(strike.id, true);
++      const impactPosition = this.desk.keyTopWorld(strike.id, new THREE.Vector3());
++      this.boxLanding.land(impactPosition, t);
++      const screen = impactPosition.clone().project(this.camera);
++      this.boxKeyLanding?.((screen.x + 1) / 2, (1 - screen.y) / 2);
++      this.sSquash.kick(0.65); this.sPitch.kick(0.95);
++      if (this.showKeyBubbles) this.spawnKeyPopup(strike.id, strike.label, strike.side);
++    }, id => this.desk.setKeyDown(id, false));
++  }
+   private readonly fxList: Fx3D[] = [];
+   private readonly petMeshes: THREE.Object3D[] = [];
+   private readonly raycaster = new THREE.Raycaster();
+@@ -2059,7 +2154,7 @@
+     this.renderer.localClippingEnabled = true;
+ 
+     this.camera = new THREE.PerspectiveCamera(22, 1.35, 0.1, 100);
+-    this.desk = new KeyboardAndMouse3D(this.scene);
++    this.desk = new KeyboardAndMouse3D(this.scene); this.boxLanding = new KeyLanding3D(this.scene); boxEngineCount++;
+     this.desk.setGamepadHome(this.homePos.x, this.homePos.z + 0.98);
+     this.pawMat = this.furSystem.createMaterial('PAW');
+ 
+@@ -3999,7 +4094,7 @@
+ 
+   public releaseCachedResources(): void {
+     if (this.disposed) return;
+-    if (this.popups.length === 0) {
++    if (boxEngineCount <= 1 && this.popups.length === 0) {
+       evictIdlePopupTextures();
+     }
+     if (!this.treatActive && this.treatPopScale <= 0.01) {
+@@ -4030,6 +4125,8 @@
+   }
+ 
+   public dispose(): void {
++    this.boxAccessories?.dispose();
++    this.boxParts?.dispose();
+     if (this.disposed) return;
+     this.disposed = true;
+     this.cancelHandover();
+@@ -4073,7 +4170,7 @@
+     this.plazaCustomSig = '';
+     this.activeCustomAdapter = null;
+     this.nameTag3d.dispose();
+-    this.desk.dispose();
++    this.boxLanding.dispose(); this.desk.dispose();
+     this.scene.traverse((obj) => {
+       const mesh = obj as THREE.Mesh;
+       if (mesh.geometry) mesh.geometry.dispose();
+@@ -4081,12 +4178,12 @@
+       if (Array.isArray(mat)) {
+         for (const m of mat) {
+           const anyMat = m as unknown as { map?: THREE.Texture | null };
+-          anyMat.map?.dispose();
++          if (anyMat.map && !Array.from(spriteTexCache.values()).some(e => e.tex === anyMat.map)) anyMat.map.dispose();
+           m.dispose();
+         }
+       } else if (mat) {
+         const anyMat = mat as unknown as { map?: THREE.Texture | null };
+-        anyMat.map?.dispose();
++        if (anyMat.map && !Array.from(spriteTexCache.values()).some(e => e.tex === anyMat.map)) anyMat.map.dispose();
+         mat.dispose();
+       }
+     });
+@@ -4097,7 +4194,7 @@
+     this.capGeoStart.dispose();
+     this.capGeoEnd.dispose();
+     disposeSharedActorLayer();
+-    disposeSpriteTexCache();
++    if (--boxEngineCount === 0) disposeSpriteTexCache();
+     this.renderer.dispose();
+     try {
+       this.renderer.forceContextLoss();
+@@ -4108,6 +4205,13 @@
+ 
+   private readonly renderFrame = (nowMs: number): void => {
+     if (this.disposed) return;
++    // Box's shared actor budget bounds draws independently of monitor refresh rate.
++    const boxStep = 1000 / Math.max(10, Math.min(60, this.boxFrameCap));
++    if (nowMs + 1 < this.boxNextFrame) {
++      this.rafId = requestAnimationFrame(this.renderFrame); return;
++    }
++    this.boxNextFrame = this.boxNextFrame <= 0 || nowMs - this.boxNextFrame > 100
++      ? nowMs + boxStep : this.boxNextFrame + boxStep;
+     const frameId = this.rafId;
+ 
+     // Continuously track native display VSync interval across direct rAF pairs so dragging
+@@ -4133,7 +4237,7 @@
+     }
+ 
+     const workStart = performance.now();
+-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
++    const dt = Math.min(Math.max(0.05, 1 / this.boxFrameCap), Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+     this.lastFrameMs = nowMs;
+     this.update(dt);
+     this.externalRenderHook?.(dt);
+@@ -4174,7 +4278,7 @@
+       this.treatBlissAmt > 0.01 ||
+       this.elapsed < this.curiousUntil ||
+       (this.desk.isGamepadActive() && (this.gpInputLive || this.gpTailReach > 0.02 || this.elapsed - this.lastGamepadInput < 1.25)) ||
+-      this.popups.length > 0 ||
++      !!yarnPlayPose(this.boxSocialGesture, this.elapsed) || !!socialPawPose(this.boxSocialGesture, this.elapsed, this.boxSocialGesture?.side ?? 1) || this.popups.length > 0 || this.boxStrikes.strikes.length > 0 || this.elapsed - this.boxStrikes.lastLanding < 0.55 ||
+       this.fxList.some((fx) => fx.kind !== 'z') ||
+       (this.sleepAmt > 0.02 && this.sleepAmt < 0.98) ||
+       (this.knitAmt > 0.01 && this.knitAmt < 0.96) ||
+@@ -4450,7 +4554,7 @@
+     if (spec.kind === 'procedural_3d') {
+       const p = spec.procedural3d;
+       const prims = p.primitives || [];
+-      return `proc:${spec.id}:${prims.length}:${p.accentColor || ''}:${JSON.stringify(prims[0] ?? null)}:${JSON.stringify(prims[prims.length - 1] ?? null)}`;
++      return `proc:${spec.id}:${JSON.stringify(p)}`;
+     }
+     const g = spec.glb3d;
+     return `glb:${spec.id}:${g.assetId || ''}:${g.dataUrl ? g.dataUrl.length : g.url || ''}:${g.scale ?? 1}:${g.offsetY ?? 0}:${g.facingYaw ?? 0}`;
+@@ -4527,6 +4631,7 @@
+           if (this.treatActive) this.stopTreatMode();
+           this.activeCustomAdapter = created;
+           created.setVisible(true);
++          this.applyBoxAccessories();
+           const ready = created.isReady?.() !== false;
+           this.setSeatedCatVisible(!ready);
+           this.syncCrownMount();
+@@ -4607,7 +4712,7 @@
+     }
+     this.desk.deskGroup.scale.setScalar(1);
+     this.desk.deskGroup.position.set(0, 0, 0);
+-    this.desk.boardGroup.position.set(0.24, 0.015, 1.08);
++    this.desk.boardGroup.position.set(this.boxLeftMouse ? 0.24 : -0.24, 0.015, 1.08);
+     this.syncDeskFloorShadows();
+     const plazaReady = Boolean(this.plazaCustomAdapter && this.plazaCustomAdapter.isReady?.() !== false);
+     this.setSeatedCatVisible(!plazaReady);
+@@ -5400,6 +5505,13 @@
+     }
+   }
+ 
++  public boxApplyDesktopLayout(): void {
++    this.desk.boardGroup.scale.set(0.90, 1, 0.90);
++    this.desk.boardGroup.position.x = this.boxLeftMouse ? 0.24 : -0.24;
++    this.homePos.x = this.boxLeftMouse ? 0.02 : 0.16;
++    this.desk.deskGroup.updateMatrixWorld(true);
++    this.wakeRendering();
++  }
+   public setKeyboardConfig(layout: KeyboardLayoutId, orient: KeyboardOrientation, white = false): void {
+     this.desk.rebuildBoard(layout, orient, white);
+     this.syncDeskFloorShadows();
+@@ -6070,6 +6182,11 @@
+     return minDist <= thresholdPx;
+   }
+ 
++  public boxHitMouse(x: number, y: number): boolean {
++    const r = this.canvas.getBoundingClientRect();
++    const p = this.desk.mouseTopWorld(new THREE.Vector3()).project(this.camera);
++    return Math.hypot((x-r.left)/r.width-(p.x+1)/2, (y-r.top)/r.height-(1-p.y)/2) < 0.065;
++  }
+   public hitTestKeyAtClientPoint(clientX: number, clientY: number): KeySpec | null {
+     if (
+       this.disposed ||
+@@ -6266,15 +6383,13 @@
+     const keyWorld = this.desk.pawKeyTopWorld(k.spec.id, paw.side, this.tmpV1);
+     paw.dur = clamp(paw.pos.distanceTo(keyWorld) * 0.085, 0.060, 0.095);
+     paw.down = true;
+-    this.desk.setKeyDown(k.spec.id, true);
++    this.boxStrikes.press(k.spec.id, bubble, paw.side, this.elapsed + paw.dur);
+ 
+     this.sSquash.kick(0.32 * impulseScale);
+     this.sPitch.kick(0.75 * impulseScale);
+     this.activeCustomAdapter?.onKeyDown?.(keyWorld, paw.side, false);
+     this.nameTag3d.onTypingImpulse(paw.side);
+-    if (this.showKeyBubbles) {
+-      this.spawnKeyPopup(k.spec.id, bubble, paw.side);
+-    }
++    // Labels and landing effects begin when the paw reaches the key.
+   }
+ 
+   public onKeyUp(vk: number): void {
+@@ -6284,7 +6399,7 @@
+     if (this.tailTap.keyId === k.spec.id) {
+       this.tailTap.down = false;
+     }
+-    this.desk.setKeyDown(k.spec.id, false);
++    this.boxStrikes.release(k.spec.id);
+     if (this.paws.L.keyId === k.spec.id) this.paws.L.down = false;
+     if (this.paws.R.keyId === k.spec.id) this.paws.R.down = false;
+     for (const p of this.popups) {
+@@ -7635,15 +7750,9 @@
+     this.tailTap.dur = 0.135;
+     this.tailTap.down = true;
+     this.tailTap.landAt = this.elapsed;
+-    this.desk.setKeyDown(keyId, true);
++    this.boxStrikes.press(keyId, bubbleLabel, 1, this.elapsed + this.tailTap.dur);
+     this.sSquash.kick(0.24 * impulseScale);
+     this.activeCustomAdapter?.onKeyDown?.(this.desk.keyTopWorld(keyId, this.tmpV2), 1, true);
+-    if (this.showKeyBubbles) {
+-      this.spawnKeyPopup(keyId, bubbleLabel, 1);
+-    }
+-    window.setTimeout(() => {
+-      if (!this.tailTap.down) this.desk.setKeyDown(keyId, false);
+-    }, 170);
+   }
+ 
+   private spawnKeyPopup(keyId: string, label: string, side: -1 | 1): void {
+@@ -7668,7 +7777,7 @@
+       upAt: null,
+       side,
+     });
+-    if (this.popups.length > 5) {
++    if (this.popups.length > 24) {
+       const old = this.popups.shift()!;
+       this.scene.remove(old.sprite);
+       old.sprite.material.dispose();
+@@ -7743,8 +7852,8 @@
+     const camKey = `${padVisible ? 1 : 0}|${effAz.toFixed(4)}|${el.toFixed(4)}|${layoutId}|${tabletPad}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}`;
+     if (camKey !== this.lastCamKey) {
+       this.lastCamKey = camKey;
+-      const baseDist = layoutId === '108' ? 9.7 : layoutId === '98' ? 8.95 : 8.1;
+-      const reqHalfW = (layoutId === '108' ? 1.98 : layoutId === '98' ? 1.79 : 1.56) + tabletPad * 0.12;
++      const baseDist = layoutId === '108' ? 9.7 : (layoutId === '98' || layoutId === '87') ? 8.95 : 8.1;
++      const reqHalfW = (layoutId === '108' ? 1.98 : (layoutId === '98' || layoutId === '87') ? 1.79 : 1.56) + tabletPad * 0.12;
+       const tanHalfFov = Math.tan((this.camera.fov * Math.PI) / 360);
+       const aspectFitDist = reqHalfW / (tanHalfFov * Math.max(0.55, this.camera.aspect));
+       const dist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
+@@ -7913,7 +8022,7 @@
+     this.updateTreatState3D(dt, t);
+ 
+     const knitAfterSec = 10;
+-    const sleepAfterSec = this.embedded ? 20 : 28;
++    const sleepAfterSec = this.boxSleepSeconds > 0 ? this.boxSleepSeconds : Infinity;
+     const idleSec = t - this.lastInput;
+     const blockingSleep =
+       this.agentThinking ||
+@@ -8073,9 +8182,7 @@
+     if (isNaiwa || this.agentThinking) this.idleAct = null;
+     if (this.idleAct && t > this.idleAct.t0 + this.idleAct.dur) this.idleAct = null;
+     if (
+-      !isNaiwa &&
+-      !this.agentThinking &&
+-      !this.idleAct &&
++      this.boxIdleActions && !isNaiwa && !this.idleAct &&
+       !this.asleep &&
+       !this.knittingActive &&
+       !this.privacyMode &&
+@@ -8099,7 +8206,7 @@
+         this.kneadPhase = 0;
+         this.idleAct = { kind: 'knead', t0: t, dur: 3.8, side: 1 };
+         this.nextIdleAct = t + 5.6;
+-      } else if (!this.dozeDoneThisIdle && idleSec > dozeStartSec && idleSec < sleepAfterSec - 1.5) {
++      } else if (this.boxIdleActions && !this.dozeDoneThisIdle && idleSec > dozeStartSec && idleSec < sleepAfterSec - 1.5) {
+         this.dozeDoneThisIdle = true;
+         this.dozeJoltFired = false;
+         this.idleAct = { kind: 'doze', t0: t, dur: 3.5, side: Math.random() < 0.5 ? -1 : 1 };
+@@ -8232,9 +8339,11 @@
+     if (this.privacyClose > 0.01 || this.privacyMode) {
+       this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu');
+     }
++    this.boxUpdateKeyboard(t);
+     const isNaiwaStanding =
+       this.currentSkin?.id === 'naiwa' && this.activeCustomAdapter?.isReady?.() !== false;
+     this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, deskHopY, this.privacyClose, mousing);
++    this.desk.mouseGroup.position.x = Math.abs(this.desk.mouseGroup.position.x) * (this.boxLeftMouse ? -1 : 1);
+     const customDeskHandled =
+       isNaiwaStanding && Boolean(this.activeCustomAdapter?.syncDeskTransform?.(deskHopY, peek));
+     if (isNaiwaStanding && !customDeskHandled) {
+@@ -8245,13 +8354,13 @@
+     } else if (!isNaiwaStanding) {
+       if (this.desk.deskGroup.scale.x !== 1) this.desk.deskGroup.scale.setScalar(1);
+       if (
+-        this.desk.boardGroup.position.x !== 0.24 ||
++        this.desk.boardGroup.position.x !== (this.boxLeftMouse ? 0.24 : -0.24) ||
+         this.desk.boardGroup.position.y !== 0.015 ||
+         this.desk.boardGroup.position.z !== 1.08
+       ) {
+-        this.desk.boardGroup.position.set(0.24, 0.015, 1.08);
+-      }
+-      this.desk.deskGroup.position.set(0, deskHopY - peek * 1.65, 0);
++        this.desk.boardGroup.position.set(this.boxLeftMouse ? 0.24 : -0.24, 0.015, 1.08);
++      }
++      this.desk.deskGroup.position.set(0, deskHopY - peek * 1.65 + keyboardRecoil(t - this.boxStrikes.lastLanding, this.boxReducedMotion.matches), 0);
+     }
+     this.desk.deskGroup.visible = peek < 0.85;
+     this.catShadow.visible = !isNaiwaStanding && this.chromaKeyBg === null && peek < 0.35;
+@@ -8300,7 +8409,7 @@
+     if (scruff > 0.08) targetShift = -this.scruffSwing * 0.19 * scruff;
+     else if (peekWanted) targetShift = 0;
+     else if (gamepadHolding) targetShift = clamp(this.gpStickX * 0.15, -0.18, 0.18);
+-    else if (mousing) targetShift = -0.30;
++    else if (mousing) targetShift = this.boxLeftMouse ? -0.30 : 0.30;
+     else if (striking && striking.keyId) {
+       const kt = this.desk.keyTopWorld(striking.keyId, this.tmpV1);
+       targetShift = clamp((kt.x - 0.14) * 0.15, -0.22, 0.22) * typingMotionAtten;
+@@ -8337,6 +8446,7 @@
+ 
+     // Suppress lateral spine-lean (e.g. mousing -0.30) during sideways ±1.28 rad Edge-Peek so it NEVER
+     // rotates into an asymmetric ±29px vertical head shift that strands one paw and buries the other!
++    if (this.boxCursor && !this.privacyMode && !this.asleep && scruff < .1 && !this.treatActive) targetShift += this.boxCursor.lean;
+     this.bend.x = this.sShift.step(targetShift * peekCalm, dt) * peekCalm;
+     this.bend.z = this.sHunch.step(targetHunch * peekCalm, dt) * peekCalm;
+     this.bend.squash = this.sSquash.step(targetSquash, dt);
+@@ -8397,6 +8507,9 @@
+     // 5) Head pose & silky eye tracking (eye-centered radial vector in 'window' mode so tiny
+     //    scaled cats point accurately toward faraway cursors without pinning to a 45° corner,
+     //    and per-monitor screen-center basis in 'screen' mode with smooth local eye-contact blend!)
++    if (this.boxCursor) {
++      this.lastCursorRelX = this.boxCursor.x; this.lastCursorRelY = this.boxCursor.y;
++    }
+     const eyeDx = (this.lastCursorRelX - 0.49) * 2;
+     const eyeDy = (0.37 - this.lastCursorRelY) * 2;
+     const eyeDist = Math.hypot(eyeDx, eyeDy);
+@@ -8584,6 +8697,13 @@
+         ? Math.sin((1 - dizzyRem / 0.42) * Math.PI * 6) * 0.24 * (dizzyRem / 0.42)
+         : 0;
+ 
++    if (this.boxCursor && !this.privacyMode && !this.asleep && !this.treatActive && scruff < .1 && peek < .1) {
++      targetGazeX = this.boxCursor.gazeX;
++      targetGazeY = -this.boxCursor.gazeY;
++      targetYaw = targetGazeX * .30;
++      targetPitch = -.04 - targetGazeY * .18;
++      targetRoll += targetGazeX * .06;
++    }
+     this.headRot.pitch = this.sPitch.step(targetPitch, dt);
+     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
+     this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake + this.boopShake + dizzyRecoveryShake;
+@@ -9063,7 +9183,23 @@
+     // 9) Sleek Unified KuroCat Arms + Cozy Tucked Idle Belly Paws + Privacy Eye-Cover / Gamepad / Scruff / Edge-Peek Grip / Groom / Stretch / Knead!
+     this.headMount.updateMatrixWorld(false);
+     const privacyCover = smoothstep(0.05, 0.92, this.privacyClose) * peekCalm;
++    const yarn = yarnPlayPose(this.boxSocialGesture, t);
++    if (yarn && !this.boxYarn) this.boxYarn = new YarnToy3D(this.scene);
++    this.boxYarn?.update(yarn, this.catRoot.position);
+     const updatePaw = (paw: PawTrack3D, isLeft: boolean) => {
++      if (yarn) {
++        const active = paw.side === yarn.side;
++        this.tmpV1.set(active ? yarn.x - paw.side * .13 : paw.side * .36,
++          active ? yarn.y + .08 + yarn.lift : .42, active ? yarn.z - .09 : .63).add(this.catRoot.position);
++        paw.tuckWeight = 0;
++        paw.pos.copy(paw.spring.step(this.tmpV1, dt)); paw.last.copy(paw.pos); return;
++      }
++      const social = socialPawPose(this.boxSocialGesture, t, paw.side);
++      if (social) {
++        this.tmpV1.set(paw.side * (0.28 + .2 * social.lift + .14 * social.swing + .3 * social.reach),
++          -.14 + .68 * social.lift, .58 + .2 * social.reach).applyMatrix4(this.headMount.matrixWorld);
++        paw.pos.copy(paw.spring.step(this.tmpV1, dt)); paw.last.copy(paw.pos); return;
++      }
+       const activeForPrivacy = this.privacyClose > 0.05 && peek < 0.25;
+       const activeForTreat =
+         !activeForPrivacy &&
+@@ -9075,7 +9211,7 @@
+           this.treatPhase === 'approach' ||
+           this.treatPhase === 'tracking');
+       const activeForMouse =
+-        !activeForPrivacy && !activeForTreat && !gamepadHolding && isLeft && mousing && scruff < 0.12 && peek < 0.25;
++        !activeForPrivacy && !activeForTreat && !gamepadHolding && (isLeft === this.boxLeftMouse) && mousing && scruff < 0.12 && peek < 0.25;
+       const activeForKey =
+         !activeForPrivacy &&
+         !activeForTreat &&
+@@ -9360,14 +9496,15 @@
+       }
+       if (activeForKey && paw.keyId) {
+         const kt = this.desk.pawKeyTopWorld(paw.keyId, paw.side, this.tmpV1);
+-        if (paw.down) {
++        const landingAge = t - paw.t0 - paw.dur;
++        if (paw.down || landingAge < HIT_STOP) {
+           const u = clamp((t - paw.t0) / paw.dur, 0, 1);
+           paw.pos.lerpVectors(paw.from, kt, smoothstep(0, 1, u));
+-          paw.pos.y += Math.sin(u * Math.PI) * 0.22;
++          paw.pos.y += Math.sin(u * Math.PI) * 0.22 + pawRebound(landingAge, this.boxReducedMotion.matches);
+           paw.spring.x.copy(paw.pos);
+           paw.spring.v.set(0, 0, 0);
+         } else {
+-          const hover = this.tmpV2.set(kt.x, kt.y + 0.14, kt.z - 0.05);
++          const hover = this.tmpV2.set(kt.x, kt.y + 0.14 + pawRebound(landingAge, this.boxReducedMotion.matches), kt.z - 0.05);
+           paw.pos.copy(paw.spring.step(hover, dt));
+         }
+         paw.last.copy(paw.pos);
+@@ -9386,7 +9523,7 @@
+     for (const arm of this.arms) {
+       const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
+       const tuck = pawTrack.tuckWeight;
+-      const onMouse = arm.s < 0 && mousing;
++      const onMouse = (arm.s < 0) === this.boxLeftMouse && mousing;
+       arm.mouseBlend += ((onMouse ? 1 : 0) - arm.mouseBlend) * approach(14, dt);
+       const mb = arm.mouseBlend;
+ 
+@@ -9401,6 +9538,12 @@
+       this.attachLocal(arm.shoulderLocal, arm.shoulder);
+       arm.hand.copy(pawTrack.pos);
+ 
++      // Share the reach with the torso; keep the mouse paw plush at distant cursor positions.
++      if (onMouse && !this.treatActive && scruff < .1) {
++        this.tmpV2.copy(arm.hand).sub(arm.shoulder).clampLength(0, 1.12);
++        arm.hand.copy(arm.shoulder).add(this.tmpV2);
++        pawTrack.pos.copy(arm.hand);
++      }
+       const reach = arm.shoulder.distanceTo(arm.hand);
+       // Gentle volume-conserving stretch thinning: keeps active poses plush & well-proportioned,
+       // only subtly sleeker when stretched far onto mouse / far keys / stretch (never skinny!)
+@@ -9603,8 +9746,13 @@
+       fs.rightPawWorld.copy(this.paws.R.pos);
+       const lKeyAct = Boolean(this.paws.L.keyId && (this.paws.L.down || t - this.paws.L.t0 < 0.52));
+       const rKeyAct = Boolean(this.paws.R.keyId && (this.paws.R.down || t - this.paws.R.t0 < 0.52));
+-      fs.leftPawActive = lKeyAct || mousing || gamepadHolding;
+-      fs.rightPawActive = rKeyAct || gamepadHolding;
++      const yarn = Boolean(yarnPlayPose(this.boxSocialGesture, t));
++      const leftGesture = yarn || Boolean(socialPawPose(this.boxSocialGesture, t, -1));
++      const rightGesture = yarn || Boolean(socialPawPose(this.boxSocialGesture, t, 1));
++      const leftMouse = mousing && this.boxLeftMouse;
++      const rightMouse = mousing && !this.boxLeftMouse;
++      fs.leftPawActive = lKeyAct || leftMouse || leftGesture || gamepadHolding;
++      fs.rightPawActive = rKeyAct || rightMouse || rightGesture || gamepadHolding;
+       fs.leftPawDown = this.paws.L.down;
+       fs.rightPawDown = this.paws.R.down;
+       const customKnitting =
+@@ -9618,9 +9766,9 @@
+       fs.leftPawMode =
+         this.privacyClose > 0.1
+           ? 'privacy'
+-          : gamepadHolding
++          : gamepadHolding || leftGesture
+             ? 'gamepad'
+-            : mousing
++            : leftMouse
+               ? 'mouse'
+               : lKeyAct
+                 ? 'key'
+@@ -9630,9 +9778,11 @@
+       fs.rightPawMode =
+         this.privacyClose > 0.1
+           ? 'privacy'
+-          : gamepadHolding
++          : gamepadHolding || rightGesture
+             ? 'gamepad'
+-            : rKeyAct
++            : rightMouse
++              ? 'mouse'
++              : rKeyAct
+               ? 'key'
+               : customKnitting
+                 ? 'knit'
+@@ -9662,6 +9812,7 @@
+       fs.squash = this.sSquash.x;
+       fs.bodyBob = typingActive ? 0.45 * typingMotionAtten : 0;
+       fs.mouseActive = mousing;
++      fs.mouseOnLeft = this.boxLeftMouse;
+       fs.mouseLeftDown = this.leftMouseDown;
+       fs.mouseRightDown = this.rightMouseDown;
+       fs.knitAmt = this.knitAmt;
+@@ -9684,9 +9835,9 @@
+       this.angerSprite.visible = true;
+       const pulse = 1 + 0.10 * Math.sin(t * 14) + (t - this.lastSlam < 0.22 ? 0.16 : 0);
+       this.headMount.updateMatrixWorld(false);
+-      this.tmpFxPos.set(-0.52, 0.44, 0.18).applyMatrix4(this.headMount.matrixWorld);
++      this.tmpFxPos.set(-0.52, 0.86, 0.18).applyMatrix4(this.headMount.matrixWorld);
+       this.angerSprite.position.copy(this.tmpFxPos);
+-      this.angerSprite.scale.setScalar(0.30 * pulse * smoothstep(0.25, 0.65, cross));
++      this.angerSprite.scale.setScalar(0.46 * pulse * smoothstep(0.25, 0.65, cross));
+     } else {
+       this.angerSprite.visible = false;
+     }
+@@ -9737,20 +9888,21 @@
+   }
+ 
+   private updateTransientFx(dt: number, t: number): void {
++    this.boxLanding.update(t, this.boxReducedMotion.matches);
+     // Floating key labels and transient effects share the same lifetime for both actors.
+     for (let i = this.popups.length - 1; i >= 0; i--) {
+       const p = this.popups[i];
+       const age = t - p.t0;
+       const tailAge = p.upAt !== null ? t - p.upAt : 0;
+-      if (age > 1.2 || tailAge > 0.55) {
++      if (age > 0.780 || !this.showKeyBubbles || this.privacyMode) {
+         this.scene.remove(p.sprite);
+         p.sprite.material.dispose();
+         this.popups.splice(i, 1);
+         continue;
+       }
+       const pop = smoothstep(0, 0.12, age);
+-      const fade = p.upAt !== null ? 1 - smoothstep(0.18, 0.55, tailAge) : 1;
+-      p.sprite.position.y += dt * 0.20;
++      const fade = 0.65 * (1 - smoothstep(0.390, 0.780, age));
++      p.sprite.position.y += this.boxReducedMotion.matches ? 0 : dt * 1.1;
+       const s = 0.72 + 0.28 * pop;
+       p.sprite.scale.set(p.baseW * s, p.baseH * s, 1);
+       p.sprite.material.opacity = fade;
+--- a/src/dafeiyuRenderer.ts
++++ b/src/dafeiyuRenderer.ts
+@@ -22,7 +22,7 @@
+   privacyMode: boolean;
+   privacyTypingAt: number;
+   is108: boolean;
+-  keyboardLayout?: '65' | '98' | '108' | 'macbook';
++  keyboardLayout?: '65' | '87' | '98' | '108' | 'macbook';
+   keyboardOrientation?: 'cat' | 'viewer';
+   peekAmount?: number;
+   thinkingAmt?: number;
+--- a/src/glbCharacter3d.ts
++++ b/src/glbCharacter3d.ts
+@@ -124,6 +124,38 @@
+ 
+ let meshoptReadyPromise: Promise<void> | null = null;
+ 
++async function readPlazaGlb(url: string): Promise<ArrayBuffer> {
++  const limit = 15 * 1024 * 1024;
++  const response = await fetch(url, { credentials:"omit", redirect:"error", signal:AbortSignal.timeout(15000) });
++  if (!response.ok || !response.body) throw new Error("Could not load Plaza model");
++  const reader = response.body.getReader();
++  const chunks: Uint8Array<ArrayBuffer>[] = [];
++  let size = 0;
++  try {
++    while (true) {
++      const {done,value} = await reader.read();
++      if (done) break;
++      size += value.byteLength;
++      if (size > limit) throw new Error("Plaza model too large");
++      chunks.push(new Uint8Array(value));
++    }
++  } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
++  const data = new Uint8Array(size);
++  let offset = 0;
++  for (const chunk of chunks) { data.set(chunk,offset); offset += chunk.length; }
++  const view = new DataView(data.buffer);
++  if (size < 20 || view.getUint32(0,true) !== 0x46546c67 || view.getUint32(4,true) !== 2 ||
++      view.getUint32(8,true) !== size || view.getUint32(16,true) !== 0x4e4f534a) throw new Error("Invalid Plaza GLB");
++  const length = view.getUint32(12,true);
++  if (length > size - 20) throw new Error("Invalid Plaza GLB header");
++  JSON.parse(new TextDecoder().decode(data.subarray(20,20 + length)), (key,value) => {
++    if (key === "uri" && typeof value === "string" && !value.startsWith("data:"))
++      throw new Error("Plaza model requires an external resource");
++    return value;
++  });
++  return data.buffer;
++}
++
+ function ensureMeshoptReady(): Promise<void> {
+   if (!meshoptReadyPromise) {
+     meshoptReadyPromise = Promise.resolve(MeshoptDecoder?.ready)
+@@ -141,6 +173,7 @@
+   options?: {
+     isCancelled?: () => boolean;
+     materialTuning?: AnimeMaterialOptions | false;
++    embeddedOnly?: boolean;
+   },
+ ): Promise<{ gltf: GLTF; rig: GlbHumanoidRig }> {
+   await ensureMeshoptReady();
+@@ -153,7 +186,9 @@
+     loader.setMeshoptDecoder(MeshoptDecoder);
+   }
+ 
+-  const gltf = await loader.loadAsync(url);
++  const gltf = options?.embeddedOnly
++    ? await loader.parseAsync(await readPlazaGlb(url), "")
++    : await loader.loadAsync(url);
+ 
+   if (options?.isCancelled?.()) {
+     disposeGlbObject(gltf.scene);
+--- a/src/keyboard3d.ts
++++ b/src/keyboard3d.ts
+@@ -2283,14 +2283,14 @@
+     this.mouseLabelLMat.needsUpdate = true;
+     this.mouseLabelRMat.needsUpdate = true;
+ 
+-    const U = layoutId === '108' ? 0.122 : layoutId === '98' ? 0.134 : 0.150;
++    const U = layoutId === '108' ? 0.122 : (layoutId === '98' || layoutId === '87') ? 0.134 : 0.150;
+     const CAP = U * (mac ? 0.92 : 0.87);
+     const W = layout.totalUnits * U + 0.14;
+     const D = layout.totalRows * U + 0.14;
+     this.boardWidth = W;
+     this.boardMaxPawZ = (1.55 - layout.totalRows * 0.5) * U;
+     this.boardH = mac ? 0.042 : 0.112;
+-    this.capH = mac ? 0.016 : layoutId === '108' ? 0.048 : layoutId === '98' ? 0.052 : 0.056;
++    this.capH = mac ? 0.016 : layoutId === '108' ? 0.048 : (layoutId === '98' || layoutId === '87') ? 0.052 : 0.056;
+ 
+     this.boardGroup.position.set(0.24, 0.015, 1.08);
+     this.padHome
+@@ -2298,12 +2298,12 @@
+       .applyQuaternion(this.boardGroup.quaternion)
+       .add(this.boardGroup.position);
+     this.mouseHome.set(
+-      layoutId === '108' ? -1.42 : layoutId === '98' ? -1.33 : -1.16,
++      layoutId === '108' ? -1.42 : (layoutId === '98' || layoutId === '87') ? -1.33 : -1.16,
+       0.015,
+       layoutId === '98' ? 0.60 : 0.62,
+     );
+     this.tabletHome.set(
+-      layoutId === '108' ? -1.56 : layoutId === '98' ? -1.42 : -1.26,
++      layoutId === '108' ? -1.56 : (layoutId === '98' || layoutId === '87') ? -1.42 : -1.26,
+       0.015,
+       1.03,
+     );
+@@ -2677,12 +2677,12 @@
+       let tintDirty = false;
+       const baseY = this.boardH + 0.008;
+       const kDownDepth = approach(62, dt);
+-      const kUpDepth = approach(24, dt);
++      const kUpDepth = approach(36, dt);
+       const kDownGlow = approach(44, dt);
+       const kUpGlow = approach(6.5, dt);
+ 
+       for (const k of this.activeKeys) {
+-        const targetDepth = k.down ? Math.min(0.032, this.capH * 0.7) : 0;
++        const targetDepth = k.down ? Math.min(0.055, this.capH * 0.9) : 0;
+         k.depth += (targetDepth - k.depth) * (k.down ? kDownDepth : kUpDepth);
+         k.glow += ((k.down ? 1 : 0) - k.glow) * (k.down ? kDownGlow : kUpGlow);
+ 
+--- a/src/keyboardLayout.ts
++++ b/src/keyboardLayout.ts
+@@ -1,9 +1,9 @@
+ import { MACBOOK_LAYOUT } from './macbookLayout';
+ 
+-export type KeyboardLayoutId = '65' | '98' | '108' | 'macbook';
++export type KeyboardLayoutId = '65' | '87' | '98' | '108' | 'macbook';
+ 
+ export function isKeyboardLayoutId(raw: unknown): raw is KeyboardLayoutId {
+-  return raw === '65' || raw === '98' || raw === '108' || raw === 'macbook';
++  return raw === '65' || raw === '87' || raw === '98' || raw === '108' || raw === 'macbook';
+ }
+ 
+ export function normalizeKeyboardLayout(raw: unknown): KeyboardLayoutId {
+@@ -401,6 +401,12 @@
+   { id: 'np_dot', label: '.', bubble: 'Num.', row: 5, rowY: 5.25, uStart: NUM98_X + 2, uWidth: 1, vkCodes: [0x6e] },
+ ];
+ 
++// ANSI TKL retains the full-size main, F, navigation and inverted-T arrow
++// clusters. The 17 numpad keys and four utility keys all start at NUM_X.
++export const KEYBOARD_KEYS_87: KeySpec[] = KEYBOARD_KEYS_108
++  .filter(key => key.uStart < NUM_X)
++  .map(key => ({ ...key, vkCodes: [...key.vkCodes] }));
++
+ export const KEYBOARD_KEYS = KEYBOARD_KEYS_65;
+ 
+ export const KEYBOARD_LAYOUTS: Record<KeyboardLayoutId, KeyboardLayoutDef> = {
+@@ -409,6 +415,12 @@
+     totalUnits: 15,
+     totalRows: 5,
+     keys: KEYBOARD_KEYS_65,
++  },
++  '87': {
++    id: '87',
++    totalUnits: NAV_X + 3,
++    totalRows: 6.25,
++    keys: KEYBOARD_KEYS_87,
+   },
+   '98': {
+     id: '98',
+@@ -427,12 +439,13 @@
+ 
+ const vkLookups: Record<KeyboardLayoutId, Map<number, KeySpec>> = {
+   '65': new Map<number, KeySpec>(),
++  '87': new Map<number, KeySpec>(),
+   '98': new Map<number, KeySpec>(),
+   '108': new Map<number, KeySpec>(),
+   macbook: new Map<number, KeySpec>(),
+ };
+ 
+-for (const layoutId of ['65', '98', '108', 'macbook'] as const) {
++for (const layoutId of ['65', '87', '98', '108', 'macbook'] as const) {
+   for (const key of KEYBOARD_LAYOUTS[layoutId].keys) {
+     for (const vk of key.vkCodes) {
+       vkLookups[layoutId].set(vk, key);
+--- a/src/wardrobeAccessories.ts
++++ b/src/wardrobeAccessories.ts
+@@ -606,7 +606,7 @@
+   return g;
+ }
+ 
+-function buildNeckMeshGroup(id: string, color: string, accent: string, cr: number): THREE.Group {
++function buildNeckMeshGroup(id: string, color: string, accent: string, cr: number, bowScale = 1): THREE.Group {
+   const g = new THREE.Group();
+   const zScale = Z_SCALE_3D;
+ 
+@@ -634,6 +634,7 @@
+ 
+     const bow = new THREE.Group();
+     bow.position.set(0, -0.010, (cr + 0.036) * zScale);
++    bow.scale.setScalar(bowScale);
+     for (const s of [-1, 1] as const) {
+       const wing = new THREE.Mesh(new THREE.ConeGeometry(0.090, 0.17, 14), mainMat);
+       wing.rotation.z = (s * Math.PI) / 2;
+@@ -1052,7 +1053,10 @@
+     const bellySwell = raw.bend?.bellySwell ?? 0;
+ 
+     // Gentle downward slide when head pitches forward so collar stays snugly in the neck crease
+-    const y0 = collarY - 0.16 * clampNum(pitch + 0.06, 0, 0.45);
++    const nt = getSlotTransform(this.currentLoadout, 'neck');
++    const isBuiltIn = !this.currentLoadout.customSlotAccessories?.neck?.dataUrl;
++    // Fit the strap at the authored height before applying the body deformation.
++    const y0 = collarY - 0.16 * clampNum(pitch + 0.06, 0, 0.45) + (isBuiltIn ? nt.y * 0.28 : 0);
+     const headW = smoothstepNum(1.14, 1.44, y0);
+     const sSpine = smoothstepNum(0.14, 1.75, y0);
+     const wTorso = Math.pow(Math.max(0, sSpine), 1.45);
+@@ -1087,10 +1091,14 @@
+     const liveR = typeof raw.radiusAtY === 'function' ? raw.radiusAtY(y0) : baseR;
+     const swell = 1 + bellySwell * smoothstepNum(1.30, 0.65, y0) * smoothstepNum(0.0, 0.25, y0);
+     const s = (liveR / Math.max(0.05, baseR)) * swell;
+-    const nt = getSlotTransform(this.currentLoadout, 'neck');
+     this.neckGroup.position.x += nt.x * 0.30;
+-    this.neckGroup.position.y += nt.y * 0.28;
+-    this.neckGroup.scale.set(s * nt.scale, nt.scale, s * nt.scale);
++    if (isBuiltIn) {
++      // Scale the bow around its mount so a smaller bow cannot shrink the strap into the body.
++      this.neckGroup.scale.set(s, 1, s);
++    } else {
++      this.neckGroup.position.y += nt.y * 0.28;
++      this.neckGroup.scale.set(s * nt.scale, nt.scale, s * nt.scale);
++    }
+     this.neckGroup.updateMatrixWorld(true);
+   }
+ 
+@@ -1354,7 +1362,7 @@
+     }
+ 
+     // 4) Neckwear (custom uploaded OR community Plaza accessory OR built-in 3D, GPU-synced via syncNeckTransform)
+-    this.engine.setCollar('none');
++    if (lo.neck || lo.communitySlotAccessories?.neck || lo.customSlotAccessories?.neck) this.engine.setCollar('none');
+     if (allowSlot('neck')) {
+       const customNeck = lo.customSlotAccessories?.neck;
+       const communityNeck = lo.communitySlotAccessories?.neck;
+@@ -1401,7 +1409,7 @@
+ 
+   private buildNeck(id: string, color: string, accent: string): void {
+     const { r: cr } = this.getCollarMetrics();
+-    const g = buildNeckMeshGroup(id, color, accent, cr);
++    const g = buildNeckMeshGroup(id, color, accent, cr, getSlotTransform(this.currentLoadout, 'neck').scale);
+     this.neckGroup.add(g);
+   }
+ 
+--- a/src/wardrobeParts2d.ts
++++ b/src/wardrobeParts2d.ts
+@@ -513,7 +513,7 @@
+ const MAX_PART_IMG_CACHE = 24;
+ const partImgCache = new Map<string, HTMLImageElement>();
+ 
+-function getPartImg(dataUrl: string | undefined, onLoaded?: () => void): HTMLImageElement | null {
++export function getPartImg(dataUrl: string | undefined, onLoaded?: () => void): HTMLImageElement | null {
+   if (!dataUrl) return null;
+   let img = partImgCache.get(dataUrl);
+   if (img) {
+--- a/src/naiwaDeskGlbDev.ts
++++ b/src/naiwaDeskGlbDev.ts
+@@ -3343,11 +3343,12 @@
+       this.onTapZone('body');
+     }
+ 
+-    // Track whether viewer-left hand returned to mouse vs both hands on keyboard
++    // Track whether the configured mouse hand returned to the mouse.
+     if (state.privacyAmt <= 0.08) {
+-      if (state.leftPawMode === 'mouse' || state.mouseLeftDown || state.mouseRightDown) {
++      const mousePawMode = state.mouseOnLeft === false ? state.rightPawMode : state.leftPawMode;
++      if (mousePawMode === 'mouse' || state.mouseLeftDown || state.mouseRightDown) {
+         this.bothHandsOnKeys = false;
+-      } else if (state.leftPawMode === 'key') {
++      } else if (mousePawMode === 'key') {
+         this.bothHandsOnKeys = true;
+       }
+     }
+@@ -3666,7 +3667,8 @@
+     const privacyActive = state.privacyAmt > 0.08;
+     const typing = !privacyActive && !this.palmStanceActive && peekAmt < 0.15 && mode === 'key' && Boolean(keyId);
+     const mousing =
+-      isLeftViewer &&
++      isLeftViewer === (state.mouseOnLeft !== false) &&
++      mode !== 'gamepad' &&
+       peekAmt < 0.15 &&
+       (this.palmStanceActive || (!privacyActive && mode === 'mouse') || (!this.bothHandsOnKeys && mode !== 'key'));
+     const digits = controller.digits;

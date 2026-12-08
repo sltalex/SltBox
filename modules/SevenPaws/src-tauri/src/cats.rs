@@ -70,6 +70,8 @@ pub struct CustomCat {
     pub spots: Vec<CatSpot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kuro: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plaza: Option<serde_json::Value>,
 }
 
 impl Default for CustomCat {
@@ -85,6 +87,7 @@ impl Default for CustomCat {
             pattern: "bicolor".to_string(),
             spots: Vec::new(),
             kuro: None,
+            plaza: None,
         }
     }
 }
@@ -140,6 +143,9 @@ impl CustomCat {
             self.pattern = fallback.pattern;
         }
         self.kuro = self.kuro.take().and_then(normalize_kuro);
+        if self.plaza.as_ref().is_some_and(|value| !value.is_object() || value.to_string().len() > 4 * 1024 * 1024) {
+            self.plaza = None;
+        }
         self.spots.truncate(MAX_SPOTS);
         for spot in &mut self.spots {
             spot.normalize();
