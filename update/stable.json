@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026120701",
-  "releaseDate": "2026-12-07",
+  "version": "2026120801",
+  "releaseDate": "2026-12-08",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120701/SltBox_Setup_2026120701_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120701_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120801/SltBox_Setup_2026120801_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120801_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "ea2de1b20936199ef6747467e0912207e2d2c0862004e90de11ef776b81dd9af",
-  "size": 178053289,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120701",
+  "sha256": "1f6e1a9f2e6babf086df40c4b4f5e7c8a977755f661e096141d2b6f3e4b659a3",
+  "size": 186274899,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120801",
   "summary": {
-    "zh-CN": "SltBox 2026120701：新增桌面寻宝与串门返程宝箱，丰富喵咪和种树特效，采用自动补齐环境的联网安装包。",
-    "en-US": "SltBox 2026120701: desktop treasure, visit-return chests, richer cat and tree effects, and an online installer that automatically installs missing dependencies."
+    "zh-CN": "升级喵咪外观和广场皮肤，灰测账号可体验钓鱼与织帽，并修复猫咪同步、桌面寻宝右键和种树天气缩放。",
+    "en-US": "Updated cat appearance and community skins, early access to fishing and knitting, and fixes for pet sync, desktop treasure and tree weather."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026120701 更新说明\n\n本次更新新增「桌面寻宝」，丰富喵咪和种树格子的像素特效，并优化特效装备、摘果响应与安装体验。\n\n## 新增桌面寻宝\n\n- 喵咪达到 **7 级**后自动解锁，无需购买或装备。\n- 每隔 **20 分钟**有 **50% 概率**在任务栏上方的桌面底部出现一个随机宝物。\n- 星星、金币、宝石、水晶碎片分别奖励 **5、10、15、20 金币**，计入 Box 账户金币余额。\n- 宝物尺寸小巧，位置随机错落，可累积保留；出现后 **3 小时**未领取会自动消失。\n- 点击立即播放收集特效，后台完成金币结算，重复点击或多设备领取不会重复发放。\n- 宝物仅在桌面层显示，办公和游戏窗口可覆盖，不抢焦点；空白区域鼠标穿透。\n- 修复鼠标移开宝物后，桌面底部出现整排黑色背景的问题。\n- 新增串门返程宝箱：主动回家、主人结束来访或串门自然结束后，外出的猫咪获得一只宝箱，以闭合状态显示在桌面宝物区域。\n- 点击宝箱播放箱盖打开、金币和宝石飞出的动画，随机获得 **10–30 金币**；每次串门只发一只，重复开箱不会重复奖励。返程宝箱无需达到 7 级，**3 小时**未打开会消失。\n\n## 喵咪特效与串门\n\n- 右击猫咪直接打开 Box 的猫咪设置页；在该页点击「猫咪外观设置」，弹出外观编辑窗口，集中调整毛色、五官、体型和配饰。重复打开保留未保存的外观草稿。\n- 金币商店新增蝙蝠、小鸟、蝴蝶、水母和史莱姆，**每只 500 金币**，可购买多只，每种最多拥有 99 只。\n- 支持同时装备多种动物、自定义各自数量，并增加独立「卸下」按钮；数量输入框缩为两位数宽度。\n- 小鸟、蝙蝠和蝴蝶在猫咪身后往返飞动，小鸟随移动方向转身；水母保留自然收缩、舒张与触须摆动，缓慢向上游动。\n- 史莱姆在键盘旁、鼠标的另一侧弹跳；动物的位置和动画相位随机，串门时随猫咪一同展示。\n- 新增 **1000 金币**的「鼠标重击」商品，在猫咪手上的鼠标处播放冲击特效；特效宽高放大为初版的 **2 倍**，更清楚地展示冲击波与粒子，可与击键火花及动物特效同时开启。\n- 外出串门增加时停特效，来访增加魔法出现特效；播放到一半时切换猫咪显隐，特效放大以覆盖猫咪身体。\n\n## 种树格子\n\n- 更新雨雪、夜间萤火虫和流星、晴天落叶与樱花等天气特效。\n- 晴天恢复树上方原来的太阳，移除阳光光束；阴天、多云保留原版云层。\n- 草地增加青蛙，夜间出现幽灵，并偶尔有蝴蝶飞过。\n- 点击收藏动物立即播放羽毛特效，点击摘果立即播放金币特效，无需等待网络返回。\n- 支持连续点击不同果实，前端立即响应，后台按顺序提交收获；失败后恢复可领取状态，避免重复提交。\n- 2D 和 3D 视图均保留对应天气与收集效果。\n\n## 安装体验\n\n- 联网安装包自动检测并下载安装缺少的运行组件，校验 Microsoft 数字签名，减少手动安装步骤。\n- 修复部分 Windows 10 电脑已安装 Windows App Runtime、仍提示运行环境不可用的问题，安装后再次检查实际启动能力。\n- 主程序和更新器继续使用 Native AOT；联网安装包按需下载依赖，不再内置整套运行环境。\n\n适用于 Windows 10 21H2（19044）及以上 x64 系统。缺少运行环境时需要联网，安装器自动下载并安装；已有环境直接复用。本次提供 x64 安装包，ARM64 和 Windows 11 目标环境未进行实机验收。\n",
-    "en-US": "Adds level-seven desktop treasure and visit-return reward chests, configurable companion critters, mouse impact and visit effects. Improves cat appearance navigation and responsive tree harvesting. Native AOT x64 installer automatically downloads missing .NET Desktop Runtime, Windows App Runtime and WebView2. Windows App Runtime is verified through the real bootstrap under the original interactive user. Windows 10 x64 installation was user-tested with this method; ARM64 and Windows 11 were not tested in this release."
+    "zh-CN": "# SltBox 2026120801 更新说明\n\n本次更新升级了喵咪的外观和广场皮肤兼容性，修复猫咪同步中断、桌面寻宝右键穿透和种树格子天气宽度问题。钓鱼和织帽先向灰测账号开放。\n\n## 喵咪外观与广场皮肤\n\n- 采用 KuroCat 5.2.2 的前端渲染，更新 3D 小猫的前腿、肩部衔接和鼠标动作。广场的 2D 图层角色、程序化 3D 模型和 GLB 角色支持相应的握鼠标动作。\n- 「猫咪外观设置 → 毛色花纹 → 3D 绒毛」支持调整绒毛强度、厚度、银色光泽、暗纹、胸腹霜色和爪尖颜色，可实时预览或一键恢复官方默认。\n- 修复广场布偶皮肤导入后脸颊尖毛与颈部围毛缺失的问题。已经导入的皮肤可在「五官体型 → 脸型」中补选「布偶脸（脸颊尖毛、颈部围毛）」。\n- 支持导入适用的 Q 版角色和主题键鼠。可用 KCA 饰品码导入独立饰品，在外观设置里佩戴、取下或调整位置和大小。\n\n## 猫咪设置与桌面玩法\n\n- 右击小猫直接打开 Box 的猫咪设置。灰测账号可展开默认收起的「桌面玩法（钓鱼、织帽）」，管理钓鱼模式、装备、猫条库存和收获图鉴。\n- 钓鱼支持 2D 和 3D，自动织帽支持 3D。玩法进度按 Box 账号保存在本机。\n- 猫咪状态写入遇到文件占用时会自动重试。同步暂时中断时，设置页会提示正在重试，文件释放后可自动恢复，无需关闭再开启猫咪。\n\n## 桌面寻宝\n\n- 在宝物或透明区域点击右键时，打开 Windows 桌面菜单。左键点击宝物或宝箱即可领取，拖离宝物会取消领取。\n\n## 种树格子与更新提示\n\n- 2D 和 3D 的天气效果会随种树格子横向缩放。拉宽 2D 格子时，雨幕铺到两侧，树的尺寸和天气层高度保持稳定。3D 的云层会随视口重新分布。\n- 更新提示可展开查看摘要，并打开完整更新说明。\n\n## 待服务端上线\n\n- 串门返程宝箱将改为满 10 分钟自动回家时发放。提前手动回家或主人提前结束来访时均无宝箱。\n- 新增绒毛参数和布偶脸型的账号云同步需要服务端更新，本机外观保存可直接使用。\n",
+    "en-US": "Updates KuroCat rendering and adds fur settings, community skin and accessory compatibility. Fishing and knitting are available to eligible preview accounts. Improves pet sync recovery, desktop treasure mouse handling, and responsive tree weather. Visit chest rule changes and cloud sync for new fur and face settings still require server deployment."
   }
 }
