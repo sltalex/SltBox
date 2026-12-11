@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026120801",
-  "releaseDate": "2026-12-08",
+  "version": "2026121101",
+  "releaseDate": "2026-12-11",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026120801/SltBox_Setup_2026120801_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026120801_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026121101/SltBox_Setup_2026121101_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026121101_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "1f6e1a9f2e6babf086df40c4b4f5e7c8a977755f661e096141d2b6f3e4b659a3",
-  "size": 186274899,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026120801",
+  "sha256": "8bee4382509d6a5201bfc86589c7fd5085a1813c127fc9464aa54596271d91d9",
+  "size": 192009822,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026121101",
   "summary": {
-    "zh-CN": "升级喵咪外观和广场皮肤，灰测账号可体验钓鱼与织帽，并修复猫咪同步、桌面寻宝右键和种树天气缩放。",
-    "en-US": "Updated cat appearance and community skins, early access to fishing and knitting, and fixes for pet sync, desktop treasure and tree weather."
+    "zh-CN": "新增喵咪喝水提醒、饰品衣橱和透明截图，改进广场皮肤动作与桌面寻宝动画。",
+    "en-US": "Adds cat hydration reminders, an accessory wardrobe and transparent PNG export, and improves community skin animations and desktop treasure."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026120801 更新说明\n\n本次更新升级了喵咪的外观和广场皮肤兼容性，修复猫咪同步中断、桌面寻宝右键穿透和种树格子天气宽度问题。钓鱼和织帽先向灰测账号开放。\n\n## 喵咪外观与广场皮肤\n\n- 采用 KuroCat 5.2.2 的前端渲染，更新 3D 小猫的前腿、肩部衔接和鼠标动作。广场的 2D 图层角色、程序化 3D 模型和 GLB 角色支持相应的握鼠标动作。\n- 「猫咪外观设置 → 毛色花纹 → 3D 绒毛」支持调整绒毛强度、厚度、银色光泽、暗纹、胸腹霜色和爪尖颜色，可实时预览或一键恢复官方默认。\n- 修复广场布偶皮肤导入后脸颊尖毛与颈部围毛缺失的问题。已经导入的皮肤可在「五官体型 → 脸型」中补选「布偶脸（脸颊尖毛、颈部围毛）」。\n- 支持导入适用的 Q 版角色和主题键鼠。可用 KCA 饰品码导入独立饰品，在外观设置里佩戴、取下或调整位置和大小。\n\n## 猫咪设置与桌面玩法\n\n- 右击小猫直接打开 Box 的猫咪设置。灰测账号可展开默认收起的「桌面玩法（钓鱼、织帽）」，管理钓鱼模式、装备、猫条库存和收获图鉴。\n- 钓鱼支持 2D 和 3D，自动织帽支持 3D。玩法进度按 Box 账号保存在本机。\n- 猫咪状态写入遇到文件占用时会自动重试。同步暂时中断时，设置页会提示正在重试，文件释放后可自动恢复，无需关闭再开启猫咪。\n\n## 桌面寻宝\n\n- 在宝物或透明区域点击右键时，打开 Windows 桌面菜单。左键点击宝物或宝箱即可领取，拖离宝物会取消领取。\n\n## 种树格子与更新提示\n\n- 2D 和 3D 的天气效果会随种树格子横向缩放。拉宽 2D 格子时，雨幕铺到两侧，树的尺寸和天气层高度保持稳定。3D 的云层会随视口重新分布。\n- 更新提示可展开查看摘要，并打开完整更新说明。\n\n## 待服务端上线\n\n- 串门返程宝箱将改为满 10 分钟自动回家时发放。提前手动回家或主人提前结束来访时均无宝箱。\n- 新增绒毛参数和布偶脸型的账号云同步需要服务端更新，本机外观保存可直接使用。\n",
-    "en-US": "Updates KuroCat rendering and adds fur settings, community skin and accessory compatibility. Fishing and knitting are available to eligible preview accounts. Improves pet sync recovery, desktop treasure mouse handling, and responsive tree weather. Visit chest rule changes and cloud sync for new fur and face settings still require server deployment."
+    "zh-CN": "# SltBox 2026121101 更新说明\n\n这次更新加入喵咪喝水提醒、饰品衣橱和透明截图，并改进广场皮肤的动作与桌面寻宝的显示。\n\n## 喵咪喝水提醒\n\n- 在 Box 的「喵咪」设置中打开「喝水提醒」，设置每日目标、提醒间隔和时段。关闭卡片后，桌面提醒仍可继续。\n- 可记录饮水量、补记、编辑和删除记录，查看每日进度和历史，并按日期查询、导出 CSV。\n- 登录后可同步饮水记录，并使用互相提醒、喝水回执和「一起喝水」小组。互相提醒可在设置中关闭。\n\n## 喵咪外观与广场\n\n- 外观设置新增「饰品衣橱」，可管理导入的社区饰品。皮肤广场支持浏览和预览。\n- 2D 和 3D 外观预览均可保存或复制透明 PNG。\n- 纳入 KuroCat 5.2.3 的部分渲染修复，改善广场角色敲键、握鼠标时手臂和手爪的衔接，兼容新版程序化 3D 皮肤的细长部件。\n- 上一版灰测的钓鱼与织帽入口已从本版移除。\n\n## 桌面寻宝\n\n- 桌面寻宝改用 Windows 原生透明绘制，解决桌面底部偶发黑底的问题。收集特效和开箱动画会对齐被点击的宝物。\n\n提供 Windows x64 联网安装包，缺少的运行组件由安装器按需下载并验证。\n",
+    "en-US": "Set a hydration goal and reminder schedule, record drinks, and use the hydration ledger. The cat appearance editor adds an accessory wardrobe, community previews and transparent PNG export. Selected KuroCat 5.2.3 rendering fixes improve community skins. Desktop treasure uses native transparency and aligns collection animations with the item. The fishing and knitting preview entries have been removed."
   }
 }
