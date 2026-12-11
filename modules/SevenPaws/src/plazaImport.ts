@@ -140,6 +140,32 @@ async function loadParts(pack: Record<string, unknown>): Promise<Record<string, 
   return result;
 }
 
+async function loadCustomAccessories(value: unknown) {
+  const loadout = asRecord(value);
+  if (!loadout) return value;
+  const slots = asRecord(loadout.customSlotAccessories);
+  const signal = AbortSignal.timeout(15000);
+  const downloads = new Map<string, Promise<string | undefined>>();
+  async function load(item: unknown) {
+    const record = asRecord(item);
+    if (!record || isPartImage(record.dataUrl)) return item;
+    const ref = asset({ ...record, url: record.url ?? record.dataUrl });
+    if (!ref?.url) return item;
+    const download = downloads.get(ref.url) ?? readPart(ref.url, signal).catch(() => undefined);
+    downloads.set(ref.url, download);
+    const dataUrl = await download;
+    return dataUrl ? { ...record, dataUrl } : item;
+  }
+  const customSlotAccessories = { ...slots };
+  const [, customSticker] = await Promise.all([
+    Promise.all((['headTop','face','neck','headset'] as const).map(async slot => {
+      if (slots?.[slot]) customSlotAccessories[slot] = await load(slots[slot]);
+    })),
+    load(loadout.customSticker),
+  ]);
+  return { ...loadout, customSlotAccessories, customSticker };
+}
+
 function convertSpot(value: unknown): CatSpot | undefined {
   const spot = asRecord(value);
   if (!spot || (spot.part !== 'head' && spot.part !== 'body')) return;
@@ -168,8 +194,8 @@ export async function importPlazaAppearance(input: string): Promise<{ cat: Custo
     throw new Error('无法识别这个版本的 KuroCat 皮肤包。');
   }
   const skin = asRecord(pack.skin) ?? {};
-  const parts = await loadParts(pack);
-  const rawExtras = { ...pack, ...parts, fur:skin };
+  const [parts, loadedAccessories] = await Promise.all([loadParts(pack), loadCustomAccessories(pack.accessories)]);
+  const rawExtras = { ...pack, ...parts, accessories:loadedAccessories, fur:skin };
   if (new TextEncoder().encode(JSON.stringify(parts)).length > localPlazaLimit)
     throw new Error('这套服装贴图超过本机容量。');
   const extras = normalizePlazaExtras(rawExtras);

@@ -1,0 +1,1056 @@
+diff --git a/src/catEngine.ts b/src/catEngine.ts
+index fe4da72..3e9ea13 100644
+--- a/src/catEngine.ts
++++ b/src/catEngine.ts
+@@ -6387,6 +6387,8 @@ export class KuroCatEngine {
+     this.boxParts = parts ? { parts, skin } : undefined;
+     if (parts) for (const part of Object.values(parts)) getPartImg(part.croppedDataUrl, () => this.wakeAction());
+   }
++  public readonly boxWakeAccessoryRendering = () => this.wakeAction();
++
+   public boxSetPlaza(sprite: Sprite2DSpec | undefined, accessories: AccessoryLoadout | undefined): void {
+     this.boxPlazaAccessories = accessories;
+     this.setPlazaSprite2D(sprite ?? null);
+diff --git a/src/plazaCharacter3d.ts b/src/plazaCharacter3d.ts
+index d599969..5f880cc 100644
+--- a/src/plazaCharacter3d.ts
++++ b/src/plazaCharacter3d.ts
+@@ -21,7 +21,7 @@ export type PlazaCharacter3DInput =
+   | { kind: 'procedural_3d'; id: string; procedural3d: Procedural3DSpec }
+   | { kind: 'glb_3d'; id: string; glb3d: Glb3DSpec };
+ 
+-const MOUNT_PIVOTS: Record<ProceduralMount, [number, number, number]> = {
++const DEFAULT_MOUNT_PIVOTS: Record<ProceduralMount, [number, number, number]> = {
+   body: [0, 0, 0],
+   head: [0, 1.05, 0],
+   leftArm: [-0.45, 0.72, 0.1],
+@@ -30,6 +30,8 @@ const MOUNT_PIVOTS: Record<ProceduralMount, [number, number, number]> = {
+   prop: [0, 0, 0],
+ };
+ 
++const IDENTITY_QUAT = new THREE.Quaternion();
++
+ function clampNum(v: number, lo: number, hi: number): number {
+   return Math.max(lo, Math.min(hi, v));
+ }
+@@ -60,6 +62,82 @@ function createPrimitiveGeometry(shape: ProceduralShape): THREE.BufferGeometry {
+   }
+ }
+ 
++function getLocalHalfExtents(shape: ProceduralShape, scale: [number, number, number]): [number, number, number] {
++  const [sx, sy, sz] = scale;
++  if (shape === 'sphere' || shape === 'ellipsoid') return [sx, sy, sz];
++  if (shape === 'capsule') return [sx * 0.35, sy * 0.575, sz * 0.35];
++  if (shape === 'torus') return [sx * 0.66, sy * 0.66, sz * 0.16];
++  return [sx * 0.5, sy * 0.5, sz * 0.5];
++}
++
++function resolvePrimitiveTransform(
++  prim: Procedural3DSpec['primitives'][number],
++): { pos: [number, number, number]; rot?: [number, number, number]; scale: [number, number, number] } {
++  if (Array.isArray(prim.from) && prim.from.length === 3 && Array.isArray(prim.to) && prim.to.length === 3) {
++    const ax = Number(prim.from[0]) || 0;
++    const ay = Number(prim.from[1]) || 0;
++    const az = Number(prim.from[2]) || 0;
++    const bx = Number(prim.to[0]) || 0;
++    const by = Number(prim.to[1]) || 0;
++    const bz = Number(prim.to[2]) || 0;
++    const dx = bx - ax;
++    const dy = by - ay;
++    const dz = bz - az;
++    const len = Math.max(0.02, Math.hypot(dx, dy, dz));
++    const ux = dx / len;
++    const uy = dy / len;
++    const uz = dz / len;
++    const r = clampNum(typeof prim.radius === 'number' ? prim.radius : 0.085, 0.015, 0.6);
++    const rz = -Math.asin(clampNum(ux, -1, 1));
++    const rx = Math.atan2(uz, uy);
++    let sx: number;
++    let sy: number;
++    let sz: number;
++    if (prim.shape === 'cylinder') {
++      sx = r * 2;
++      sz = r * 2;
++      sy = len;
++    } else if (prim.shape === 'ellipsoid' || prim.shape === 'sphere') {
++      sx = r;
++      sz = r;
++      sy = len * 0.5 + r * 0.65;
++    } else {
++      sx = r / 0.35;
++      sz = r / 0.35;
++      sy = (len + r * 1.3) / 1.15;
++    }
++    return {
++      pos: [(ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5],
++      rot: [rx, 0, rz],
++      scale: [clampNum(sx, 0.02, 4), clampNum(sy, 0.02, 4), clampNum(sz, 0.02, 4)],
++    };
++  }
++  const pos = prim.pos || [0, 0, 0];
++  const sc = prim.scale || [0.3, 0.3, 0.3];
++  return {
++    pos: [Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0],
++    rot: prim.rot
++      ? [Number(prim.rot[0]) || 0, Number(prim.rot[1]) || 0, Number(prim.rot[2]) || 0]
++      : undefined,
++    scale: [
++      clampNum(Number(sc[0]) || 0.3, 0.01, 4),
++      clampNum(Number(sc[1]) || 0.3, 0.01, 4),
++      clampNum(Number(sc[2]) || 0.3, 0.01, 4),
++    ],
++  };
++}
++
++function pointToBoxesDistance(pt: THREE.Vector3, boxes: THREE.Box3[]): number {
++  if (boxes.length === 0) return 0;
++  let best = Infinity;
++  for (let i = 0; i < boxes.length; i++) {
++    const d = boxes[i].distanceToPoint(pt);
++    if (d < best) best = d;
++    if (best === 0) return 0;
++  }
++  return best;
++}
++
+ function parseHexColor(hex: string | undefined, fallback: number): THREE.Color {
+   try {
+     return new THREE.Color(hex || fallback);
+@@ -70,8 +148,8 @@ function parseHexColor(hex: string | undefined, fallback: number): THREE.Color {
+ 
+ /**
+  * Desktop Three.js adapter for Skin Plaza `kind: "procedural_3d"` characters.
+- * Uses the exact unit-primitive geometry & mount hierarchy from Skin Plaza so models
+- * match preview proportions 1:1 while interacting with KuroCat's real 3D mechanical keyboard & mouse.
++ * Auto-locks true anatomical neck/shoulder/tail pivots and drives zero-detachment
++ * shoulder rotations across typing, left-hand mouse grip, and AI thinking poses.
+  */
+ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+   public readonly id: string;
+@@ -80,15 +158,20 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+   private readonly lights: ScopedAnimeLights;
+   private readonly charGroup = new THREE.Group();
+   private readonly mounts: Record<ProceduralMount, THREE.Group>;
++  private readonly pivots: Record<ProceduralMount, THREE.Vector3>;
+   private readonly geometries: THREE.BufferGeometry[] = [];
+   private readonly materials: THREE.Material[] = [];
+ 
+   private visible = false;
+   private disposed = false;
+ 
+-  // Measured rest hand-tip position in charGroup space (for accurate mouse reach)
+-  private readonly rightRestTip = new THREE.Vector3(0.45, 0.38, 0.34);
+-  private readonly leftRestTip = new THREE.Vector3(-0.45, 0.38, 0.34);
++  // Measured rest hand-tip & arm vector in charGroup space (for zero-detachment aim mouse reach)
++  private readonly leftRestTip = new THREE.Vector3(-0.42, 0.36, 0.68);
++  private readonly restLeftArmDir = new THREE.Vector3(0, -0.5, 0.866).normalize();
++  private restLeftArmLen = 0.58;
++  private readonly rightRestTip = new THREE.Vector3(0.42, 0.36, 0.68);
++  private readonly restRightArmDir = new THREE.Vector3(0, -0.5, 0.866).normalize();
++  private restRightArmLen = 0.58;
+ 
+   // Strictly phase-accumulated clocks (zero elapsed * dynamicFreq glitches)
+   private breathPhase = 0;
+@@ -103,11 +186,18 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+   private mouseBlend = 0;
+   private mousePress = 0;
+   private mouseTargetLocal = new THREE.Vector3(-1.26, 0.14, 0.7);
+-  private leftKeyX = 0;
+-  private rightKeyX = 0;
++  private leftKeyYaw = 0;
++  private rightKeyYaw = 0;
+   private thinkAmt = 0;
+ 
+   private readonly tmpLocal = new THREE.Vector3();
++  private readonly tmpAimVec = new THREE.Vector3();
++  private readonly tmpAimDir = new THREE.Vector3();
++  private readonly tmpTypeQuat = new THREE.Quaternion();
++  private readonly tmpMouseQuat = new THREE.Quaternion();
++  private readonly tmpPressQuat = new THREE.Quaternion();
++  private readonly tmpThinkQuat = new THREE.Quaternion();
++  private readonly tmpEuler = new THREE.Euler();
+ 
+   constructor(id: string, spec: Procedural3DSpec) {
+     this.id = id;
+@@ -119,38 +209,25 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+     this.root.add(this.lights.group);
+     this.root.add(this.charGroup);
+ 
+-    const mounts = {} as Record<ProceduralMount, THREE.Group>;
+-    (['body', 'head', 'leftArm', 'rightArm', 'tail', 'prop'] as ProceduralMount[]).forEach((m) => {
+-      const g = new THREE.Group();
+-      g.name = `mount_${m}`;
+-      const [px, py, pz] = MOUNT_PIVOTS[m];
+-      g.position.set(px, py, pz);
+-      mounts[m] = g;
+-      if (m === 'body' || m === 'prop') {
+-        this.charGroup.add(g);
+-      } else {
+-        mounts.body.add(g);
+-      }
+-    });
+-    this.mounts = mounts;
+-
+-    let rightTipSumX = 0;
+-    let rightTipMinY = Infinity;
+-    let rightTipMaxZ = -Infinity;
+-    let rightArmCount = 0;
+-    let leftTipSumX = 0;
+-    let leftTipMinY = Infinity;
+-    let leftTipMaxZ = -Infinity;
+-    let leftArmCount = 0;
++    type StagedPrim = {
++      mount: ProceduralMount;
++      mesh: THREE.Mesh;
++      pos: THREE.Vector3;
++      box: THREE.Box3;
++      anchors: THREE.Vector3[];
++    };
+ 
+     const geoCache = new Map<ProceduralShape, THREE.BufferGeometry>();
++    const staged: StagedPrim[] = [];
++
+     for (const prim of (spec.primitives || []).slice(0, 128)) {
+       const mountKey: ProceduralMount =
+-        prim.mount && mounts[prim.mount] ? prim.mount : 'body';
+-      const pivot = MOUNT_PIVOTS[mountKey];
++        prim.mount && DEFAULT_MOUNT_PIVOTS[prim.mount] ? prim.mount : 'body';
++      const tf = resolvePrimitiveTransform(prim);
+       let geo = geoCache.get(prim.shape);
+       if (!geo) {
+         geo = createPrimitiveGeometry(prim.shape);
++        geo.computeBoundingBox();
+         geoCache.set(prim.shape, geo);
+         this.geometries.push(geo);
+       }
+@@ -168,51 +245,164 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+       this.materials.push(mat);
+ 
+       const mesh = new THREE.Mesh(geo, mat);
+-      const pos = prim.pos || [0, 0, 0];
+-      const px = Number(pos[0]) || 0;
+-      const py = Number(pos[1]) || 0;
+-      const pz = Number(pos[2]) || 0;
+-      mesh.position.set(px - pivot[0], py - pivot[1], pz - pivot[2]);
+-      if (prim.rot) {
+-        mesh.rotation.set(
+-          Number(prim.rot[0]) || 0,
+-          Number(prim.rot[1]) || 0,
+-          Number(prim.rot[2]) || 0,
++      mesh.position.set(tf.pos[0], tf.pos[1], tf.pos[2]);
++      if (tf.rot) mesh.rotation.set(tf.rot[0], tf.rot[1], tf.rot[2]);
++      mesh.scale.set(tf.scale[0], tf.scale[1], tf.scale[2]);
++      mesh.updateMatrix();
++
++      const box = new THREE.Box3();
++      if (geo.boundingBox) box.copy(geo.boundingBox).applyMatrix4(mesh.matrix);
++
++      const posVec = new THREE.Vector3(tf.pos[0], tf.pos[1], tf.pos[2]);
++      const anchors: THREE.Vector3[] = [posVec.clone()];
++      const [hx, hy, hz] = getLocalHalfExtents(prim.shape, tf.scale);
++      const maxH = Math.max(hx, hy, hz);
++      const minH = Math.min(hx, hy, hz);
++      if (maxH > minH * 1.18) {
++        const inset = Math.min(minH * 0.75, maxH * 0.35);
++        const span = Math.max(0.01, maxH - inset);
++        const axis =
++          hy >= hx && hy >= hz
++            ? new THREE.Vector3(0, span, 0)
++            : hx >= hz
++              ? new THREE.Vector3(span, 0, 0)
++              : new THREE.Vector3(0, 0, span);
++        axis.applyQuaternion(mesh.quaternion);
++        anchors.push(posVec.clone().add(axis), posVec.clone().sub(axis));
++      }
++
++      staged.push({ mount: mountKey, mesh, pos: posVec, box, anchors });
++    }
++
++    const pivots: Record<ProceduralMount, THREE.Vector3> = {
++      body: new THREE.Vector3(...DEFAULT_MOUNT_PIVOTS.body),
++      head: new THREE.Vector3(...DEFAULT_MOUNT_PIVOTS.head),
++      leftArm: new THREE.Vector3(...DEFAULT_MOUNT_PIVOTS.leftArm),
++      rightArm: new THREE.Vector3(...DEFAULT_MOUNT_PIVOTS.rightArm),
++      tail: new THREE.Vector3(...DEFAULT_MOUNT_PIVOTS.tail),
++      prop: new THREE.Vector3(...DEFAULT_MOUNT_PIVOTS.prop),
++    };
++
++    const byMount: Record<ProceduralMount, StagedPrim[]> = {
++      body: [],
++      head: [],
++      leftArm: [],
++      rightArm: [],
++      tail: [],
++      prop: [],
++    };
++    for (const s of staged) byMount[s.mount].push(s);
++
++    const bodyBoxes = byMount.body.map((s) => s.box);
++    const bodyUnion = new THREE.Box3();
++    for (const b of bodyBoxes) bodyUnion.union(b);
++    const hasBody = !bodyUnion.isEmpty();
++
++    if (byMount.head.length > 0) {
++      const headUnion = new THREE.Box3();
++      for (const s of byMount.head) headUnion.union(s.box);
++      const headH = Math.max(0.05, headUnion.max.y - headUnion.min.y);
++      const cx = clampNum((headUnion.min.x + headUnion.max.x) * 0.5, -0.25, 0.25);
++      const cz = clampNum((headUnion.min.z + headUnion.max.z) * 0.5, -0.25, 0.35);
++      let neckY = headUnion.min.y + Math.min(0.14, headH * 0.22);
++      if (hasBody) {
++        neckY = clampNum(bodyUnion.max.y, headUnion.min.y, headUnion.min.y + Math.min(0.24, headH * 0.36));
++      }
++      pivots.head.set(cx, clampNum(neckY, 0.5, 1.65), cz);
++    }
++
++    for (const armMount of ['leftArm', 'rightArm'] as const) {
++      const list = byMount[armMount];
++      if (list.length === 0) continue;
++      let bestPt: THREE.Vector3 | null = null;
++      let bestScore = Infinity;
++      for (const s of list) {
++        for (const pt of s.anchors) {
++          const dBody = hasBody ? pointToBoxesDistance(pt, bodyBoxes) : 0;
++          const score = dBody * 3.0 + pt.z * 0.28 - pt.y * 0.16;
++          if (score < bestScore) {
++            bestScore = score;
++            bestPt = pt;
++          }
++        }
++      }
++      if (bestPt) {
++        pivots[armMount].set(
++          clampNum(bestPt.x, -1.2, 1.2),
++          clampNum(bestPt.y, 0.15, 1.6),
++          clampNum(bestPt.z, -0.8, 0.85),
++        );
++      }
++    }
++
++    if (byMount.tail.length > 0) {
++      let bestPt: THREE.Vector3 | null = null;
++      let bestScore = Infinity;
++      for (const s of byMount.tail) {
++        for (const pt of s.anchors) {
++          const dBody = hasBody ? pointToBoxesDistance(pt, bodyBoxes) : 0;
++          const score = dBody * 3.0 - pt.z * 0.35;
++          if (score < bestScore) {
++            bestScore = score;
++            bestPt = pt;
++          }
++        }
++      }
++      if (bestPt) {
++        pivots.tail.set(
++          clampNum(bestPt.x, -0.8, 0.8),
++          clampNum(bestPt.y, 0.05, 1.3),
++          clampNum(bestPt.z, -1.1, 0.5),
+         );
+       }
+-      const sc = prim.scale || [0.3, 0.3, 0.3];
+-      const sx = Math.max(0.01, Math.min(4, Number(sc[0]) || 0.3));
+-      const sy = Math.max(0.01, Math.min(4, Number(sc[1]) || 0.3));
+-      const sz = Math.max(0.01, Math.min(4, Number(sc[2]) || 0.3));
+-      mesh.scale.set(sx, sy, sz);
+-      mounts[mountKey].add(mesh);
+-
+-      if (mountKey === 'leftArm') {
+-        leftTipSumX += px;
+-        leftTipMinY = Math.min(leftTipMinY, py - sy * 0.45);
+-        leftTipMaxZ = Math.max(leftTipMaxZ, pz + sz * 0.45);
+-        leftArmCount += 1;
+-      } else if (mountKey === 'rightArm') {
+-        rightTipSumX += px;
+-        rightTipMinY = Math.min(rightTipMinY, py - sy * 0.45);
+-        rightTipMaxZ = Math.max(rightTipMaxZ, pz + sz * 0.45);
+-        rightArmCount += 1;
++    }
++    this.pivots = pivots;
++
++    const mounts = {} as Record<ProceduralMount, THREE.Group>;
++    (['body', 'head', 'leftArm', 'rightArm', 'tail', 'prop'] as ProceduralMount[]).forEach((m) => {
++      const g = new THREE.Group();
++      g.name = `mount_${m}`;
++      g.position.copy(pivots[m]);
++      mounts[m] = g;
++      if (m === 'body' || m === 'prop') {
++        this.charGroup.add(g);
++      } else {
++        mounts.body.add(g);
++      }
++    });
++    this.mounts = mounts;
++
++    const bestTips = { leftArm: new THREE.Vector3(0, Infinity, -Infinity), rightArm: new THREE.Vector3(0, Infinity, -Infinity) };
++    const tipCorner = new THREE.Vector3();
++
++    for (const s of staged) {
++      const pv = pivots[s.mount];
++      s.mesh.position.set(s.pos.x - pv.x, s.pos.y - pv.y, s.pos.z - pv.z);
++      mounts[s.mount].add(s.mesh);
++      if (s.mount === 'leftArm' || s.mount === 'rightArm') {
++        const best = bestTips[s.mount];
++        tipCorner.set(
++          (s.box.min.x + s.box.max.x) * 0.5,
++          s.box.min.y + (s.box.max.y - s.box.min.y) * 0.35,
++          s.box.max.z,
++        );
++        if (tipCorner.z > best.z + 0.04 || (Math.abs(tipCorner.z - best.z) <= 0.04 && tipCorner.y < best.y)) {
++          best.copy(tipCorner);
++        }
+       }
+     }
+ 
+-    if (rightArmCount > 0) {
+-      this.rightRestTip.set(
+-        clampNum(rightTipSumX / rightArmCount, 0.18, 0.85),
+-        clampNum(rightTipMinY, 0.14, 0.72),
+-        clampNum(rightTipMaxZ, 0.14, 0.65),
+-      );
++    if (Number.isFinite(bestTips.leftArm.z)) this.leftRestTip.copy(bestTips.leftArm);
++    if (Number.isFinite(bestTips.rightArm.z)) this.rightRestTip.copy(bestTips.rightArm);
++    const rightArmVec = this.rightRestTip.clone().sub(pivots.rightArm);
++    if (rightArmVec.length() > 0.12) {
++      this.restRightArmLen = clampNum(rightArmVec.length(), 0.28, 1.15);
++      this.restRightArmDir.copy(rightArmVec).normalize();
+     }
+-    if (leftArmCount > 0) {
+-      this.leftRestTip.set(
+-        clampNum(leftTipSumX / leftArmCount, -0.85, -0.18),
+-        clampNum(leftTipMinY, 0.14, 0.72),
+-        clampNum(leftTipMaxZ, 0.14, 0.65),
+-      );
++    const armVec = this.leftRestTip.clone().sub(pivots.leftArm);
++    if (armVec.length() > 0.12) {
++      this.restLeftArmLen = clampNum(armVec.length(), 0.28, 1.15);
++      this.restLeftArmDir.copy(armVec).normalize();
+     }
+   }
+ 
+@@ -284,7 +474,7 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+ 
+     if (isMousing) {
+       this.tmpLocal.copy(mouseWorld).sub(state.rootPos).multiplyScalar(invScale);
+-      this.tmpLocal.x = -side * clampNum(-side * this.tmpLocal.x, -1.65, -0.55);
++      this.tmpLocal.x = side * clampNum(side * this.tmpLocal.x, 0.55, 1.65);
+       this.tmpLocal.y = clampNum(this.tmpLocal.y, 0.06, 0.45);
+       this.tmpLocal.z = clampNum(this.tmpLocal.z, 0.35, 1.12);
+       this.mouseTargetLocal.lerp(this.tmpLocal, approach(18, dt));
+@@ -304,19 +494,19 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+     this.leftTap += (leftTarget - this.leftTap) * (leftTarget > this.leftTap ? rise : fall);
+     this.rightTap += (rightTarget - this.rightTap) * (rightTarget > this.rightTap ? rise : fall);
+ 
+-    // Gentle key X tracking so typing feels responsive across keyboard width
+-    let targetLeftKeyX = 0;
++    // Track keyboard columns via pure shoulder yaw (zero horizontal shoulder translation)
++    let targetLeftYaw = 0;
+     if (leftKeyActive) {
+       this.tmpLocal.copy(state.leftPawWorld).sub(state.rootPos).multiplyScalar(invScale);
+-      targetLeftKeyX = clampNum((this.tmpLocal.x - MOUNT_PIVOTS.leftArm[0]) * 0.28, -0.18, 0.22);
++      targetLeftYaw = clampNum((this.tmpLocal.x - this.pivots.leftArm.x) * 0.45, -0.26, 0.26);
+     }
+-    let targetRightKeyX = 0;
++    let targetRightYaw = 0;
+     if (rightKeyActive) {
+       this.tmpLocal.copy(state.rightPawWorld).sub(state.rootPos).multiplyScalar(invScale);
+-      targetRightKeyX = clampNum((this.tmpLocal.x - MOUNT_PIVOTS.rightArm[0]) * 0.28, -0.22, 0.18);
++      targetRightYaw = clampNum((this.tmpLocal.x - this.pivots.rightArm.x) * 0.45, -0.26, 0.26);
+     }
+-    this.leftKeyX += (targetLeftKeyX - this.leftKeyX) * approach(16, dt);
+-    this.rightKeyX += (targetRightKeyX - this.rightKeyX) * approach(16, dt);
++    this.leftKeyYaw += (targetLeftYaw - this.leftKeyYaw) * approach(16, dt);
++    this.rightKeyYaw += (targetRightYaw - this.rightKeyYaw) * approach(16, dt);
+ 
+     const mb = this.mouseBlend;
+     const thinkAllowed =
+@@ -329,12 +519,11 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+     this.thinkAmt = ta;
+     const restTip = mouseOnLeft ? this.leftRestTip : this.rightRestTip;
+     const dxTotal = -side * clampNum(-side * (this.mouseTargetLocal.x - restTip.x), -0.98, 0.1);
+-    const dyTotal = clampNum(this.mouseTargetLocal.y - restTip.y, -0.36, 0.14);
+-    const dzTotal = clampNum(this.mouseTargetLocal.z - restTip.z, -0.05, 0.56);
++    const dzTotal = clampNum(this.mouseTargetLocal.z - restTip.z, -0.1, 0.56);
+ 
+-    // Body shares ~36% of horizontal shift & subtly turns toward the desk mouse (-X)
+-    const bodyShiftX = dxTotal * 0.36 * mb;
+-    const bodyShiftZ = dzTotal * 0.20 * mb;
++    // Body scoots & turns naturally toward the desk mouse (-X) while shoulder sockets stay locked
++    const bodyShiftX = -side * clampNum(-side * dxTotal * 0.5, -0.46, 0.08) * mb;
++    const bodyShiftZ = clampNum(dzTotal * 0.24, -0.06, 0.16) * mb;
+ 
+     const breath = Math.sin(this.breathPhase) * 0.024 * (1 + state.sleepAmt * 0.4);
+     const sq = clampNum(state.squash * 0.06, -0.06, 0.09);
+@@ -351,18 +540,19 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+     );
+     this.charGroup.rotation.set(
+       mb * 0.035 + this.mousePress * 0.02,
+-      side * 0.14 * mb,
++      side * 0.18 * mb,
+       (this.rightTap - this.leftTap) * 0.045 +
+-        -side * mb * 0.065 +
++        -side * mb * 0.075 +
+         state.scruffSwing * 0.18 * Math.max(0.25, state.scruffAmt),
+     );
++    this.root.updateMatrixWorld(true);
+ 
+-    // Head tracks cursor & nods in sleep/pet states
++    // Head tracks cursor & nods around real neck pivot
+     const head = this.mounts.head;
+     head.position.set(
+-      MOUNT_PIVOTS.head[0],
+-      MOUNT_PIVOTS.head[1] + breath * 0.5 - state.sleepAmt * 0.04,
+-      MOUNT_PIVOTS.head[2],
++      this.pivots.head.x,
++      this.pivots.head.y + breath * 0.4 - state.sleepAmt * 0.03,
++      this.pivots.head.z,
+     );
+     head.rotation.set(
+       clampNum(-state.lookY * 0.24, -0.35, 0.35) +
+@@ -372,62 +562,75 @@ export class PlazaProcedural3DAdapter implements Character3DAdapter {
+         0.08 * ta,
+       clampNum(state.lookX * 0.38, -0.5, 0.5) +
+         0.08 * mb +
+-        (-0.10 + Math.sin(thinkPhase * 0.5) * 0.06) * ta,
++        (-0.1 + Math.sin(thinkPhase * 0.5) * 0.06) * ta,
+       Math.sin(this.breathPhase * 0.5) * 0.045 +
+         (this.rightTap - this.leftTap) * 0.06 -
+         mb * 0.03 +
+         (0.11 + Math.sin(thinkPhase) * 0.032) * ta,
+     );
+ 
+-    // Left arm smoothly switches between keyboard striking and gripping the desk mouse (-X)
++    // Left arm: strictly pinned at real shoulder pivot; pure rotation for typing & Aim-rotation for mouse grip
+     const leftArm = this.mounts.leftArm;
+-    const mouseArmDx = -side * clampNum(-side * dxTotal * 0.58, -0.56, 0.14);
+-    const mouseArmDy = clampNum(dyTotal * 0.78, -0.30, 0.10) - this.mousePress * 0.065;
+-    const mouseArmDz = clampNum(dzTotal * 0.74, -0.04, 0.44);
+-
+-    const keyArmDx = this.leftKeyX;
+-    const keyArmDy = -this.leftTap * 0.15;
+-    const keyArmDz = this.leftTap * 0.14;
+-
+-    const leftBlend = mouseOnLeft ? mb : 0;
+-    const rightBlend = mouseOnLeft ? 0 : mb;
+-    leftArm.position.set(
+-      MOUNT_PIVOTS.leftArm[0] + keyArmDx * (1 - leftBlend) + mouseArmDx * leftBlend,
+-      MOUNT_PIVOTS.leftArm[1] + keyArmDy * (1 - leftBlend) + mouseArmDy * leftBlend,
+-      MOUNT_PIVOTS.leftArm[2] + keyArmDz * (1 - leftBlend) + mouseArmDz * leftBlend,
+-    );
+-    leftArm.rotation.set(
+-      (0.08 + this.leftTap * 0.52) * (1 - leftBlend) + (0.34 + this.mousePress * 0.22) * leftBlend,
+-      -0.22 * leftBlend,
+-      (-0.05 - this.leftTap * 0.12) * (1 - leftBlend) + (-0.30 - this.mousePress * 0.08) * leftBlend,
++    const lPivot = this.pivots.leftArm;
++    leftArm.position.copy(lPivot);
++    this.tmpTypeQuat.setFromEuler(
++      this.tmpEuler.set(0.05 + this.leftTap * 0.36, this.leftKeyYaw, -0.04 - this.leftTap * 0.08),
+     );
+ 
+-    // Right arm continues striking keyboard keys independently, or lifts to chin while thinking
++    leftArm.quaternion.copy(this.tmpTypeQuat);
++    leftArm.scale.setScalar(1);
++    if (mouseOnLeft && mb > 0.002) {
++      this.aimMouseArm(leftArm, lPivot, mouseWorld, state.rootScale, this.restLeftArmDir, this.restLeftArmLen, mb);
++    }
++
+     const rightArm = this.mounts.rightArm;
+     const rightThink = ta * (1 - Math.min(1, this.rightTap * 4));
+-    const thinkBob = Math.sin(thinkPhase * 2.0) * 0.012;
+-    rightArm.position.set(
+-      MOUNT_PIVOTS.rightArm[0] + (this.rightKeyX * (1 - rightThink) - 0.14 * rightThink) * (1 - rightBlend) + mouseArmDx * rightBlend,
+-      MOUNT_PIVOTS.rightArm[1] + (-this.rightTap * 0.15 * (1 - rightThink) + (0.16 + thinkBob) * rightThink) * (1 - rightBlend) + mouseArmDy * rightBlend,
+-      MOUNT_PIVOTS.rightArm[2] + (this.rightTap * 0.14 * (1 - rightThink) + 0.22 * rightThink) * (1 - rightBlend) + mouseArmDz * rightBlend,
+-    );
+-    rightArm.rotation.set(
+-      ((0.08 + this.rightTap * 0.52) * (1 - rightThink) - 0.68 * rightThink) * (1 - rightBlend) + (0.34 + this.mousePress * 0.22) * rightBlend,
+-      -0.24 * rightThink + 0.22 * rightBlend,
+-      ((0.05 + this.rightTap * 0.12) * (1 - rightThink) - 0.28 * rightThink) * (1 - rightBlend) + (0.30 + this.mousePress * 0.08) * rightBlend,
++    const thinkBob = Math.sin(thinkPhase * 2.0) * 0.025;
++    rightArm.position.copy(this.pivots.rightArm);
++    rightArm.scale.setScalar(1);
++    this.tmpTypeQuat.setFromEuler(
++      this.tmpEuler.set(0.05 + this.rightTap * 0.36, this.rightKeyYaw, 0.04 + this.rightTap * 0.08),
+     );
++    rightArm.quaternion.copy(this.tmpTypeQuat);
++    if (!mouseOnLeft && mb > 0.002) {
++      this.aimMouseArm(rightArm, this.pivots.rightArm, mouseWorld, state.rootScale, this.restRightArmDir, this.restRightArmLen, mb);
++    } else if (rightThink > 0.002) {
++      this.tmpThinkQuat.setFromEuler(this.tmpEuler.set(-0.74 + thinkBob, -0.34, 0.22));
++      rightArm.quaternion.slerp(this.tmpThinkQuat, rightThink);
++    }
+ 
+-    // Tail wag
+-    const tail = this.mounts.tail;
+     const tailAmp = 0.22 + state.happyAmt * 0.22 + (state.tailActive ? 0.25 : 0);
+-    tail.rotation.set(0, Math.sin(this.tailPhase) * tailAmp, 0);
++    this.mounts.tail.rotation.set(0, Math.sin(this.tailPhase) * tailAmp, 0);
++    this.mounts.prop.position.copy(this.pivots.prop);
++    this.mounts.prop.position.y += Math.sin(this.breathPhase) * 0.018;
++  }
+ 
+-    // Prop gentle hover
+-    this.mounts.prop.position.set(
+-      MOUNT_PIVOTS.prop[0],
+-      MOUNT_PIVOTS.prop[1] + Math.sin(this.breathPhase) * 0.018,
+-      MOUNT_PIVOTS.prop[2],
+-    );
++  private aimMouseArm(
++    arm: THREE.Group, pivot: THREE.Vector3, target: THREE.Vector3, rootScale: number,
++    restDir: THREE.Vector3, restLength: number, blend: number,
++  ): void {
++      this.tmpLocal.copy(target);
++      this.tmpLocal.y += (0.03 - this.mousePress * 0.03) * rootScale;
++      this.mounts.body.worldToLocal(this.tmpLocal);
++      this.tmpAimVec.copy(this.tmpLocal).sub(pivot);
++      const distToMouse = this.tmpAimVec.length();
++      if (distToMouse > 0.05) {
++        this.tmpAimDir.copy(this.tmpAimVec).divideScalar(distToMouse);
++      } else {
++        this.tmpAimDir.copy(restDir);
++      }
++      this.tmpMouseQuat.setFromUnitVectors(restDir, this.tmpAimDir);
++      const aimAngle = 2 * Math.acos(clampNum(Math.abs(this.tmpMouseQuat.w), 0, 1));
++      if (aimAngle > 1.05) {
++        this.tmpMouseQuat.copy(IDENTITY_QUAT).slerp(this.tmpMouseQuat, 1.05 / aimAngle);
++      }
++      if (this.mousePress > 0.002) {
++        this.tmpPressQuat.setFromEuler(this.tmpEuler.set(this.mousePress * 0.14, 0, 0));
++        this.tmpMouseQuat.premultiply(this.tmpPressQuat);
++      }
++      arm.quaternion.slerp(this.tmpMouseQuat, blend);
++      const stretch = clampNum(distToMouse / restLength, 0.94, 1.24);
++      arm.scale.setScalar(1 + (stretch - 1) * blend);
+   }
+ 
+   public dispose(): void {
+@@ -636,6 +839,16 @@ export class PlazaGlb3DAdapter implements Character3DAdapter {
+     arm.upperArm.updateWorldMatrix(true, false);
+     arm.upperArm.getWorldPosition(this.tmpShoulderW);
+ 
++    // Clamp target inside actual reachable arm sphere so short-armed chibi GLBs never hyper-extend or tear
++    const worldScale = Math.max(0.05, this.root.scale.x * (rig.scene.scale.x || 1));
++    const maxArmReach = Math.max(0.12, (arm.upperLen + arm.lowerLen) * worldScale);
++    const clampedTarget = targetWorld.clone().sub(this.tmpShoulderW);
++    const dist = clampedTarget.length();
++    if (dist > maxArmReach * 0.94 && dist > 1e-4) {
++      clampedTarget.multiplyScalar((maxArmReach * 0.94) / dist);
++    }
++    clampedTarget.add(this.tmpShoulderW);
++
+     if (chinPole) {
+       // Natural downward-outward elbow pole for chin-resting pondering pose
+       this.tmpPoleW.set(
+@@ -652,7 +865,7 @@ export class PlazaGlb3DAdapter implements Character3DAdapter {
+       );
+     }
+ 
+-    this.ikSolver.solve(rig, arm, targetWorld, this.tmpPoleW, 0.985);
++    this.ikSolver.solve(rig, arm, clampedTarget, this.tmpPoleW, 0.96);
+ 
+     if (blendWeight < 0.995) {
+       this.tmpUpperPost.copy(arm.upperArm.quaternion);
+@@ -725,11 +938,16 @@ export class PlazaGlb3DAdapter implements Character3DAdapter {
+     this.thinkAmt = ta;
+     const hasHeadBone = Boolean(this.humanoidRig?.bones.head && !this.mixer);
+     const holderThinkTilt = hasHeadBone ? 0 : ta;
+-    let bodyShiftX = side * 0.26 * mb;
++    const leftArmForReach = mouseOnLeft ? this.humanoidRig?.viewerLeftArm : this.humanoidRig?.viewerRightArm;
++    const armReachRatio = leftArmForReach
++      ? clampNum((leftArmForReach.upperLen + leftArmForReach.lowerLen) * (this.humanoidRig?.scene.scale.x || 1) / 0.72, 0.45, 1.15)
++      : 1;
++    const maxMouseShift = clampNum(0.46 - armReachRatio * 0.14, 0.28, 0.44);
++    let bodyShiftX = side * Math.min(0.32, maxMouseShift) * mb;
+     let bodyShiftZ = 0.06 * mb;
+     if (isMousing) {
+       this.tmpLocal.copy(mouseWorld).sub(state.rootPos).multiplyScalar(invScale);
+-      bodyShiftX = side * clampNum((side * this.tmpLocal.x - 0.42) * 0.34, 0, 0.38) * mb;
++      bodyShiftX = side * clampNum((side * this.tmpLocal.x - 0.42) * 0.42, 0, maxMouseShift) * mb;
+     }
+ 
+     const breath = Math.sin(this.breathPhase) * 0.018 * (1 + state.sleepAmt * 0.4);
+@@ -776,8 +994,9 @@ export class PlazaGlb3DAdapter implements Character3DAdapter {
+       const leftArm = this.humanoidRig.viewerLeftArm;
+       const rightArm = this.humanoidRig.viewerRightArm;
+ 
+-      const wantLeftIk = ((isMousing && mouseOnLeft) || leftKeyActive) && Boolean(leftArm);
++      const leftGrip = isMousing && mouseOnLeft;
+       const rightGrip = isMousing && !mouseOnLeft;
++      const wantLeftIk = (leftGrip || leftKeyActive) && Boolean(leftArm);
+       const wantRightThink = !rightGrip && !rightKeyActive && ta > 0.08 && Boolean(rightArm);
+       const wantRightIk = (rightGrip || rightKeyActive || wantRightThink) && Boolean(rightArm);
+       const targetRightWeight = rightGrip || rightKeyActive ? 1 : wantRightThink ? ta : 0;
+@@ -791,7 +1010,7 @@ export class PlazaGlb3DAdapter implements Character3DAdapter {
+       if (leftArm) {
+         if (wantLeftIk) {
+           this.tmpTargetW.copy(state.leftPawWorld);
+-          if (isMousing && mouseOnLeft) {
++          if (leftGrip) {
+             this.tmpTargetW.y += 0.02 - this.mousePress * 0.045;
+           } else {
+             this.tmpTargetW.y += 0.03 - this.leftTap * 0.04;
+diff --git a/src/plazaSprite2dRenderer.ts b/src/plazaSprite2dRenderer.ts
+index 4459e0d..3aee606 100644
+--- a/src/plazaSprite2dRenderer.ts
++++ b/src/plazaSprite2dRenderer.ts
+@@ -195,34 +195,35 @@ export class PlazaSprite2DRenderer {
+     const boopLift = state.boopAmount > 0.02 ? -state.boopAmount * 7 : 0;
+     const scruffLift = -state.scruffAmount * 22;
+ 
++    const showKeyboard = this.shouldShowKeyboard();
+     const mouseCfg = this.spec?.mouse;
+     const hasCustomMouseLayer = this.images.has('leftPawMouse');
+     const bodyShiftRatio = clampNum(
+-      mouseCfg?.bodyShiftRatio ?? (hasCustomMouseLayer ? 0.24 : 0.36),
++      mouseCfg?.bodyShiftRatio ?? (hasCustomMouseLayer ? 0.22 : 0.58),
+       0,
+-      0.65,
++      0.72,
+     );
+ 
+     const side = mouseOnLeft ? -1 : 1;
+     const restPawX = state.catCenterX + side * boxSize * 0.22;
+     const restPawY = kbTop + 8;
+-    const mouseDxTotal = state.mouseTarget
+-      ? -side * clampNum(-side * (state.mouseTarget.x - restPawX), -boxSize * 0.56, boxSize * 0.14)
+-      : side * boxSize * 0.36;
+-    const mouseDyTotal = state.mouseTarget
+-      ? clampNum(state.mouseTarget.y - restPawY, -boxSize * 0.16, boxSize * 0.24)
+-      : boxSize * 0.05;
++    const mouseDxTotal = !showKeyboard ? 0 : state.mouseTarget
++      ? -side * clampNum(-side * (state.mouseTarget.x - restPawX), -boxSize * 0.34, boxSize * 0.14)
++      : side * boxSize * 0.28;
++    const mouseDyTotal = !showKeyboard ? 0 : state.mouseTarget
++      ? clampNum(state.mouseTarget.y - restPawY, -boxSize * 0.14, boxSize * 0.18)
++      : boxSize * 0.04;
+ 
+     const mouseMoveDx =
+       state.mouseTarget && state.mouseHome
+-        ? clampNum(state.mouseTarget.x - state.mouseHome.x, -22, 22)
++        ? clampNum(state.mouseTarget.x - state.mouseHome.x, -16, 16)
+         : 0;
+     const mouseMoveDy =
+       state.mouseTarget && state.mouseHome
+-        ? clampNum(state.mouseTarget.y - state.mouseHome.y, -14, 14)
++        ? clampNum(state.mouseTarget.y - state.mouseHome.y, -12, 12)
+         : 0;
+ 
+-    const bodyShiftX = mouseDxTotal * bodyShiftRatio * this.mouseBlend;
++    const bodyShiftX = (showKeyboard ? mouseDxTotal * bodyShiftRatio : mouseMoveDx * 0.32) * this.mouseBlend;
+     const thinkAmt =
+       !state.privacyMode && state.sleepAmount < 0.35 && state.scruffAmount < 0.15
+         ? clampNum(state.thinkAmt ?? 0, 0, 1) * (1 - this.mouseBlend)
+@@ -331,14 +332,26 @@ export class PlazaSprite2DRenderer {
+     ctx.rotate(tf.rot);
+     ctx.scale(tf.sx, tf.sy);
+ 
+-    const strikeDrop = tf.boxSize * 0.075;
++    const showKeyboard = this.shouldShowKeyboard();
++    const strikeDrop = tf.boxSize * 0.042;
++    const leftKeyX = clampNum(state.leftOffsetX, -tf.boxSize * 0.036, tf.boxSize * 0.036);
++    const rightKeyX = clampNum(state.rightOffsetX, -tf.boxSize * 0.036, tf.boxSize * 0.036);
+     const mb = this.mouseBlend;
+     const mouseCfg = this.spec.mouse;
+-    const extraReachX = clampNum(mouseCfg?.reachX ?? 0, -0.6, 0.6) * tf.boxSize * 0.5;
+-    const extraReachY = clampNum(mouseCfg?.reachY ?? 0, -0.4, 0.4) * tf.boxSize * 0.5;
++    const extraReachX = clampNum(mouseCfg?.reachX ?? 0, -0.35, 0.35) * tf.boxSize * 0.35;
++    const extraReachY = clampNum(mouseCfg?.reachY ?? 0, -0.25, 0.25) * tf.boxSize * 0.35;
+     const clickDrop = this.mousePress * tf.boxSize * 0.024;
+ 
+     const mouseOnLeft = state.mouseOnLeft !== false;
++    const side = mouseOnLeft ? -1 : 1;
++    const mouseTilt = showKeyboard ? clampNum(mouseCfg?.tiltDeg ?? 16, -45, 45)
++      : clampNum(-side * tf.mouseMoveDx * 0.35, -8, 8);
++    const rawPawX = showKeyboard ? tf.mouseDxTotal * (1 - tf.bodyShiftRatio) - side * extraReachX : tf.mouseMoveDx * 0.45;
++    const rawPawY = showKeyboard ? tf.mouseDyTotal * 0.38 + extraReachY : tf.mouseMoveDy * 0.45;
++    const pawReachX = -side * clampNum(-side * rawPawX, -tf.boxSize * 0.055, tf.boxSize * 0.04);
++    const pawReachY = clampNum(rawPawY, -tf.boxSize * 0.035, tf.boxSize * 0.045) + clickDrop;
++    const followX = clampNum(-side * tf.mouseMoveDx * 0.55 + extraReachX, -tf.boxSize * 0.055, tf.boxSize * 0.055);
++    const followY = clampNum(tf.mouseMoveDy * 0.55 + extraReachY, -tf.boxSize * 0.045, tf.boxSize * 0.045) + clickDrop;
+     const lpRef = this.spec.layers.leftPaw;
+     if (mouseOnLeft && mb > 0.25 && this.images.has('leftPawMouse')) {
+       // Tier 1: Author-drawn dedicated mouse-holding paw layer with live mouse delta tracking
+@@ -346,30 +359,25 @@ export class PlazaSprite2DRenderer {
+       const baseDeg = mRef?.restDeg ?? 0;
+       const clickDeg = mRef?.tapDeg ?? baseDeg - 5;
+       const deg = baseDeg + (clickDeg - baseDeg) * this.mousePress;
+-      const followDx = tf.mouseMoveDx * 0.72 + extraReachX;
+-      const followDy = tf.mouseMoveDy * 0.72 + extraReachY + clickDrop;
+-      this.drawLayer(ctx, 'leftPawMouse', tf.boxSize, deg, followDx, followDy);
++      this.drawLayer(ctx, 'leftPawMouse', tf.boxSize, deg, followX, followY);
+     } else if (mouseOnLeft && mb > 0.01) {
+       // Tier 2: Zero-config built-in mouse reach — smoothly slides & tilts leftPaw onto the left desk mouse
+       const restDeg = lpRef?.restDeg ?? 0;
+       const tapDeg = lpRef?.tapDeg ?? -16;
+       const keyDeg = restDeg + (tapDeg - restDeg) * this.leftTap;
+-      const mouseTilt = clampNum(mouseCfg?.tiltDeg ?? 14, -45, 45);
+       const mouseDeg = restDeg + mouseTilt - this.mousePress * 5;
+       const deg = keyDeg * (1 - mb) + mouseDeg * mb;
+ 
+-      const pawReachX = tf.mouseDxTotal * (1 - tf.bodyShiftRatio) + extraReachX;
+-      const pawReachY = tf.mouseDyTotal * 0.85 + extraReachY + clickDrop;
+-      const dx = state.leftOffsetX * (1 - mb) + pawReachX * mb;
++      const dx = leftKeyX * (1 - mb) + pawReachX * mb;
+       const dy = this.leftTap * strikeDrop * (1 - mb) + pawReachY * mb;
+       this.drawLayer(ctx, 'leftPaw', tf.boxSize, deg, dx, dy);
+     } else if (this.leftTap > 0.35 && this.images.has('leftPawDown')) {
+-      this.drawLayer(ctx, 'leftPawDown', tf.boxSize, 0, state.leftOffsetX, this.leftTap * tf.boxSize * 0.02);
++      this.drawLayer(ctx, 'leftPawDown', tf.boxSize, 0, leftKeyX, this.leftTap * tf.boxSize * 0.02);
+     } else {
+       const restDeg = lpRef?.restDeg ?? 0;
+       const tapDeg = lpRef?.tapDeg ?? -16;
+       const deg = restDeg + (tapDeg - restDeg) * this.leftTap;
+-      this.drawLayer(ctx, 'leftPaw', tf.boxSize, deg, state.leftOffsetX, this.leftTap * strikeDrop);
++      this.drawLayer(ctx, 'leftPaw', tf.boxSize, deg, leftKeyX, this.leftTap * strikeDrop);
+     }
+ 
+     const rpRef = this.spec.layers.rightPaw;
+@@ -380,17 +388,17 @@ export class PlazaSprite2DRenderer {
+       ctx.save();
+       ctx.scale(-1, 1);
+       this.drawLayer(ctx, 'leftPawMouse', tf.boxSize, restDeg + (tapDeg - restDeg) * this.mousePress,
+-        -tf.mouseMoveDx * 0.72 + extraReachX, tf.mouseMoveDy * 0.72 + extraReachY + clickDrop);
++        followX, followY);
+       ctx.restore();
+     } else if (!mouseOnLeft && mb > 0.01) {
+       const restDeg = rpRef?.restDeg ?? 0;
+       const keyDeg = restDeg + ((rpRef?.tapDeg ?? 16) - restDeg) * this.rightTap;
+-      const mouseDeg = restDeg - clampNum(mouseCfg?.tiltDeg ?? 14, -45, 45) + this.mousePress * 5;
++      const mouseDeg = restDeg - mouseTilt + this.mousePress * 5;
+       this.drawLayer(ctx, 'rightPaw', tf.boxSize, keyDeg * (1 - mb) + mouseDeg * mb,
+-        state.rightOffsetX * (1 - mb) + (tf.mouseDxTotal * (1 - tf.bodyShiftRatio) - extraReachX) * mb,
+-        this.rightTap * strikeDrop * (1 - mb) + (tf.mouseDyTotal * 0.85 + extraReachY + clickDrop) * mb);
++        rightKeyX * (1 - mb) + pawReachX * mb,
++        this.rightTap * strikeDrop * (1 - mb) + pawReachY * mb);
+     } else if (this.rightTap > 0.35 && this.images.has('rightPawDown')) {
+-      this.drawLayer(ctx, 'rightPawDown', tf.boxSize, 0, state.rightOffsetX, this.rightTap * tf.boxSize * 0.02);
++      this.drawLayer(ctx, 'rightPawDown', tf.boxSize, 0, rightKeyX, this.rightTap * tf.boxSize * 0.02);
+     } else {
+       const restDeg = rpRef?.restDeg ?? 0;
+       const tapDeg = rpRef?.tapDeg ?? 16;
+@@ -399,7 +407,7 @@ export class PlazaSprite2DRenderer {
+       const thinkDx = -tf.boxSize * 0.045 * ta;
+       const thinkDy = (-tf.boxSize * 0.115 + Math.sin(tf.thinkPhase * 2.0) * 2.0) * ta;
+       const deg = baseDeg - 22 * ta;
+-      const dx = state.rightOffsetX * (1 - ta) + thinkDx;
++      const dx = rightKeyX * (1 - ta) + thinkDx;
+       const dy = this.rightTap * strikeDrop * (1 - ta) + thinkDy;
+       this.drawLayer(ctx, 'rightPaw', tf.boxSize, deg, dx, dy);
+     }
+diff --git a/src/wardrobeAccessories.ts b/src/wardrobeAccessories.ts
+index eb3e340..e848595 100644
+--- a/src/wardrobeAccessories.ts
++++ b/src/wardrobeAccessories.ts
+@@ -888,6 +888,7 @@ interface Engine3DInternals {
+   collarR?: number;
+   bend?: { x: number; z: number; squash: number; bellySwell: number };
+   headRot?: { pitch: number; yaw: number; roll: number };
++  wakeRendering?: () => void;
+ }
+ 
+ /**
+@@ -1167,6 +1168,7 @@ export class AccessoryStage3D {
+       mesh.position.set(anchorX, anchorY, anchorZ);
+       mesh.renderOrder = renderOrder;
+       group.add(mesh);
++      (this.engine as unknown as Engine3DInternals).wakeRendering?.();
+     };
+     img.src = acc.dataUrl;
+   }
+@@ -1224,6 +1226,7 @@ export class AccessoryStage3D {
+         if (spec.anim && spec.anim !== 'none') {
+           this.animatedNodes.push({ obj: mesh, kind: spec.anim, baseY: mesh.position.y });
+         }
++        (this.engine as unknown as Engine3DInternals).wakeRendering?.();
+       };
+       img.src = src;
+       return;
+@@ -1263,6 +1266,7 @@ export class AccessoryStage3D {
+           if (spec.anim && spec.anim !== 'none') {
+             this.animatedNodes.push({ obj: pivot, kind: spec.anim, baseY: pivot.position.y });
+           }
++          (this.engine as unknown as Engine3DInternals).wakeRendering?.();
+       }).catch(() => undefined);
+     }
+   }
+@@ -1416,6 +1420,7 @@ export class AccessoryStage3D {
+       mesh.rotation.z = (st.rotationDeg * Math.PI) / 180;
+       mesh.renderOrder = 25;
+       this.stickerGroup.add(mesh);
++      (this.engine as unknown as Engine3DInternals).wakeRendering?.();
+     };
+     img.src = st.dataUrl;
+   }
+@@ -1474,8 +1479,9 @@ export class AccessoryStage3D {
+ 
+ const MAX_STICKER_IMG_CACHE = 24;
+ const stickerImgCache = new Map<string, HTMLImageElement>();
++const stickerImgCallbacks = new Map<string, Set<() => void>>();
+ 
+-function getCachedImage(dataUrl: string): HTMLImageElement | null {
++function getCachedImage(dataUrl: string, onReady?: () => void): HTMLImageElement | null {
+   let img = stickerImgCache.get(dataUrl);
+   if (img) {
+     // Refresh LRU order
+@@ -1484,13 +1490,35 @@ function getCachedImage(dataUrl: string): HTMLImageElement | null {
+   } else {
+     if (stickerImgCache.size >= MAX_STICKER_IMG_CACHE) {
+       const oldestKey = stickerImgCache.keys().next().value;
+-      if (oldestKey !== undefined) stickerImgCache.delete(oldestKey);
++      if (oldestKey !== undefined) {
++        stickerImgCache.delete(oldestKey);
++        stickerImgCallbacks.delete(oldestKey);
++      }
+     }
+     img = new Image();
++    img.onload = () => {
++      const cbs = stickerImgCallbacks.get(dataUrl);
++      if (cbs) {
++        stickerImgCallbacks.delete(dataUrl);
++        for (const cb of cbs) cb();
++      }
++    };
++    img.onerror = () => {
++      stickerImgCallbacks.delete(dataUrl);
++    };
+     img.src = dataUrl;
+     stickerImgCache.set(dataUrl, img);
+   }
+-  return img.complete && img.naturalWidth > 0 ? img : null;
++  if (img.complete && img.naturalWidth > 0) return img;
++  if (onReady && !img.complete) {
++    let set = stickerImgCallbacks.get(dataUrl);
++    if (!set) {
++      set = new Set();
++      stickerImgCallbacks.set(dataUrl, set);
++    }
++    set.add(onReady);
++  }
++  return null;
+ }
+ 
+ function drawCustomImage2D(
+@@ -1499,8 +1527,9 @@ function drawCustomImage2D(
+   cx: number,
+   cy: number,
+   baseHeight: number,
++  onReady?: () => void,
+ ): void {
+-  const img = getCachedImage(dataUrl);
++  const img = getCachedImage(dataUrl, onReady);
+   if (!img) return;
+   const aspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
+   const h = baseHeight;
+@@ -1576,6 +1605,7 @@ export function drawAccessories2D(
+     scruffAmount?: number;
+     peekAmount: number;
+     peekTransform: { tx: number; ty: number; rot: number; pivotX: number; pivotY: number };
++    boxWakeAccessoryRendering?: () => void;
+     customSkin?: {
+       contour?: {
+         headWidth?: number;
+@@ -1633,6 +1663,8 @@ export function drawAccessories2D(
+     }
+   }
+ 
++  const wake2d = raw.boxWakeAccessoryRendering;
++
+   // 1) Neckwear (snugly hugs the live neck crease, plus per-slot X/Y/scale transform!)
+   const customNeck = loadout.customSlotAccessories?.neck;
+   const communityNeckSpec = loadout.communitySlotAccessories?.neck?.spec;
+@@ -1647,12 +1679,12 @@ export function drawAccessories2D(
+     ctx.rotate(neckAngle);
+     ctx.scale(nt.scale, nt.scale);
+     if (customNeck?.dataUrl) {
+-      drawCustomImage2D(ctx, customNeck.dataUrl, neckTurnX * 0.4, 4, 54);
++      drawCustomImage2D(ctx, customNeck.dataUrl, neckTurnX * 0.4, 4, 54, wake2d);
+     } else if (communityNeckUrl) {
+       const sMult = communityNeckSpec?.sticker?.scale ?? 1;
+       const ox = (communityNeckSpec?.sticker?.offsetX ?? 0) * 60;
+       const oy = -(communityNeckSpec?.sticker?.offsetY ?? 0) * 60;
+-      drawCustomImage2D(ctx, communityNeckUrl, neckTurnX * 0.4 + ox, 4 + oy, 54 * sMult);
++      drawCustomImage2D(ctx, communityNeckUrl, neckTurnX * 0.4 + ox, 4 + oy, 54 * sMult, wake2d);
+     } else if (loadout.neck) {
+       const meta = getAccessoryMeta(loadout.neck);
+       const col = loadout.neckColor || meta?.defaultColor || '#d93b48';
+@@ -1673,7 +1705,7 @@ export function drawAccessories2D(
+     ctx.save();
+     ctx.translate(ht.x * 54, -18 - ht.y * 54);
+     ctx.scale(ht.scale, ht.scale);
+-    drawCustomImage2D(ctx, customHeadset.dataUrl, 0, 0, 96);
++    drawCustomImage2D(ctx, customHeadset.dataUrl, 0, 0, 96, wake2d);
+     ctx.restore();
+   } else if (loadout.headset && !shouldUseNative2DHeadset(loadout, hasCustom2DParts)) {
+     const ht = getSlotTransform(loadout, 'headset');
+@@ -1695,7 +1727,7 @@ export function drawAccessories2D(
+     ctx.save();
+     ctx.translate(turnX * 0.5 + ft.x * 48, -ft.y * 44);
+     ctx.scale(ft.scale, ft.scale);
+-    drawCustomImage2D(ctx, customFace.dataUrl, 0, 2, 46);
++    drawCustomImage2D(ctx, customFace.dataUrl, 0, 2, 46, wake2d);
+     ctx.restore();
+   } else if (communityFaceUrl) {
+     const ft = getSlotTransform(loadout, 'face');
+@@ -1705,7 +1737,7 @@ export function drawAccessories2D(
+     ctx.save();
+     ctx.translate(turnX * 0.5 + ft.x * 48, -ft.y * 44);
+     ctx.scale(ft.scale, ft.scale);
+-    drawCustomImage2D(ctx, communityFaceUrl, ox, 2 + oy, 46 * sMult);
++    drawCustomImage2D(ctx, communityFaceUrl, ox, 2 + oy, 46 * sMult, wake2d);
+     ctx.restore();
+   } else if (loadout.face) {
+     const ft = getSlotTransform(loadout, 'face');
+@@ -1727,7 +1759,7 @@ export function drawAccessories2D(
+     ctx.save();
+     ctx.translate(ht.x * 56, -54 - ht.y * 56);
+     ctx.scale(ht.scale, ht.scale);
+-    drawCustomImage2D(ctx, customHeadTop.dataUrl, 0, 0, 68);
++    drawCustomImage2D(ctx, customHeadTop.dataUrl, 0, 0, 68, wake2d);
+     ctx.restore();
+   } else if (communityHeadUrl) {
+     const ht = getSlotTransform(loadout, 'headTop');
+@@ -1737,7 +1769,7 @@ export function drawAccessories2D(
+     ctx.save();
+     ctx.translate(ht.x * 56, -54 - ht.y * 56);
+     ctx.scale(ht.scale, ht.scale);
+-    drawCustomImage2D(ctx, communityHeadUrl, ox, oy, 68 * sMult);
++    drawCustomImage2D(ctx, communityHeadUrl, ox, oy, 68 * sMult, wake2d);
+     ctx.restore();
+   } else if (loadout.headTop) {
+     const ht = getSlotTransform(loadout, 'headTop');
+@@ -1753,7 +1785,7 @@ export function drawAccessories2D(
+   }
+ 
+   if (loadout.customSticker?.dataUrl) {
+-    const img = getCachedImage(loadout.customSticker.dataUrl);
++    const img = getCachedImage(loadout.customSticker.dataUrl, wake2d);
+     if (img) {
+       const st = loadout.customSticker;
+       const px = st.x * 115;
+diff --git a/src/wardrobeTypes.ts b/src/wardrobeTypes.ts
+index 4b9903f..f75cf09 100644
+--- a/src/wardrobeTypes.ts
++++ b/src/wardrobeTypes.ts
+@@ -95,9 +95,12 @@ export type ProceduralMount = 'body' | 'head' | 'leftArm' | 'rightArm' | 'tail'
+ export interface ProceduralPrimitive {
+   mount: ProceduralMount;
+   shape: ProceduralShape;
+-  pos: [number, number, number];
++  pos?: [number, number, number];
+   rot?: [number, number, number];
+-  scale: [number, number, number];
++  scale?: [number, number, number];
++  from?: [number, number, number];
++  to?: [number, number, number];
++  radius?: number;
+   color: string;
+   emissive?: string;
+   roughness?: number;
+@@ -213,7 +216,7 @@ export interface AccessoryLoadout {
+   customSticker?: CustomStickerConfig | null;
+   transforms?: Partial<Record<AccessoryTabSlot, AccessoryTransform>>;
+   customSlotAccessories?: Partial<Record<AccessoryTabSlot, CustomSlotAccessory | null>>;
+-  customSlotMeta?: Partial<Record<AccessoryTabSlot, { id: string; slot: AccessoryTabSlot; name: string }>>;
++  customSlotMeta?: Partial<Record<AccessoryTabSlot, { id: string; slot: AccessoryTabSlot; name: string; imageHash?: string; sourceSkinId?: string }>>;
+   communitySlotAccessories?: Partial<Record<AccessorySlot, CommunitySlotAccessory | null>>;
+   communitySlotMeta?: Partial<Record<AccessorySlot, CommunitySlotMeta>>;
+ }

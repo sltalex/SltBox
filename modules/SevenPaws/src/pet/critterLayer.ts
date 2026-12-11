@@ -1,5 +1,5 @@
-import { createFrame,clearFrame,createFx,composite,type Effect } from '../../vendor/pixelfx/src/core/index.js';
-import { ambientCritters } from './effectCatalog';
+import { createFrame,clearFrame,composite,type Effect } from '../../vendor/pixelfx/src/core/index.js';
+import { ambientCritters,createCritterEffect } from './effectCatalog';
 import { sampleCritter,equippedCritterCount,repeatableCritters,type CritterId,type MouseAnchor } from './critterMotion';
 
 interface Animal {id:CritterId;index:number;phase:number;fx:Effect}
@@ -31,14 +31,19 @@ export class CritterLayer {
     document.addEventListener('visibilitychange',this.wake);this.reduced.addEventListener('change',this.wake);
   }
   private resize(){this.canvas.width=Math.max(1,this.host.clientWidth);this.canvas.height=Math.max(1,this.host.clientHeight);}
-  setEquipment(equipped:string[],counts?:Record<string,number>) {
-    const keep=new Set<string>();
-    for(const id of repeatableCritters)for(let i=0;i<equippedCritterCount(id,equipped,counts);i++) {
-      const key=`${id}:${i}`;keep.add(key);
-      if(!this.animals.has(key)) {
-        const module=ambientCritters[id],phase=Math.random()*90;
-        const fx=createFx(module,{seed:1});fx.update(phase);
-        this.animals.set(key,{id,index:i,phase,fx});
+  setEquipment(equipped: string[], counts?: Record<string, number>, applications?: Partial<Record<CritterId, string>>) {
+    const keep = new Set<string>();
+    for (const id of repeatableCritters) {
+      const count = equippedCritterCount(id, equipped, counts);
+      const group = `${id}:${count}:${applications?.[id] ?? ''}`;
+      for (let i = 0; i < count; i++) {
+        const key = `${group}:${i}`;
+        keep.add(key);
+        if (this.animals.has(key)) continue;
+        const phase = Math.random() * 90;
+        const fx = createCritterEffect(id, Math.random() * 360);
+        fx.update(phase);
+        this.animals.set(key, { id, index: i, phase, fx });
       }
     }
     for(const key of this.animals.keys())if(!keep.has(key))this.animals.delete(key);

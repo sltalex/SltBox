@@ -1,0 +1,36 @@
+.water-reminder-bubble {
+  position: absolute;
+  z-index: 23;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 92%;
+  padding: 5px 10px;
+  border-radius: 14px;
+  background: #edf8ff;
+  color: #245774;
+  box-shadow: 0 2px 9px #23496426;
+  pointer-events: none;
+  font-size: 12px;
+  text-align: center;
+  border: 0;
+}
+
+.water-reminder-bubble.water-social-bubble {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+body.social-headroom .water-reminder-bubble {
+  top: auto;
+  bottom: calc(100% - 82px);
+}
+
+body.visit-away .water-reminder-bubble {
+  visibility: hidden;
+}
+
+body:has(.pet-toast:not([hidden])) .water-reminder-bubble {
+  visibility: hidden;
+}

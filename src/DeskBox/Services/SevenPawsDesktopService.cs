@@ -15,19 +15,16 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     private Process? _process;
     private readonly IAuthSession _auth;
     private readonly IAuthenticatedAccountApi _api;
-    private readonly GrayTestAccessService _grayTestAccess;
     private CancellationTokenSource? _lifetime;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _enabled;
     private string? _account;
     private bool _subscribed;
     private string _settingsSession = Guid.NewGuid().ToString("N");
-    internal SevenPawsDesktopService(IAuthSession auth, IAuthenticatedAccountApi api, GrayTestAccessService grayTestAccess)
+    internal SevenPawsDesktopService(IAuthSession auth, IAuthenticatedAccountApi api)
     {
         _auth = auth;
         _api = api;
-        _grayTestAccess = grayTestAccess;
-        _grayTestAccess.Changed += OnActivityAccessChanged;
     }
     internal string DataRoot { get; private set; } = Path.Combine(DeskBoxDataPathService.Current.RootPath, "seven-paws", "desktop");
     internal bool IsRunning => _process is { HasExited: false };
@@ -67,8 +64,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             Directory.CreateDirectory(DataRoot);
             DeleteInputActivity(DataRoot);
             SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, "open-appearance-settings.request"));
-            ClearActivityBridge(DataRoot);
-            WriteActivityAccess();
+            SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, WaterReminderRequest));
+            SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, "water-ledger-request.json"));
             string ownerPath = Path.Combine(root, "legacy-owner.json");
             if (account is not null && !File.Exists(ownerPath))
             {
@@ -92,6 +89,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             _lifetime = new CancellationTokenSource();
             _ = WatchSettingsRequestsAsync(DataRoot, _lifetime.Token);
             _ = RunSocialAsync(DataRoot, account, _lifetime.Token);
+            if (account is not null) _ = RunWaterSyncAsync(DataRoot, account, _lifetime.Token);
         }
         finally { _gate.Release(); }
     }
@@ -111,6 +109,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         };
         start.Environment["DESKBOX_SEVENPAWS_HOME"] = DataRoot;
         start.Environment["DESKBOX_SEVENPAWS_PARENT_PID"] = Environment.ProcessId.ToString();
+        start.Environment["DESKBOX_SEVENPAWS_WATER_SYNC"] = _account is null ? "0" : "1";
         start.Environment["WEBVIEW2_USER_DATA_FOLDER"] = Path.Combine(DataRoot, "webview2");
         _process = Process.Start(start) ?? throw new InvalidOperationException("喵咪桌面程序启动失败。");
         App.Log($"[SevenPawsDesktop] Started pid={_process.Id} path={executable}");
@@ -137,9 +136,6 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         finally
         {
             process.Dispose();
-            try { ClearActivityBridge(DataRoot); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            { App.Log($"[SevenPawsDesktop] Activity cleanup: {error.Message}"); }
         }
     }
 
@@ -215,6 +211,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         int ticks = 10;
         string? resultId = null;
         string? resultMessage = null;
+        var effectApplications = new JsonObject();
         string directorySearch = "";
         string cachePath = Path.Combine(root, "cloud-baseline.json");
         JsonObject? baseline = ReadObject(cachePath);
@@ -283,6 +280,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         try
                         {
                             if (command["action"]?.GetValue<string>() == "browse") directorySearch = command["search"]?.GetValue<string>() ?? "";
+                            if (command["action"]?.GetValue<string>() == "water_nudge") command["owner"] = account;
                             if (command["search"] is null) command["search"] = directorySearch;
                             JsonObject? submitted = null;
                             if (command["action"]?.GetValue<string>() == "profile")
@@ -297,6 +295,15 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                             snapshot = await RequestAsync(command, account, token);
                             snapshotReceived = DateTime.UtcNow;
                             resultId = id; resultMessage = "操作成功";
+                            if (command["action"]?.GetValue<string>() == "equip" &&
+                                command["slot"]?.GetValue<string>() == "effect" &&
+                                command["count"] is JsonValue count && count.TryGetValue<int>(out int quantity) &&
+                                command["item"]?.GetValue<string>() is "bat" or "bird" or "butterfly" or "jellyfish" or "slime")
+                            {
+                                string effect = command["item"]!.GetValue<string>();
+                                if (quantity > 0) effectApplications[effect] = id;
+                                else effectApplications.Remove(effect);
+                            }
                             if (submitted is not null)
                             {
                                 var updated = snapshot["me"]!.AsObject();
@@ -313,6 +320,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                     message = string.IsNullOrEmpty(message) ? "已同步" : message;
                     snapshot["connected"] = true; snapshot["message"] = message;
                     snapshot["result_id"] = resultId; snapshot["result_message"] = resultMessage;
+                    if (effectApplications.Count > 0 && snapshot["me"]?["care"] is JsonObject care)
+                        care["effect_applications"] = effectApplications.DeepClone();
                     pendingPublication = snapshot;
                     publicationReceived = snapshotReceived;
                     message = "";
@@ -389,10 +398,10 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    private async Task<JsonObject> RequestAsync(JsonObject body, string account, CancellationToken token)
+    private async Task<JsonObject> RequestAsync(JsonObject body, string account, CancellationToken token, string path = "../pets/social.php")
     {
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
-        using var response = await _api.SendAsync(HttpMethod.Post, "../pets/social.php", Encoding.UTF8.GetBytes(body.ToJsonString()), null, token);
+        using var response = await _api.SendAsync(HttpMethod.Post, path, Encoding.UTF8.GetBytes(body.ToJsonString()), null, token);
         string json = await response.Content.ReadAsStringAsync(token);
         token.ThrowIfCancellationRequested();
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
@@ -509,7 +518,6 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     private sealed class PetSocialException(string message) : Exception(message);
     public void Dispose()
     {
-        _grayTestAccess.Changed -= OnActivityAccessChanged;
         if (_auth is not null) _auth.SessionChanged -= OnSessionChanged;
         Stop();
     }

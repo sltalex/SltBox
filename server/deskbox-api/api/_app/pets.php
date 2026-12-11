@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 require_once __DIR__ . '/pet_care.php';
+require_once __DIR__ . '/pet_water.php';
 
 const PET_VISIT_CAPACITY = 5;
 
@@ -124,7 +125,7 @@ function pets_expire(PDO $db, int $now): void {
         }
     }
     pets_query($db,'DELETE FROM pet_events WHERE created_at<?',[$now-604800]);
-    pets_query($db,'DELETE FROM pet_operations WHERE created_at<?',[$now-604800]);
+    pets_query($db,"DELETE FROM pet_operations WHERE created_at<? AND operation_id NOT LIKE 'water-%'",[$now-604800]);
 }
 /** Resolve the current visit home before sharing any short-lived input signal. */
 function pets_visit_members(PDO $db, string $id, int $now): array {
@@ -183,7 +184,7 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
     return ['me'=>pets_public($me)+['friend_code'=>$me['friend_code'],'coins'=>(int)$me['coins'],'reward_day'=>$me['reward_day'],
         'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
-        'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,
+        'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,'water_nudges_available'=>pet_water_available($db),
         'visit_roster'=>$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'kuro_appearance_521'=>true,'kuro_plaza'=>true,'kuro_plaza_parts'=>true,'kuro_plush_fur'=>true,'kuro_plush_fur_config'=>true,'kuro_face_yuumi'=>true,'desktop_pickups'=>true]];
 }
 function pets_request(PDO $db, string $id, array $body, int $now): array {
@@ -306,6 +307,10 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
     if ($id===$target) pets_error('请选择另一只猫咪。');
     $targetExists=pets_query($db,"SELECT p.user_id FROM pet_profiles p JOIN auth_users u ON u.id=p.user_id WHERE p.user_id=? AND u.status='active'",[$target])->fetchColumn();
     if ($targetExists===false) pets_error('这只猫咪暂不可用。',404);
+    if ($op==='water_nudge') {
+        if (($b['owner'] ?? null) !== $id) pets_error('Box 账号已变化，请重新发送。',403);
+        pet_water_send_nudge($db,$id,$target,$now); return;
+    }
     if ($op==='gift') {
         if ((int)pets_profile($db,$id)['coins']<3) pets_error('鱼干不足，领取每日奖励或完成双人专注后再来。',409);
         pets_query($db,'UPDATE pet_profiles SET coins=coins-3 WHERE user_id=?',[$id]);

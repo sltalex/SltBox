@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>喵咪 · 喝水提醒</title>
+  <link rel="stylesheet" href="./vendor/water-reminder/style.css" />
+  <link rel="stylesheet" href="./src/water-features.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-drop" aria-hidden="true">💧</span>
+        <span class="brand-name" id="brand-name">今日补水战绩</span>
+      </div>
+      <div class="top-right">
+        <span class="today-date" id="today-date">----</span>
+        <button type="button" class="icon-btn" id="btn-settings" aria-label="猫猫的规矩" aria-expanded="false" aria-controls="details">⚙</button>
+      </div>
+    </header>
+
+    <main class="hydro-card">
+      <section class="hero">
+        <div class="cat-stage">
+          <div class="cat-bubble" id="cat-bubble">杯子从早上坐到现在，比猫还稳</div>
+          <div class="cat-visual">
+            <img class="cat-img" id="cat-img" alt="当前桌面猫咪" hidden draggable="false" />
+            <div class="cat-fallback" id="cat-fallback" aria-hidden="true"></div>
+            <div class="cat-shadow" aria-hidden="true"></div>
+            <div class="cat-cup" id="cat-cup" aria-hidden="true">
+              <span class="cup-glass">
+                <span class="cup-water" id="cup-water"></span>
+                <span class="cup-bubble cup-b1"></span>
+                <span class="cup-bubble cup-b2"></span>
+              </span>
+              <span class="cup-straw" id="cup-straw"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ring-block">
+          <div class="ring-wrap">
+            <div class="ring-water" id="ring-water" aria-hidden="true">
+              <span class="rw-body" id="rw-body"><span class="rw-wave"></span></span>
+              <span class="rw-splash"></span>
+            </div>
+            <svg class="ring" viewBox="0 0 120 120" role="img" aria-label="今日饮水进度">
+              <defs>
+                <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#6FC7F0" />
+                  <stop offset="100%" stop-color="#3F9FE0" />
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="60" cy="60" r="52" />
+              <circle class="ring-bar" id="ring-bar" cx="60" cy="60" r="52" />
+            </svg>
+            <div class="ring-center">
+              <span class="ring-pct" id="ring-pct">0%</span>
+              <span class="ring-sub" id="ring-sub">0 / 2000 ml</span>
+            </div>
+          </div>
+          <div class="streak-chip" id="streak-chip">连喝 0 天</div>
+        </div>
+      </section>
+
+      <section class="cups-block">
+        <div class="cups-row" id="cups-row"></div>
+        <div class="cups-meta">
+          <span id="cups-count">0 / 8 杯</span>
+          <span class="cups-note" id="cups-note">一杯 250 ml</span>
+        </div>
+      </section>
+
+      <section class="quick-row">
+        <button type="button" class="btn-main" id="btn-add-cup">
+          <span class="btn-main-ico" aria-hidden="true">💧</span>
+          <span id="lbl-add-cup">干了一杯 250 ml</span>
+        </button>
+        <button type="button" class="btn-ghost" id="btn-add-half">
+          <span id="lbl-add-half">只抿一口</span>
+        </button>
+        <button type="button" class="btn-ghost btn-undo" id="btn-undo" aria-label="这杯不算">
+          <span id="lbl-undo">这杯不算</span>
+        </button>
+      </section>
+
+      <section class="remind-row">
+        <span class="remind-dot" aria-hidden="true"></span>
+        <span class="remind-text" id="lbl-remind-title">喝水提醒</span>
+        <span class="remind-meta" id="remind-meta">45 分钟后</span>
+        <label class="switch">
+          <input type="checkbox" id="chk-remind" aria-labelledby="lbl-remind-title" aria-describedby="remind-meta" />
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+        </label>
+      </section>
+
+      <section id="water-inbox" class="water-social" aria-label="收到的喝水提醒" hidden></section>
+      <details id="water-sent" class="water-social" hidden>
+        <summary>已发出的喝水提醒</summary>
+        <ul id="water-sent-items"></ul>
+      </details>
+      <details id="water-multiplayer" class="water-social" hidden>
+        <summary>一起喝水</summary>
+        <div id="water-visits"></div>
+        <p id="water-community-summary"></p>
+        <ul id="water-community-cats" aria-label="今日猫咪饮水量"></ul>
+      </details>
+      <section class="details" id="details" hidden>
+        <div class="details-head">
+          <span class="details-head-title" id="lbl-details-title">今天的账本</span>
+          <span class="details-head-sum" id="details-sum">--</span>
+        </div>
+
+        <div class="detail-block">
+          <div class="sec-head">
+            <span id="lbl-timeline">今天几点喝的</span>
+            <span class="sec-tag" id="timeline-sum">--</span>
+          </div>
+          <div class="timeline-dots" id="timeline-dots"></div>
+        </div>
+
+        <div class="detail-block">
+          <div class="sec-head">
+            <span id="lbl-history">最近七天</span>
+            <span class="sec-tag" id="history-avg">--</span>
+          </div>
+          <div class="history-bars" id="history-bars"></div>
+        </div>
+
+        <details class="detail-block water-ledger" id="water-ledger">
+          <summary>完整饮水账本</summary>
+          <form id="water-ledger-range" class="water-form">
+            <label>开始 <input id="water-from" type="date" required /></label>
+            <label>结束 <input id="water-to" type="date" required /></label>
+            <button class="btn-secondary">查询</button>
+            <button type="button" class="btn-secondary" id="water-export" disabled>导出 CSV</button>
+          </form>
+          <p id="water-ledger-status" aria-live="polite"></p>
+          <div id="water-ledger-records"></div>
+          <form id="water-entry-form" class="water-form">
+            <strong id="water-entry-title">补记饮水</strong>
+            <label>日期 <input id="water-entry-day" type="date" required /></label>
+            <label>时间 <input id="water-entry-time" type="time" required /></label>
+            <label>毫升 <input id="water-entry-ml" type="number" min="1" max="20000" required /></label>
+            <button class="btn-secondary">保存</button>
+            <button type="button" class="btn-secondary" id="water-cancel-edit" hidden>取消编辑</button>
+          </form>
+        </details>
+
+        <div class="detail-block">
+          <div class="sec-head">
+            <span id="lbl-settings">猫猫的规矩</span>
+            <span class="sec-tag" id="remind-hint">关掉卡片后仍会在桌面提醒</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="lbl-goal">一天喝够</span>
+            <div class="setting-chips" id="goal-chips"></div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="lbl-cup">一杯多少</span>
+            <div class="setting-chips" id="cup-chips"></div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="lbl-interval">多久催一次</span>
+            <div class="setting-chips" id="interval-chips"></div>
+          </div>
+          <form id="water-custom-prefs" class="water-form">
+            <label>目标（ml）<input type="number" id="water-custom-goal" min="500" max="6000" required /></label>
+            <label>杯量（ml）<input type="number" id="water-custom-cup" min="50" max="1000" required /></label>
+            <label>间隔（分钟）<input type="number" id="water-custom-interval" min="10" max="240" required /></label>
+            <label>免打扰开始 <input type="time" id="water-quiet-start" required /></label>
+            <label>免打扰结束 <input type="time" id="water-quiet-end" required /></label>
+            <small>开始与结束相同表示全天可提醒。</small>
+            <button class="btn-secondary">保存设置</button>
+          </form>
+          <label class="water-nudge-option" id="water-nudge-option" hidden><input id="chk-water-nudges" type="checkbox"> 接收其他小猫的喝水提醒</label>
+        </div>
+
+        <div class="action-row">
+          <button type="button" class="btn-primary" id="btn-copy">
+            <span id="lbl-copy">存张战绩图</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btn-save">
+            <span id="lbl-save">存高清 PNG</span>
+          </button>
+        </div>
+
+        <div class="sheet-links">
+          <button type="button" class="btn-text" id="btn-reset-today">
+            <span id="lbl-reset-today">今天重来</span>
+          </button>
+          <span class="sheet-sep" aria-hidden="true">·</span>
+          <button type="button" class="btn-text btn-text-danger" id="btn-clear-history">
+            <span id="lbl-clear-history">全清了</span>
+          </button>
+        </div>
+      </section>
+
+      <p class="water-sync-status" id="water-sync-status" aria-live="polite"></p>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script type="module" src="./vendor/water-reminder/skill.js"></script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import * as fireflies from '../../vendor/pixelfx/src/fx/weather/fireflies.js';
 import { FxLayer } from './fxLayer';
 import { groundSlam } from './effectCatalog';
 import { CritterLayer } from './critterLayer';
-import { mouseImpactRect,type MouseAnchor } from './critterMotion';
+import { mouseImpactRect,type CritterId,type MouseAnchor } from './critterMotion';
 
 /** Transparent, bounded PixelFX overlay. Positions are normalized within this cat's canvas. */
 export class PixelPetEffects {
@@ -48,9 +48,9 @@ export class PixelPetEffects {
     this.resize();
   }
 
-  setEquipment(effect: string | string[] = '', impact = '', palettes?: Record<string, string[]>, counts?:Record<string,number>, cursor='') {
+  setEquipment(effect: string | string[] = '', impact = '', palettes?: Record<string, string[]>, counts?:Record<string,number>, cursor='', applications?: Partial<Record<CritterId, string>>) {
     const equipped = Array.isArray(effect) ? effect : [effect];
-    this.critters.setEquipment(equipped,counts);
+    this.critters.setEquipment(equipped, counts, applications);
     if(cursor!==this.cursor){this.cursor=cursor;this.mouseEffects.clear();}
     const hasFlies = Array.isArray(effect) ? effect.includes('fireflies') : effect === 'fireflies';
     const flyPalette = effectPalette('fireflies', palettes);

@@ -1,6 +1,6 @@
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { SevenPawsPet } from "./pet/sevenPaws.ts";
 import { COATS } from "./pet/coats";
@@ -9,7 +9,9 @@ import { defaultSettings } from "./defaults";
 import type { AppSettings, CatInput, CustomCat } from "./types";
 import { bootGuest, startSocialPresentation } from "./socialPet";
 import { recordVisitInput } from "./visitActivity";
-import type { CatActivityCommand } from './pet/catActivities';
+import { setActiveLocale } from '../vendor/kurocat/src/i18n';
+import { startWaterReminder } from './waterReminder';
+import { onRuntime } from './runtimeBridge';
 
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
@@ -128,9 +130,11 @@ async function boot() {
   const debugCoat = params.get("previewCoat");
   if (debugCoat && COATS.some((c) => c.id === debugCoat)) settings.coat = debugCoat;
 
+  setActiveLocale('zh-CN');
+  let waterRegions = () => [] as [number, number, number, number][];
   try {
     scene = new SevenPawsPet(stage, settings, customCats, (regions) => {
-      if (isTauri) void invoke("set_hit_regions", { regions });
+      if (isTauri) void invoke("set_hit_regions", { regions: regions.concat(waterRegions()) });
     }, win7Mode);
   } catch (error) {
     if (isTauri) {
@@ -145,22 +149,25 @@ async function boot() {
   bindPointer();
   listenGlobalKeysForDev();
   syncReminder();
+  const waterReminder = startWaterReminder(() => scene.canShowReminder(), () => scene.refreshHitRegions());
+  waterRegions = waterReminder.hitRegions;
+  const stopWaterRuntimeListener = onRuntime(waterReminder.check);
+  window.addEventListener('pagehide', stopWaterRuntimeListener, { once: true });
 
   document.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    if (isTauri) void invoke("open_settings");
+    if (isTauri) void invoke("open_pet_context_menu").catch(error => console.warn("[SevenPaws] 打开右键菜单失败", error));
     else window.open("settings.html", "_blank", "width=268,height=540");
   });
 
   if (isTauri) {
-    let accessChanged = false;
-    await listen<boolean>('cat-activity-access', event => {
-      accessChanged = true;
-      scene.setActivityAccess(event.payload === true);
-    });
-    await listen<CatActivityCommand>('cat-activity-action', event => { void scene.performActivityCommand(event.payload); });
-    const activityAccess = await invoke<boolean>('get_cat_activity_access').catch(() => false);
-    if (!accessChanged) scene.setActivityAccess(activityAccess === true);
+    await listen<string>('water-cat-snapshot-request', event => {
+      if (typeof event.payload !== 'string' || !/^\d{1,10}$/.test(event.payload)) return;
+      let dataUrl = '';
+      try { dataUrl = scene.captureWaterSnapshot(); }
+      catch (error) { console.warn('[SevenPaws] 补水卡截图失败', error); }
+      void emitTo('water', 'water-cat-snapshot', { id: event.payload, dataUrl }).catch(() => undefined);
+    }, { target: 'main' });
     await listen<CatInput>("cat-input", (ev) => { scene.handleInput(ev.payload); recordVisitInput(ev.payload); });
     if (win7Mode) {
       await listen<{ kind: "move" | "down" | "up"; x: number; y: number; button: number }>("win7-pointer", (ev) => {

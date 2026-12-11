@@ -5,10 +5,18 @@ namespace DeskBox.Services;
 
 internal sealed partial class SevenPawsDesktopService
 {
-    internal void OpenAppearanceSettings(string session) => WithAppearanceSession(session, () =>
+    private const string WaterReminderRequest = "open-water-reminder.request";
+
+    internal void OpenAppearanceSettings(string session) =>
+        OpenLocalWindow(session, "open-appearance-settings.request", "外观设置");
+
+    internal void OpenWaterReminder(string session) =>
+        OpenLocalWindow(session, WaterReminderRequest, "喝水提醒");
+
+    private void OpenLocalWindow(string session, string request, string title) => WithAppearanceSession(session, () =>
     {
-        if (!IsRunning) throw new InvalidOperationException("请先开启桌面小猫，再打开外观设置。");
-        SevenPawsFileStore.AtomicWrite(Path.Combine(DataRoot, "open-appearance-settings.request"),
+        if (!IsRunning) throw new InvalidOperationException($"请先开启桌面小猫，再打开{title}。");
+        SevenPawsFileStore.AtomicWrite(Path.Combine(DataRoot, request),
             DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
     });
 

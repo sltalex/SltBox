@@ -56,25 +56,6 @@ public sealed class SevenPawsAccountTests
     }
 
     [Fact]
-    public void LocalActivityStatusOnlyReadsRecentHelperState()
-    {
-        string root = Path.Combine(Path.GetTempPath(), "sevenpaws-local-activity-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            string path = Path.Combine(root, "cat-activities-state.json");
-            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 100));
-            File.WriteAllText(path, """{"timestamp":100,"ready":true,"fishing":{"active":true}}""");
-            Assert.True(SevenPawsDesktopService.ReadActivityState(root, 115)?["fishing"]?["active"]?.GetValue<bool>() == true);
-            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 116));
-            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 98));
-            File.WriteAllText(path, """{"timestamp":"100"}""");
-            Assert.Null(SevenPawsDesktopService.ReadActivityState(root, 100));
-        }
-        finally { Directory.Delete(root, recursive: true); }
-    }
-
-    [Fact]
     public async Task LockedSocialSnapshotRecoversWithoutRestartingWorkerOrReplayingCommand()
     {
         const string account = "host";
@@ -88,8 +69,7 @@ public sealed class SevenPawsAccountTests
 
         var auth = new FixtureAuth(account);
         var api = new FixtureSocialApi(account);
-        using var access = new GrayTestAccessService(auth, api);
-        using var service = new SevenPawsDesktopService(auth, api, access);
+        using var service = new SevenPawsDesktopService(auth, api);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         Task? worker = null;
         try
@@ -169,6 +149,64 @@ public sealed class SevenPawsAccountTests
             Assert.Equal(new[] { "coat", "cats" }, outfit.Select(x => x.Key));
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task WaterSyncPublishesAcknowledgementBeforeClearingDurableOperation()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sevenpaws-water-sync-" + Guid.NewGuid().ToString("N"));
+        string outbox = Path.Combine(root, "water-outbox");
+        Directory.CreateDirectory(outbox);
+        string path = Path.Combine(outbox, "one.json");
+        const string id = "0123456789abcdef0123456789abcdef";
+        File.WriteAllText(path, new JsonObject
+        {
+            ["id"] = id, ["kind"] = "prefs", ["prefs"] = new JsonObject { ["goalMl"] = 1600 }
+        }.ToJsonString());
+        var api = new FixtureWaterApi(id);
+        using var service = new SevenPawsDesktopService(new FixtureAuth("owner"), api);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var run = typeof(SevenPawsDesktopService).GetMethod("RunWaterSyncAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Task worker = (Task)run.Invoke(service, [root, "owner", stop.Token])!;
+        try
+        {
+            await api.Received.Task.WaitAsync(stop.Token);
+            Assert.True(File.Exists(path));
+            api.Release.TrySetResult();
+            while (File.Exists(path)) await Task.Delay(50, stop.Token);
+            JsonNode state = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "water-cloud.json")))!;
+            Assert.Equal(1600, state["prefs"]!["goalMl"]!.GetValue<int>());
+            Assert.Equal(id, state["ack"]![0]!.GetValue<string>());
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await worker;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class FixtureWaterApi(string id) : IAuthenticatedAccountApi
+    {
+        public TaskCompletionSource Received { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string relativePath, byte[]? jsonBody,
+            string? contentEncoding, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(HttpMethod.Post, method);
+            Assert.Equal("https", new Uri(relativePath).Scheme);
+            Assert.EndsWith("/pets/water.php", relativePath);
+            JsonNode request = JsonNode.Parse(jsonBody!)!;
+            Assert.Equal("owner", request["owner"]!.GetValue<string>());
+            Assert.Equal(id, request["ops"]![0]!["id"]!.GetValue<string>());
+            Received.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""{"entries":[],"nudges":[],"prefs":{"goalMl":1600},"ack":["{{id}}"]}""")
+            };
+        }
     }
 
     private sealed class FixtureAuth(string account) : IAuthSession

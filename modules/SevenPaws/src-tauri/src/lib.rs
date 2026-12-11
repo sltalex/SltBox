@@ -3,7 +3,7 @@
 mod cats;
 mod social;
 mod settings_navigation;
-mod activity_bridge;
+mod water_sync;
 mod desktop_pickups;
 mod config;
 mod input_hook;
@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::menu::{Menu, MenuItem};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, State, WebviewWindow,
 };
@@ -458,23 +459,6 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 }
 
 #[tauri::command]
-fn get_cat_activities() -> Option<serde_json::Value> {
-    let path = config::app_data_dir().join("cat-activities.json");
-    let metadata = std::fs::metadata(&path).ok()?;
-    if metadata.len() > 16 * 1024 { return None; }
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
-}
-
-#[tauri::command]
-fn save_cat_activities(progress: serde_json::Value) -> Result<(), String> {
-    let json = serde_json::to_string(&progress).map_err(|error| error.to_string())?;
-    if !progress.is_object() || json.len() > 16 * 1024 {
-        return Err("Invalid cat activity progress".into());
-    }
-    config::atomic_json_write(&config::app_data_dir().join("cat-activities.json"), &json)
-}
-
-#[tauri::command]
 fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -780,6 +764,40 @@ fn show_appearance_window(app: &AppHandle) {
     });
 }
 
+fn show_water_window(app: &AppHandle) {
+    static WATER_CREATE_LOCK: Mutex<()> = Mutex::new(());
+    let app = app.clone();
+    thread::spawn(move || {
+        let Ok(_guard) = WATER_CREATE_LOCK.try_lock() else { return };
+        let window = app.get_webview_window("water").map_or_else(
+            || tauri::WebviewWindowBuilder::new(&app, "water", tauri::WebviewUrl::App("water.html".into()))
+                .title("喵咪 · 喝水提醒")
+                .inner_size(390.0, 480.0)
+                .min_inner_size(340.0, 400.0)
+                .additional_browser_args(BROWSER_ARGS)
+                .build()
+                .map(|window| {
+                    window.on_window_event(|event| {
+                        if matches!(event, tauri::WindowEvent::Destroyed) {
+                            let _ = std::fs::remove_file(config::app_data_dir().join("water-ledger-request.json"));
+                        }
+                    });
+                    window
+                }),
+            Ok,
+        );
+        match window {
+            Ok(window) => { let _ = window.show(); let _ = window.set_focus(); }
+            Err(error) => eprintln!("failed to open water reminder window: {error}"),
+        }
+    });
+}
+
+#[tauri::command]
+fn open_water_reminder(app: AppHandle, window: WebviewWindow) {
+    if window.label() == "main" { show_water_window(&app); }
+}
+
 fn show_and_place_settings_window(app: &AppHandle, win: &WebviewWindow) {
     #[cfg(windows)]
     windows_zorder::hide_from_taskbar(win);
@@ -833,9 +851,26 @@ fn show_settings_window_blocking(app: &AppHandle) {
     }
 }
 
+fn show_pet_context_menu(window: &WebviewWindow) -> tauri::Result<()> {
+    let app = window.app_handle();
+    if !is_deskbox_managed() {
+        show_settings_window(app);
+        return Ok(());
+    }
+
+    let panel = MenuItem::with_id(app, "pet_context_box_panel", "BOX控制面板", true, None::<&str>)?;
+    let water = MenuItem::with_id(app, "pet_context_water", "喝水", true, None::<&str>)?;
+    let appearance = MenuItem::with_id(app, "pet_context_appearance", "猫咪外观", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&panel, &water, &appearance])?;
+    window.popup_menu(&menu)
+}
+
 #[tauri::command]
-fn open_settings(app: AppHandle) {
-    show_settings_window(&app);
+async fn open_pet_context_menu(window: WebviewWindow) -> Result<(), String> {
+    if matches!(window.label(), "main" | "guest") {
+        show_pet_context_menu(&window).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1119,15 +1154,13 @@ fn start_storage_watcher(
         let mut last_settings = file_mtime(&config_path());
         let mut last_cats = file_mtime(&cats::cats_path());
         let root = config::app_data_dir();
-        let managed = std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_some();
-        let mut last_activity_access = false;
         loop {
             thread::sleep(Duration::from_millis(400));
             if settings_navigation::take_appearance_request(&root,now_millis()/1000) {
                 show_appearance_window(&app);
             }
-            if managed {
-                activity_bridge::poll(&app, &root, &mut last_activity_access);
+            if settings_navigation::take_water_request(&root, now_millis() / 1000) {
+                show_water_window(&app);
             }
             let now_cats = file_mtime(&cats::cats_path());
             if now_cats != last_cats {
@@ -1394,23 +1427,28 @@ fn run_inner(_restarting: bool) {
 
             Ok(())
         })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "pet_context_box_panel" => show_settings_window(app),
+            "pet_context_water" => show_water_window(app),
+            "pet_context_appearance" => show_appearance_window(app),
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             runtime::get_pet_runtime,
             runtime::toggle_pet_pause,
             runtime::pet_local_action,
-            activity_bridge::get_cat_activity_access,
-            activity_bridge::publish_cat_activity_status,
             social::get_social,
+            water_sync::get_water_sync,
+            water_sync::queue_water_operation,
+            water_sync::set_water_ledger,
+            open_water_reminder,
             social::submit_social,
-            desktop_pickups::set_pickup_regions,
             social::set_social_activity,
             social::open_social,
             is_deskbox_managed,
             get_settings,
-            get_cat_activities,
-            save_cat_activities,
             update_settings,
-            open_settings,
+            open_pet_context_menu,
             close_settings,
             set_settings_modal,
             get_custom_cats,

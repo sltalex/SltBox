@@ -5,7 +5,15 @@ pub fn request_box_settings(root:&Path,now:u64)->Result<(),String> {
 }
 
 pub fn take_appearance_request(root:&Path,now:u64)->bool {
-    let path=root.join("open-appearance-settings.request");
+    take_recent_request(root, "open-appearance-settings.request", now)
+}
+
+pub fn take_water_request(root: &Path, now: u64) -> bool {
+    take_recent_request(root, "open-water-reminder.request", now)
+}
+
+fn take_recent_request(root: &Path, name: &str, now: u64) -> bool {
+    let path = root.join(name);
     let Ok(text)=std::fs::read_to_string(&path) else{return false};
     // Consume once, including stale or invalid requests left by an earlier process.
     if std::fs::remove_file(&path).is_err(){return false;}

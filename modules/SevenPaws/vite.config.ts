@@ -7,8 +7,8 @@ export default defineConfig({
       input: {
         main: "index.html",
         settings: "settings.html",
+        water: "water.html",
         social: "social.html",
-        pickups: "pickups.html",
       },
     },
   },

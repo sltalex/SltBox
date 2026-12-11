@@ -11,7 +11,6 @@ namespace DeskBox.Views.SettingsSections;
 
 public sealed partial class SevenPawsSettingsSection : UserControl
 {
-    private readonly SevenPawsDesktopService _service;
     private readonly SevenPawsSettingsController _editor;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly TextBlock _status = Text("");
@@ -29,28 +28,30 @@ public sealed partial class SevenPawsSettingsSection : UserControl
 
     public SevenPawsSettingsSection()
     {
-        var service = _service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
+        var service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
         _editor = new(service.ReadSettingsSnapshot, service.SubmitSettingsCommand);
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Styles/SettingsOverviewResources.xaml") });
         AutomationProperties.SetName(_name, "猫咪名字"); AutomationProperties.SetName(_search, "搜索猫咪");
         _name.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) SaveName(); };
         _search.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) Browse(); };
         var root = new StackPanel { Spacing = 8 };
-        var appearance = Action("猫咪外观设置", () =>
+        void OpenLocalWindow(Action<string> open)
         {
             try
             {
                 var local = service.ReadLocalAppearance();
-                service.OpenAppearanceSettings(S(local, "session"));
+                open(S(local, "session"));
                 _error = null;
             }
             catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
             { _error = error.Message; _status.Text = error.Message; }
-        });
+        }
+        var localActions = Actions();
+        var appearance = Action("猫咪外观设置", () => OpenLocalWindow(service.OpenAppearanceSettings));
         AutomationProperties.SetName(appearance, "猫咪外观设置");
-        var localActions = Actions(); localActions.Children.Add(appearance); root.Children.Add(localActions);
-        _activityPanel = CreateActivityPanel(service);
-        root.Children.Add(_activityPanel);
+        localActions.Children.Add(appearance);
+        localActions.Children.Add(Action("喝水提醒", () => OpenLocalWindow(service.OpenWaterReminder)));
+        root.Children.Add(localActions);
         var status = new Grid { ColumnSpacing = 8 };
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = Star() });
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -85,7 +86,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         _onlineHost.Content = _online; root.Children.Add(_onlineHost); Content = root;
         _timer.Tick += (_, _) => Refresh();
         Loaded += (_, _) => { if (_active) { Refresh(); _timer.Start(); } };
-        Unloaded += (_, _) => { _timer.Stop(); _activityPanel.IsExpanded = false; };
+        Unloaded += (_, _) => _timer.Stop();
     }
 
     private static TabView CreateTabs(string name)
@@ -115,7 +116,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     {
         _active = active;
         if (active) { Refresh(); _timer.Start(); }
-        else { _timer.Stop(); _activityPanel.IsExpanded = false; }
+        else _timer.Stop();
     }
 
     private static TextBlock Text(string value) => new() { Text = value, FontSize = 13, TextWrapping = TextWrapping.Wrap };
@@ -213,7 +214,6 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private void Refresh()
     {
         if (!_active) return;
-        RefreshActivities(_service);
         try
         {
             _editor.Refresh();
@@ -285,6 +285,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             var args = new JsonObject { ["target"] = target };
             string reason = presence == "offline" ? "对方尚未上线" : visits.Any(s => S(s, "sender") == account && S(s, "recipient") == target) ? "已在这里串门" : away ? "请先结束当前串门" : incoming > 0 ? "请先结束接待" : B(cat, "visiting") ? "对方正在外出串门" : N(cat, "incoming_visitors") >= capacity ? "对方接待已满" : "";
             var actions = Actions(); actions.Children.Add(Command("送 3 鱼干", "gift", args));
+            if (B(state, "water_nudges_available")) actions.Children.Add(Command("提醒喝水", "water_nudge", args));
             actions.Children.Add(Command("去串门", "visit", args, reason == "", reason));
             actions.Children.Add(Command("一起专注", "focus", args, presence != "offline" && !active.Any(s => S(s, "kind") == "focus")));
             if (active.Any(s => S(s["other"], "user_id") == target))
@@ -384,6 +385,9 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             string description = kind switch
             {
                 "gift" => recipient == S(me, "user_id") ? "送来 3 鱼干" : "收到你的 3 鱼干", "wave" => "一起挥爪", "highfive" => "一起击掌",
+                "water_nudge" => recipient == S(me, "user_id") ? "提醒你喝水" : "收到你的喝水提醒",
+                "water_reply" => recipient == S(me, "user_id") ? "回复已喝水" : "收到你的喝水回执",
+                "water_clink" => recipient == S(me, "user_id") ? "和你碰了杯" : "收到你的碰杯",
                 "feed" => "吃了一份小鱼饭 · +10 经验", "feed_fish" => "吃了一条鱼干 · +5 经验", "play" => "玩毛线球 · +5 经验",
                 "focus_done" => "专注完成 · +10 鱼干 / +15 经验", "visit_start" => "开始串门", "focus_start" => "开始双人专注", "celebrate" => "表演开心转圈",
                 "reward_2" => "Lv.2 解锁开心转圈", "reward_3" => "Lv.3 获得贴心伙伴称号", "reward_5" => "Lv.5 获得爱心环绕特效", _ => kind

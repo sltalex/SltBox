@@ -3078,6 +3078,7 @@ dependencies = [
  "objc2-app-kit",
  "oldwin",
  "oldwin-targets",
+ "png",
  "serde",
  "serde_json",
  "tauri",

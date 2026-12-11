@@ -1,6 +1,6 @@
 import type {
   AccessoryLoadout, AccessoryPackageSpec, AccessoryTabSlot, AccessoryTransform,
-  CatDimension,
+  CatDimension, CustomSlotAccessory,
 } from '../vendor/kurocat/src/wardrobeTypes';
 import { asRecord, localPlazaLimit, normalizePlazaExtras, plazaOrigin } from './plazaAppearance';
 import { STANDALONE_ACCESSORY_BY_ID, STANDALONE_ACCESSORY_CATALOG } from './plazaAccessoryCatalog';
@@ -21,6 +21,8 @@ export interface StandaloneAccessoryPayload {
   dimensions: CatDimension[];
   transform?: AccessoryTransform;
   communitySpec?: AccessoryPackageSpec;
+  custom?: CustomSlotAccessory;
+  thumbnail?: string;
 }
 
 function communityPayload(raw: Record<string, unknown> | undefined, code: string): StandaloneAccessoryPayload | undefined {
@@ -136,7 +138,10 @@ export function equipPlazaAccessory(cat: CustomCat, item: StandaloneAccessoryPay
   removePlazaAccessory(draft, slot);
   const plaza = draft.plaza ??= {};
   const loadout: AccessoryLoadout = plaza.accessories ??= { headTop: null, face: null, neck: null };
-  if (slot === 'headset') loadout.headset = true;
+  if (item.custom) {
+    (loadout.customSlotAccessories ??= {})[slot] = item.custom;
+    (loadout.customSlotMeta ??= {})[slot] = { id: item.accessoryId, name: item.name, slot };
+  } else if (slot === 'headset') loadout.headset = true;
   else if (item.communitySpec) {
     (loadout.communitySlotAccessories ??= {})[slot] = {
       id: item.accessoryId, name: item.name, shortCode: item.shortCode, spec: item.communitySpec,

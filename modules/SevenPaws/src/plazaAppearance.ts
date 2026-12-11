@@ -108,7 +108,7 @@ export function normalizePlazaExtras(value: unknown): PlazaExtras | undefined {
       if (mouse) {
         const settings: NonNullable<Sprite2DSpec['mouse']> = {};
         for (const [key, min, max] of [
-          ['reachX', -.6, .6], ['reachY', -.4, .4], ['bodyShiftRatio', 0, .65], ['tiltDeg', -45, 45],
+        ['reachX', -.6, .6], ['reachY', -.4, .4], ['bodyShiftRatio', 0, .72], ['tiltDeg', -45, 45],
         ] as const) {
           const value = mouse[key];
           if (typeof value === 'number' && Number.isFinite(value)) settings[key] = num(value, min, max, 0);
@@ -153,9 +153,12 @@ export function normalizePlazaExtras(value: unknown): PlazaExtras | undefined {
       if (!item || !['sphere','ellipsoid','box','roundedBox','cylinder','cone','torus','capsule'].includes(String(item.shape)) ||
           !['body','head','leftArm','rightArm','tail','prop'].includes(String(item.mount))) continue;
       const pos = vec(item.pos,-8,8), scale = vec(item.scale,.001,8), rot = vec(item.rot,-20,20);
-      if (!pos || !scale || typeof item.color !== 'string' || !hex.test(item.color)) continue;
+      const from = vec(item.from,-8,8), to = vec(item.to,-8,8);
+      const endpoints = from && to && from.some((value, index) => value !== to[index]);
+      if ((!endpoints && (!pos || !scale)) || typeof item.color !== 'string' || !hex.test(item.color)) continue;
       primitives.push({ mount:item.mount as Primitive['mount'], shape:item.shape as Primitive['shape'],
-        pos, scale, rot, color:item.color, roughness:num(item.roughness,0,1,.6),
+        ...(endpoints ? { from, to, radius:num(item.radius,.015,.6,.085) } : { pos, scale, rot }),
+        color:item.color, roughness:num(item.roughness,0,1,.6),
         ...(typeof item.emissive === 'string' && hex.test(item.emissive) ? { emissive:item.emissive } : {}) });
     }
     if (primitives.length) out.procedural3d = {
@@ -190,11 +193,20 @@ export function normalizePlazaExtras(value: unknown): PlazaExtras | undefined {
       if (transform) (loadout.transforms ??= {})[slot] = { x:num(transform.x,-2,2,0), y:num(transform.y,-2,2,0), scale:num(transform.scale,.2,3,1) };
     }
     const custom = asRecord(clothes.customSlotAccessories);
+    const customMeta = asRecord(clothes.customSlotMeta);
     for (const slot of ['headTop','face','neck','headset'] as const) {
       const item = asRecord(custom?.[slot]);
-      const image = asset(item);
-      if (item && image?.dataUrl) (loadout.customSlotAccessories ??= {})[slot] = {
-        slot, id:slot, name:typeof item.name === 'string' ? item.name.slice(0,32) : slot, dataUrl:image.dataUrl,
+      const image = item?.dataUrl ?? asset(item)?.dataUrl;
+      if (!item || !isPartImage(image)) continue;
+      const meta = asRecord(customMeta?.[slot]);
+      const ids = [meta?.id, item.id];
+      const id = ids.find((value): value is string => typeof value === 'string' && /^[\w:-]{1,128}$/.test(value)) ?? slot;
+      const name = typeof item.name === 'string' ? item.name.slice(0,32) : slot;
+      (loadout.customSlotAccessories ??= {})[slot] = { slot, id, name, dataUrl:image };
+      if (meta) (loadout.customSlotMeta ??= {})[slot] = {
+        slot, id, name,
+        ...(typeof meta.imageHash === 'string' && /^[a-f\d]{8,64}$/i.test(meta.imageHash) ? { imageHash:meta.imageHash } : {}),
+        ...(typeof meta.sourceSkinId === 'string' && /^[\w:-]{1,128}$/.test(meta.sourceSkinId) ? { sourceSkinId:meta.sourceSkinId } : {}),
       };
     }
     const community = asRecord(clothes.communitySlotAccessories);
@@ -207,9 +219,9 @@ export function normalizePlazaExtras(value: unknown): PlazaExtras | undefined {
       };
     }
     const sticker = asRecord(clothes.customSticker);
-    const image = asset(sticker);
-    if (sticker && image?.dataUrl) loadout.customSticker = {
-      name:typeof sticker.name === 'string' ? sticker.name.slice(0,32) : 'Sticker', dataUrl:image.dataUrl,
+    const stickerImage = sticker?.dataUrl ?? asset(sticker)?.dataUrl;
+    if (sticker && isPartImage(stickerImage)) loadout.customSticker = {
+      name:typeof sticker.name === 'string' ? sticker.name.slice(0,32) : 'Sticker', dataUrl:stickerImage,
       x:num(sticker.x,-2,2,0), y:num(sticker.y,-2,2,0), scale:num(sticker.scale,.05,3,1),
       rotationDeg:num(sticker.rotationDeg,-360,360,0),
     };

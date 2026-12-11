@@ -21,8 +21,16 @@ try {
 New-Item -ItemType Directory -Force -Path $assets | Out-Null
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $assets 'LICENSE.txt') -Force
 Copy-Item -LiteralPath (Join-Path $source 'UPSTREAM.json') -Destination (Join-Path $assets 'UPSTREAM.json') -Force
+Copy-Item -LiteralPath (Join-Path $source 'vendor/water-reminder/LICENSE') -Destination (Join-Path $assets 'Water-Reminder-LICENSE.txt') -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $source 'dist') | Out-Null
 Copy-Item -Path (Join-Path $staging 'dist\*') -Destination (Join-Path $source 'dist') -Recurse -Force
+# Remove obsolete generated chunks before Tauri embeds the frontend.
+$distAssets = Join-Path $source 'dist/assets'
+$stagedAssets = Join-Path $staging 'dist/assets'
+Get-ChildItem -LiteralPath $distAssets -File | Where-Object {
+    $_.Name -match '^(?:fishing(?:Desktop(?:2d)?|Catches3d)|catCafeDesktop)-[\w-]+\.js$' -and
+        -not (Test-Path -LiteralPath (Join-Path $stagedAssets $_.Name))
+} | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 $cargoArgs = @('build', '--manifest-path', (Join-Path $source 'src-tauri\Cargo.toml'), '--release', '--locked', '--features', 'tauri/custom-protocol')
 if ($UseMirror) {
     # A config file also works under Windows PowerShell's legacy native argument quoting.

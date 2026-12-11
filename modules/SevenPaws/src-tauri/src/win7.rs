@@ -543,8 +543,16 @@ unsafe extern "system" fn window_proc(
         }
         WM_RBUTTONDOWN => 0,
         WM_RBUTTONUP => {
-            if let Some(app) = hub().app.lock().unwrap().clone() {
-                crate::show_settings_window(&app);
+            let app = hub().app.lock().unwrap().clone();
+            if let Some(app) = app {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(window) = handle.get_webview_window("main") {
+                        if let Err(error) = crate::show_pet_context_menu(&window) {
+                            eprintln!("failed to open pet context menu: {error}");
+                        }
+                    }
+                });
             }
             0
         }

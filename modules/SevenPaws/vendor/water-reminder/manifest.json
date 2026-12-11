@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "water-reminder",
+  "code": "KCS-WATER-REMIND",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minClientVersion": "5.2.3",
+  "author": "玉帅",
+  "authorUrl": "https://github.com/yushuaige",
+  "license": "MIT",
+  "official": false,
+  "featured": false,
+  "category": "productivity",
+  "platforms": [
+    "windows",
+    "macos",
+    "linux"
+  ],
+  "offlineOnly": true,
+  "permissions": [
+    "pet.snapshot",
+    "storage.local",
+    "image.export"
+  ],
+  "sourceUrl": "https://github.com/qianyiai/KuroCat-Skills/tree/main/skills/water-reminder",
+  "window": {
+    "width": 560,
+    "height": 603,
+    "resizable": true,
+    "minWidth": 520,
+    "minHeight": 540
+  },
+  "name": {
+    "zh-CN": "喝水提醒",
+    "zh-TW": "喝水提醒",
+    "en-US": "Sip & Purr",
+    "ja-JP": "水分補給リマインダー",
+    "ko-KR": "물 마시기 알림",
+    "es-ES": "Recordatorio de Agua",
+    "pt-BR": "Lembrete de Água",
+    "ru-RU": "Напоминание о воде",
+    "de-DE": "Wasser-Trink-Erinnerung"
+  },
+  "tagline": {
+    "zh-CN": "猫咪守着你今天的水杯：记进度、算杯数，喝不够就隔一会儿来催一口",
+    "zh-TW": "貓咪守著你今天的水杯：記進度、算杯數，喝不夠就隔一會兒來催一口",
+    "en-US": "Your cat keeps an eye on today’s cup: logs, cup counts, and a nudge when you fall behind",
+    "ja-JP": "明るい水分カード＋今の愛猫＋毎日の水分進捗、やさしくひと口促します",
+    "ko-KR": "밝은 수분 카드 + 지금 키우는 고양이 + 하루 물 섭취 진행률, 부드러운 알림",
+    "es-ES": "Tarjeta clara de hidratación con tu gato actual, progreso diario y avisos suaves",
+    "pt-BR": "Cartão claro de hidratação com seu gato atual, progresso diário e lembretes gentis",
+    "ru-RU": "Светлая карточка воды с вашим котом, дневным прогрессом и мягкими напоминаниями",
+    "de-DE": "Helle Wasser-Karte mit deiner aktuellen Katze, Tagesfortschritt und sanften Trink-Impulsen"
+  },
+  "description": {
+    "zh-CN": "一张浅色补水卡：左边是你此刻正在养的猫（3D 或 2D 实时抓拍，透明背景），右边是今日饮水进度环、8 格水杯刻度与连续达标天数。点「喝一杯」即可打卡，支持半杯、撤销、按杯量自动折算；近 7 天柱状图与今日饮水时间轴帮你看清节奏。可自定义每日目标（1200~3000 ml）与单杯容量（150~300 ml），并按 30/45/60/90 分钟的间隔让猫猫轻声提醒你补水（仅卡片打开时生效，深夜静音）。一键复制或保存 1080×1350 补水战绩卡，纯本地运行、零联网、不读取任何按键内容。",
+    "zh-TW": "一張淺色補水卡：左邊是你此刻正在養的貓（3D 或 2D 即時抓拍，透明背景），右邊是今日飲水進度環、8 格水杯刻度與連續達標天數。點「喝一杯」即可打卡，支援半杯、撤銷、按杯量自動換算；近 7 天柱狀圖與今日飲水時間軸幫你看清節奏。可自訂每日目標（1200~3000 ml）與單杯容量（150~300 ml），並按 30/45/60/90 分鐘的間隔讓貓貓輕聲提醒你補水（僅卡片開啟時生效，深夜靜音）。一鍵複製或儲存 1080×1350 補水戰績卡，純本機執行、零連網、不讀取任何按鍵內容。",
+    "en-US": "A light hydration card: your active cat on the left (live 3D or 2D snapshot on transparent background) and today's progress ring, 8-cup gauge and streak on the right. Tap to log a glass, with half-glass, undo and automatic ml maths; a 7-day bar chart and today's sip timeline keep the rhythm visible. Customise your daily goal (1200–3000 ml) and cup size (150–300 ml), and let your cat nudge you every 30/45/60/90 minutes (active while the card is open, quiet at night). Copy or save a 1080×1350 hydration card — fully local, zero network, never reads keystrokes.",
+    "ja-JP": "明るい水分カード：左に今の愛猫（3D/2D のリアルタイム撮影・透過背景）、右に今日の進捗リング・8杯メモリ・連続達成日数。ワンタップで記録、ハーフ・取り消し・ml 自動計算対応。7日間グラフと今日の飲水タイムラインでリズムを確認。目標（1200〜3000 ml）と1杯量（150〜300 ml）を変更でき、30/45/60/90分間隔で猫がやさしく促します（カード表示中のみ、深夜は静音）。1080×1350 の記録カードをコピー／保存。完全ローカル、通信ゼロ、キー入力内容は一切読み取りません。",
+    "ko-KR": "밝은 수분 카드: 왼쪽에는 지금 키우는 고양이(3D/2D 실시간 캡처, 투명 배경), 오른쪽에는 오늘의 진행 링·8잔 눈금·연속 달성 일수. 한 번 눌러 기록하고 반 잔·되돌리기·ml 자동 계산을 지원합니다. 7일 막대 그래프와 오늘의 물 타임라인으로 리듬을 확인하고, 목표(1200~3000 ml)와 잔 용량(150~300 ml)을 설정해 30/45/60/90분 간격으로 고양이가 부드럽게 알려줍니다(카드가 열려 있을 때만, 심야는 무음). 1080×1350 카드 복사·저장. 완전 로컬, 네트워크 없음, 키 입력 내용 미수집.",
+    "es-ES": "Una tarjeta clara de hidratación: tu gato actual a la izquierda (captura 3D o 2D en tiempo real con fondo transparente) y a la derecha el anillo de progreso, la escala de 8 vasos y la racha. Un toque registra un vaso, con medio vaso, deshacer y cálculo automático en ml; el gráfico de 7 días y la línea de tiempo muestran el ritmo. Ajusta objetivo (1200–3000 ml) y vaso (150–300 ml), y deja que tu gato te avise cada 30/45/60/90 minutos (solo con la tarjeta abierta, silencio nocturno). Copia o guarda una tarjeta 1080×1350. Todo local, sin red y sin leer pulsaciones.",
+    "pt-BR": "Um cartão claro de hidratação: seu gato atual à esquerda (captura 3D ou 2D em tempo real, fundo transparente) e à direita o anel de progresso, a escala de 8 copos e a sequência. Um toque registra um copo, com meio copo, desfazer e cálculo automático em ml; o gráfico de 7 dias e a linha do tempo mostram o ritmo. Ajuste meta (1200–3000 ml) e copo (150–300 ml), e deixe o gato avisar a cada 30/45/60/90 minutos (só com o cartão aberto, silêncio à noite). Copie ou salve um cartão 1080×1350. Tudo local, sem rede e sem ler teclas.",
+    "ru-RU": "Светлая карточка воды: слева ваш текущий кот (снимок 3D/2D в реальном времени на прозрачном фоне), справа кольцо прогресса, шкала из 8 стаканов и серия дней. Одно нажатие фиксирует стакан, есть половина, отмена и автопересчёт в мл; график за 7 дней и шкала времени показывают ритм. Настройте цель (1200–3000 мл) и объём стакана (150–300 мл), и кот будет мягко напоминать каждые 30/45/60/90 минут (только при открытой карточке, ночью тихо). Копируйте или сохраняйте карточку 1080×1350. Всё локально, без сети и без чтения клавиш.",
+    "de-DE": "Eine helle Wasser-Karte: links deine aktuelle Katze (3D- oder 2D-Liveaufnahme auf transparentem Hintergrund), rechts Fortschrittsring, 8-Tassen-Skala und Serie. Ein Tippen protokolliert ein Glas, inklusive halbem Glas, Rückgängig und automatischer ml-Rechnung; 7-Tage-Balken und Tages-Zeitachse zeigen den Rhythmus. Ziel (1200–3000 ml) und Glasgröße (150–300 ml) sind einstellbar, und deine Katze erinnert alle 30/45/60/90 Minuten (nur bei geöffneter Karte, nachts still). Karte als 1080×1350 kopieren oder speichern. Rein lokal, kein Netzwerk, keine Tastatureingaben."
+  },
+  "privacyNote": {
+    "zh-CN": "100% 纯本地离线运行：不申请键鼠统计权限、不接触任何按键内容或窗口标题；饮水记录只存在本地应用数据目录，零网络请求。提醒由卡片内的本地定时器触发，关窗即停止。",
+    "zh-TW": "100% 純本機離線執行：不申請鍵鼠統計權限、不接觸任何按鍵內容或視窗標題；飲水紀錄只存在本機應用資料目錄，零網路請求。提醒由卡片內的本地計時器觸發，關窗即停止。",
+    "en-US": "100% local & offline: no keystroke-statistics permission is requested, and no key contents or window titles are ever touched. Water logs live only in the local app data directory with zero network requests. Reminders come from an in-card local timer and stop when the card closes.",
+    "ja-JP": "完全ローカル・オフライン：キー統計の権限は要求せず、入力内容やウィンドウタイトルには触れません。記録はローカルのみ、通信ゼロ。リマインダーはカード内のローカルタイマーで動作し、閉じると停止します。",
+    "ko-KR": "100% 로컬 오프라인: 키 통계 권한을 요청하지 않으며 입력 내용이나 창 제목을 읽지 않습니다. 기록은 로컬 앱 데이터에만 저장되고 네트워크 요청은 없습니다. 알림은 카드 내부 로컬 타이머로 동작하며 창을 닫으면 멈춥니다.",
+    "es-ES": "100% local y sin conexión: no se solicita permiso de estadísticas de teclado ni se tocan pulsaciones o títulos de ventana. Los registros quedan solo en el directorio local, sin red. Los avisos usan un temporizador interno y se detienen al cerrar la tarjeta.",
+    "pt-BR": "100% local e offline: não solicita permissão de estatísticas de teclado nem acessa teclas ou títulos de janela. Os registros ficam apenas no diretório local, sem rede. Os lembretes usam um temporizador interno e param ao fechar o cartão.",
+    "ru-RU": "100% локально и офлайн: разрешение на статистику клавиатуры не запрашивается, содержимое клавиш и заголовки окон не читаются. Записи хранятся только локально, сетевых запросов нет. Напоминания работают на внутреннем таймере и останавливаются при закрытии карточки.",
+    "de-DE": "100% lokal & offline: keine Berechtigung für Tastenstatistik, kein Zugriff auf Tasteneingaben oder Fenstertitel. Protokolle bleiben ausschließlich im lokalen App-Datenordner, ohne Netzwerkanfragen. Erinnerungen laufen über einen internen Timer und enden beim Schließen der Karte."
+  }
+}

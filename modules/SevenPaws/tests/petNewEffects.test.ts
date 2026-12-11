@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ambientCritters, transitionEffects, groundSlam } from '../src/pet/effectCatalog.ts';
-import { sampleCritter, equippedCritterCount, mouseImpactRect } from '../src/pet/critterMotion.ts';
+import { ambientCritters, createCritterEffect, transitionEffects, groundSlam } from '../src/pet/effectCatalog.ts';
+import { sampleCritter, equippedCritterCount, mouseImpactRect, repeatableCritters } from '../src/pet/critterMotion.ts';
 import { createFrame, clearFrame, createFx, composite } from '../vendor/pixelfx/src/core/index.js';
 import { FxLayer } from '../src/pet/fxLayer.ts';
+import { CritterLayer } from '../src/pet/critterLayer.ts';
 import { equipmentArgs, hasEquipment } from '../src/petEquipment.ts';
 
 test('all eight pinned effects produce transparent animated pixels and keep original duration',()=>{
@@ -27,6 +28,21 @@ test('legacy equipment toggles preserve independent slots and default to one ani
   assert.equal(equippedCritterCount('bird',[],{bird:7}),0);
   assert.equal(equippedCritterCount('bird',['bird'],{bird:0}),0);
   assert.equal(equippedCritterCount('bird',['bird'],{bird:1.5}),0);
+});
+
+test('all five shop animals render distinct colors at the same animation pose', () => {
+  for (const id of repeatableCritters) {
+    const render = (hue: number) => {
+      const fx = createCritterEffect(id, hue);
+      const [w, h] = fx.meta.size, [x, y] = fx.meta.origin;
+      const frame = createFrame(w, h, -x, -y);
+      fx.update(.4);
+      fx.draw(frame);
+      return frame.color;
+    };
+    assert.notDeepEqual(render(0), render(150), id);
+    assert.deepEqual(render(150), render(150), id);
+  }
 });
 
 const mouse={x:.17,y:.78,width:.065};
@@ -66,10 +82,10 @@ test('slime stays opposite the mouse and enlarged slam stays aligned with the mo
   }
 });
 
-test('visibility switches once at actual half playback time, pauses and destroy cancel pending work',()=>{
+function canvasHarness(onImage = (_image: ImageData) => {}) {
   const tasks=new Map<number,FrameRequestCallback>();let seq=0;
-  const context={clearRect(){},putImageData(){},drawImage(){},imageSmoothingEnabled:false};
-  const canvas=()=>({className:'',style:{cssText:''},width:0,height:0,setAttribute(){},getContext:()=>context,remove(){}});
+  const context={clearRect(){},putImageData:onImage,drawImage(){},save(){},restore(){},translate(){},scale(){},imageSmoothingEnabled:false};
+  const canvas=()=>({className:'',style:{cssText:''},dataset:{},width:0,height:0,setAttribute(){},getContext:()=>context,remove(){}});
   const reduced={matches:false,addEventListener(){},removeEventListener(){}};
   Object.assign(globalThis,{
     document:{hidden:false,createElement:()=>canvas(),addEventListener(){},removeEventListener(){}},
@@ -79,8 +95,46 @@ test('visibility switches once at actual half playback time, pauses and destroy 
   });
   let now=0;
   const tick=()=>{now+=40;const callbacks=[...tasks.values()];tasks.clear();callbacks.forEach(cb=>cb(now));};
+  const host = {clientWidth:660,clientHeight:480,append(){}} as unknown as HTMLElement;
+  return { tick, reduced, host };
+}
+
+test('critters get individual colors and reapplication rerolls only the selected species', t => {
+  const frames: Uint8ClampedArray[] = [];
+  const { tick, reduced, host } = canvasHarness(image => frames.push(image.data.slice()));
+  // Equal phases make color the only difference between the two butterflies.
+  const samples = [.2, .05, .2, .35, .2, .48, .2, .63, .2, .92];
+  const random = t.mock.method(Math, 'random', () => samples.shift() ?? .5);
+  const layer = new CritterLayer(host, () => mouse);
+  try {
+    layer.setEquipment(['butterfly', 'jellyfish'], { butterfly: 2 }, { butterfly: 'apply-1' });
+    reduced.matches = true;
+    tick();
+    const first = frames.splice(0);
+    assert.equal(first.length, 3);
+    assert.notDeepEqual(first[0], first[1]);
+
+    layer.setEquipment(['butterfly', 'jellyfish'], { butterfly: 2 }, { butterfly: 'apply-1' });
+    tick();
+    assert.deepEqual(frames.splice(0), first);
+    assert.equal(random.mock.callCount(), 6);
+
+    layer.setEquipment(['butterfly', 'jellyfish'], { butterfly: 2 }, { butterfly: 'apply-2' });
+    tick();
+    // Kept animals retain their place in the map, followed by the newly equipped animals.
+    assert.deepEqual(frames[0], first[2]);
+    assert.notDeepEqual(frames[1], first[0]);
+    assert.notDeepEqual(frames[2], first[1]);
+    assert.equal(random.mock.callCount(), 10);
+  } finally {
+    layer.destroy();
+  }
+});
+
+test('visibility switches once at actual half playback time, pauses and destroy cancel pending work',()=>{
+  const { tick, reduced, host } = canvasHarness();
   for(const module of Object.values(transitionEffects)) {
-    const layer=new FxLayer({clientWidth:660,clientHeight:480,append(){}} as unknown as HTMLElement);
+    const layer=new FxLayer(host);
     let switches=0;layer.play(module,[0,0,1,1],()=>switches++);
     tick();for(let i=0;i<Math.floor(module.meta.duration/2/.04)-1;i++)tick();
     assert.equal(switches,0);

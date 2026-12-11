@@ -26,8 +26,7 @@ public static class ServiceRegistry
         services.AddSingleton<GrayTestAccessService>(sp => new GrayTestAccessService(
             sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>()));
         services.AddSingleton<SevenPawsDesktopService>(sp => new SevenPawsDesktopService(
-            sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>(),
-            sp.GetRequiredService<GrayTestAccessService>()));
+            sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>()));
         services.AddSingleton<MoYuCoordinator>(sp => new MoYuCoordinator(
             sp.GetRequiredService<IAuthSession>(), sp.GetRequiredService<IAuthenticatedAccountApi>(),
             canAccess: () => sp.GetRequiredService<GrayTestAccessService>().IsAllowed));

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "water",
+  "description": "Snapshot events for the bundled water reminder card",
+  "windows": ["water"],
+  "permissions": ["core:event:default"]
+}

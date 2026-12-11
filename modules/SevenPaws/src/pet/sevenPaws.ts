@@ -6,7 +6,7 @@ import { buildCoatPalette, type CoatPalette } from "./catPalette";
 import type { VisitPose } from "../visitMotion";
 import { onRuntime, onPetAction } from '../runtimeBridge';
 import { runtimePaused } from '../runtimePolicy';
-import type { CatActivityCommand } from './catActivities';
+import type { PetCare } from '../socialBridge';
 
 type Region = [number, number, number, number];
 
@@ -18,7 +18,7 @@ export interface RefCatApi {
   tap(side: "Left" | "Right"): void;
   setOptions(options: Record<string, unknown>): void;
   performSocial(kind: string, elapsed: number, side: number): void;
-  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string; cursor?: string; effect_counts?:Record<string,number> } | null): void;
+  setCare(care: PetCare | null): void;
   setCustomCoat(coat: CoatPalette): void;
   mouseMoved(): void;
   mouseWheel(delta: number): void;
@@ -97,7 +97,7 @@ export class SevenPawsPet {
       manualRender: win7Mode,
       onError: win7Mode ? (message) => this.logDebug(`webgl:${message}`) : undefined,
       onDebug: win7Mode ? (message) => this.logDebug(message) : undefined,
-    }) : new KuroCat(host, settings, cats, true, localControl && this.audioOwner ? () => this.refreshHitRegions() : undefined);
+    }) : new KuroCat(host, settings, cats, true);
     if (!api) throw new Error("Reference cat renderer failed to start");
     this.api = api;
     this.host = host;
@@ -136,7 +136,6 @@ export class SevenPawsPet {
 
   handleInput(ev: CatInput) {
     if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose) return;
-    if (this.api instanceof KuroCat) this.api.recordActivityInput(ev);
     switch (ev.kind) {
       case "keyDown":
         if (ev.repeat) return;
@@ -263,6 +262,14 @@ export class SevenPawsPet {
   setVisitView(scale: number) { this.api.setVisitView(scale); }
   setActorCount(count: number) { if (this.api instanceof KuroCat) this.api.setActorCount(count); }
 
+  canShowReminder() {
+    return !this.runtimeSuspended && !this.visitHidden && !this.visitSuspended;
+  }
+
+  captureWaterSnapshot() {
+    return this.api instanceof KuroCat && !this.visitHidden && !this.visitSuspended ? this.api.capturePoseDataUrl() : '';
+  }
+
   private syncEnabled() {
     this.clearInput();
     this.api.setInputEnabled(!this.runtimeSuspended && !document.hidden && !this.visitHidden && !this.visitSuspended);
@@ -274,7 +281,7 @@ export class SevenPawsPet {
     this.api.performSocial(kind, elapsed, side);
   }
 
-  setCare(care: { hunger: number; mood: number; effect?: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string; cursor?: string; effect_counts?:Record<string,number> } | null) {
+  setCare(care: PetCare | null) {
     this.api.setCare(care);
   }
 
@@ -299,14 +306,6 @@ export class SevenPawsPet {
 
   refreshHitRegions() {
     requestAnimationFrame(() => { if (!this.destroyed) this.syncRegions(true); });
-  }
-
-  setActivityAccess(allowed: boolean) {
-    if (this.api instanceof KuroCat) this.api.setActivityAccess(allowed);
-  }
-
-  performActivityCommand(command: CatActivityCommand) {
-    if (this.api instanceof KuroCat) return this.api.performActivityCommand(command);
   }
 
   press(code: string) {

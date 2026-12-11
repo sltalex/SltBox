@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createAppearanceDraft } from '../src/appearanceDraft.ts';
 import { equipPlazaAccessory, importPlazaAccessory, removePlazaAccessory } from '../src/plazaAccessory.ts';
 import { normalizePlazaExtras } from '../src/plazaAppearance.ts';
+import { importPlazaAppearance } from '../src/plazaImport.ts';
 
 const crown = {
   id: 'public-crown',
@@ -30,6 +31,30 @@ test('community code previews on the same cat, survives a data round trip, and r
   removePlazaAccessory(next, 'headTop');
   assert.equal(normalizePlazaExtras(next.plaza)!.accessories!.communitySlotAccessories, undefined);
   assert.equal(next.plaza!.accessories!.face, 'round-glasses');
+});
+
+test('embedded accessories retain their slot and identity when imported and removed', async t => {
+  const png = Uint8Array.from([137,80,78,71,13,10,26,10,0]);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(png, {headers:{'content-type':'image/png'}}));
+  const {cat} = await importPlazaAppearance(JSON.stringify({
+    title: '同名饰品', skin: {furColor:'#17161c'}, accessories: {
+      customSlotAccessories: {
+        headTop: {name:'星星', url:'/api/v1/assets/hat.png'},
+        neck: {name:'星星', dataUrl:'/api/v1/assets/neck.png'},
+      },
+      customSlotMeta: {
+        headTop: {id:'hat-a', imageHash:'aabbccdd11223344', sourceSkinId:'skin-a'},
+        neck: {id:'neck-b', imageHash:'11223344aabbccdd', sourceSkinId:'skin-b'},
+      },
+    },
+  }));
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(cat.plaza?.accessories?.customSlotAccessories?.neck?.id, 'neck-b');
+  removePlazaAccessory(cat, 'headTop');
+  const saved = normalizePlazaExtras(JSON.parse(JSON.stringify(cat.plaza)))?.accessories;
+  assert.equal(saved?.customSlotMeta?.headTop, undefined);
+  assert.equal(saved?.customSlotMeta?.neck?.sourceSkinId, 'skin-b');
+  assert.equal(saved?.customSlotMeta?.neck?.imageHash, '11223344aabbccdd');
 });
 
 test('offline codes resolve only valid built-in slot and accessory combinations', async t => {

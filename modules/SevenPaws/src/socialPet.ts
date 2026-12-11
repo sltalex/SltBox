@@ -78,6 +78,8 @@ export function startSocialPresentation(scene: SevenPawsPet, guest = false) {
         if (!guest && (!firstSnapshot || age<30) && age<604800) {
           const descriptions: Record<string,string> = {
             gift:`${e.sender_name ?? "另一只小猫"}送来了 3 鱼干`,
+            water_reply:`${e.sender_name ?? "另一只小猫"}回复：已经喝水啦 💧`,
+            water_clink:`${e.sender_name ?? "另一只小猫"}和你碰了杯 💧`,
             visit_start:`${e.sender_name ?? "另一只小猫"}来串门啦`,
             focus_start:`和${e.sender_name ?? "另一只小猫"}开始一起专注`,
             focus_done:"专注完成！+10 鱼干，+15 经验", feed:"开饭啦！+10 经验", feed_fish:"鱼干真好吃！+5 经验", play:"毛线球真好玩！+5 经验",
@@ -148,11 +150,11 @@ export async function bootGuest(stage: HTMLDivElement) {
   let state: SocialState | undefined;
   let serverTime = 0, received = performance.now();
   let stopped = false, polling = false;
-  const openSettings = (event: MouseEvent) => {
+  const openContextMenu = (event: MouseEvent) => {
     event.preventDefault();
-    void invoke("open_settings").catch(() => undefined);
+    void invoke("open_pet_context_menu").catch(error => console.warn("[SevenPaws] 打开右键菜单失败", error));
   };
-  document.addEventListener("contextmenu", openSettings);
+  document.addEventListener("contextmenu", openContextMenu);
   const now = () => serverTime + (performance.now() - received) / 1000;
   const dispose = () => {
     const key = sceneKey;
@@ -165,7 +167,8 @@ export async function bootGuest(stage: HTMLDivElement) {
     try {
       state = await getSocial();
       if (state.server_time !== serverTime) { serverTime = state.server_time ?? 0; received = performance.now(); }
-      const profiles = homeVisitRoster(state, now());
+      const profiles = homeVisitRoster(state, now()).map(profile => profile.user_id === state?.me?.user_id
+        ? { ...profile, care: state.me.care } : profile);
       if (profiles.length < 2 || !state.me) { dispose(); return; }
       const settings = await invoke<AppSettings>("get_settings");
       const cats = await invoke<CustomCat[]>("get_custom_cats");
@@ -192,7 +195,7 @@ export async function bootGuest(stage: HTMLDivElement) {
   const expiry = setInterval(() => { if (homeVisitRoster(state, now()).length < 2) dispose(); }, 250);
   window.addEventListener("beforeunload", () => {
     stopped = true; clearInterval(interval); clearInterval(expiry); unlistenInput(); dispose();
-    document.removeEventListener("contextmenu", openSettings);
+    document.removeEventListener("contextmenu", openContextMenu);
   });
   await poll();
 }

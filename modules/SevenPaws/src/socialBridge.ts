@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CustomCat } from "./types";
 import type { VisitInputActivity } from "./visitActivity";
-export interface PetCare { experience: number; level: number; level_progress: number; level_goal: number; hunger: number; mood: number; last_play_at: number; badge: string; effect: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string; cursor?: string; effect_counts?:Record<string,number> }
+import type { CritterId } from "./pet/critterMotion";
+export interface PetCare { experience: number; level: number; level_progress: number; level_goal: number; hunger: number; mood: number; last_play_at: number; badge: string; effect: string; effects?: string[]; effect_palettes?: Record<string, string[]>; impact?: string; cursor?: string; effect_counts?:Record<string,number>; effect_applications?: Partial<Record<CritterId, string>> }
 export interface ShopItem { id: string; name: string; price: number; kind: "food" | "toy" | "badge" | "effect" | "impact" | "cursor"; description: string; repeatable?: boolean; max_quantity?: number }
 export interface LevelReward { id: string; name: string; level: number; kind: "action" | "badge" | "effect" | "automatic"; description: string }
 export interface DesktopPickup {id:string;kind:'power-star'|'coin-spin'|'gem-spin'|'crystal-shard'|'chest-open';slot:number;spawned_at:number;expires_at:number;coins?:number;coins_min?:number;coins_max?:number}

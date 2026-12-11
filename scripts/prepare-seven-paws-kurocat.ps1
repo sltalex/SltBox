@@ -21,6 +21,19 @@ if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.2 Plaza adaptation failed.' }
 & node (Join-Path $PSScriptRoot 'adapt-seven-paws-community-accessories.mjs') $target
 if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.2 community accessory adaptation failed.' }
 
+# Apply the selected v5.2.3 changes on top of the existing Box adapters.
+$renderingPatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.3-rendering-box.patch'
+& git -C $repository apply --check --directory=modules/SevenPaws/vendor/kurocat $renderingPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.3 rendering patch does not match the adapted source.' }
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $renderingPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.3 rendering patch could not be applied.' }
+
+$capturePatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.3-capture-box.patch'
+$snapshotSource = Join-Path $target 'src/poseSnapshot.ts'
+if (Test-Path -LiteralPath $snapshotSource -PathType Leaf) { Remove-Item -LiteralPath $snapshotSource }
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $capturePatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.3 capture patch could not be applied.' }
+
 foreach ($file in @('LICENSE', 'NOTICE.md', 'BOX-UPSTREAM.json')) {
     Copy-Item -LiteralPath (Join-Path $repository "modules/SevenPaws/vendor/pixelfx/$file") -Destination (Join-Path $repository "src/DeskBox/Assets/SevenPaws/PixelFX-$file") -Force
 }

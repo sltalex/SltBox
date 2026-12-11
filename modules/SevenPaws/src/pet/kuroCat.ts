@@ -2,16 +2,17 @@ import { KuroCatEngine3D } from '../../vendor/kurocat/src/catEngine3d';
 import { KuroCatEngine } from '../../vendor/kurocat/src/catEngine';
 import { catAudio as upstreamAudio } from '../../vendor/kurocat/src/audio';
 import { applyPetInteraction } from '../../vendor/kurocat/src/petInteraction';
-import type { AppSettings, CatInput, CustomCat } from '../types';
+import type { AppSettings, CustomCat } from '../types';
 import type { RefCatApi } from './sevenPaws';
 import { keyCodeToVk, resolveAppearance } from './kuroAppearance';
 import { invoke } from '@tauri-apps/api/core';
 import { beginPointerDrag } from './pointerDrag';
 import { normalizePlazaExtras } from '../plazaAppearance';
+import { withCachedAccessoryAssets } from '../accessoryAssets';
 import { PixelPetEffects } from './pixelEffects';
 import { actorFrameCap, type PetEmotion } from '../runtimePolicy';
 import { PetStroke } from './petStroke';
-import { CatActivities, type CatActivityCommand } from './catActivities';
+import type { PetCare } from '../socialBridge';
 
 type Engine = KuroCatEngine | KuroCatEngine3D;
 type RenderMode = '2d' | '3d';
@@ -43,17 +44,15 @@ export class KuroCat implements RefCatApi {
   private cancelDrag?: () => void;
   private observer: ResizeObserver;
   private readonly pixelEffects: PixelPetEffects;
-  private readonly activities?: CatActivities;
+  private appearanceRevision = 0;
   private readonly visibility = () => {
     if (!this.enabled || document.hidden) this.clear();
     this.engine.setDisplaySleeping(!this.enabled || document.hidden);
     this.pixelEffects.setPaused(!this.enabled || document.hidden);
-    this.activities?.setPolicy(this.enabled && !document.hidden, this.settings.privacyMode);
   };
-  constructor(private host: HTMLElement, private settings: AppSettings, private cats: CustomCat[], private readonly draggable = false, refreshActivityRegions?: () => void) {
+  constructor(private host: HTMLElement, private settings: AppSettings, private cats: CustomCat[], private readonly draggable = false) {
     upstreamAudio.setMuted(true);
     this.pixelEffects = new PixelPetEffects(host,()=>this.engine?.boxMouseEffectAnchor() ?? {x:settings.leftMouse?.18:.82,y:.8,width:.06});
-    if (refreshActivityRegions) this.activities = new CatActivities(host, refreshActivityRegions);
     this.configure(settings, cats);
     this.observer = new ResizeObserver(() => { this.engine.resize(); this.pixelEffects.resize(); this.regionsAt = 0; });
     this.observer.observe(host);
@@ -83,7 +82,6 @@ export class KuroCat implements RefCatApi {
   private replaceRenderer(mode: RenderMode) {
     this.cancelDrag?.();
     this.clear();
-    this.activities?.detach();
     this.canvas?.removeEventListener('webglcontextlost', this.contextLost);
     this.engine?.dispose();
     this.canvas?.remove();
@@ -106,8 +104,7 @@ export class KuroCat implements RefCatApi {
     this.canvas.addEventListener('pointermove', this.pointerMove);
     this.canvas.addEventListener('pointerleave', () => { this.stroke.reset(); this.movePointer(0, 0, false); });
     this.canvas.addEventListener('pointerdown', this.pointerDown);
-    if (this.activities) this.activities.attach(this.engine);
-    else if (this.engine instanceof KuroCatEngine3D) this.engine.setKnittingEnabled(false);
+    if (this.engine instanceof KuroCatEngine3D) this.engine.setKnittingEnabled(false);
     this.engine.start();
     if (this.globalPointer) this.engine.boxFollowPointer(this.globalPointer.x, this.globalPointer.y);
   }
@@ -129,23 +126,39 @@ export class KuroCat implements RefCatApi {
     const cats = this.cats;
     const {skin, collar, headphones, character, plushFur} = resolveAppearance(settings.coat, cats);
     const plaza = normalizePlazaExtras(cats.find(cat => cat.id === settings.coat)?.plaza);
+    const is3d = this.engine instanceof KuroCatEngine3D;
+    const loadout = plaza?.accessories;
+    const neckSpec = loadout?.communitySlotAccessories?.neck?.spec;
+    const hasNeckwear = Boolean(loadout?.neck || loadout?.customSlotAccessories?.neck?.dataUrl ||
+      (neckSpec && (is3d || neckSpec.mode === 'sticker_2d')));
+    const visibleCollar = hasNeckwear ? 'none' : collar;
     if (this.engine instanceof KuroCatEngine3D) {
       this.engine.setCatSkin(skin);
       this.engine.setPlushFur(character === 'cat' && skin.id !== 'naiwa' && !plaza?.glb3d && !plaza?.procedural3d && !plaza?.customParts3D ? plushFur : null);
-      this.engine.setCollar(collar as 'red');
+      this.engine.setCollar(visibleCollar as 'red');
       this.engine.boxSetMouseStyle(settings.mouseStyle === 'critter');
       this.engine.boxSetNaiwa(character === 'naiwa' && !plaza?.glb3d && !plaza?.procedural3d);
     }
     else this.engine.setCatAppearance(skin.id, skin);
-    this.engine.setNameTag({enabled:collar !== 'none', collarEnabled:collar !== 'none', name:skin.name,
-      strap:collar === 'none' ? 'red' : collar as 'red', withBell:true});
+    this.engine.setNameTag({enabled:visibleCollar !== 'none', collarEnabled:visibleCollar !== 'none', name:skin.name,
+      strap:visibleCollar === 'none' ? 'red' : visibleCollar as 'red', withBell:true});
     this.engine.setHeadphones(headphones || plaza?.accessories?.headset === true);
-    if (this.engine instanceof KuroCatEngine3D) {
-      this.engine.boxSetPlaza(plaza?.glb3d ? { kind:'glb_3d', id:skin.id, glb3d:plaza.glb3d } :
-        plaza?.procedural3d ? { kind:'procedural_3d', id:skin.id, procedural3d:plaza.procedural3d } : undefined,
-        plaza?.accessories ? { ...plaza.accessories, headset: headphones || plaza.accessories.headset } : undefined);
-    } else {
-      this.engine.boxSetPlaza(plaza?.sprite2d, plaza?.accessories);
+    const engine = this.engine;
+    const revision = ++this.appearanceRevision;
+    const applyPlaza = (accessories: typeof loadout) => {
+      if (engine instanceof KuroCatEngine3D) {
+        engine.boxSetPlaza(plaza?.glb3d ? { kind:'glb_3d', id:skin.id, glb3d:plaza.glb3d } :
+          plaza?.procedural3d ? { kind:'procedural_3d', id:skin.id, procedural3d:plaza.procedural3d } : undefined,
+          accessories ? { ...accessories, headset: headphones || accessories.headset } : undefined);
+      } else {
+        engine.boxSetPlaza(plaza?.sprite2d, accessories);
+      }
+    };
+    applyPlaza(loadout);
+    if (loadout?.communitySlotAccessories) {
+      void withCachedAccessoryAssets(loadout).then(cached => {
+        if (!this.disposed && revision === this.appearanceRevision && this.engine === engine && cached !== loadout) applyPlaza(cached);
+      });
     }
     if (this.engine instanceof KuroCatEngine3D) {
       this.engine.boxSetParts(plaza?.glb3d || plaza?.procedural3d || character === 'naiwa' ? undefined : plaza?.customParts3D, skin);
@@ -223,10 +236,9 @@ export class KuroCat implements RefCatApi {
   setInputEnabled(enabled: boolean) { if(!enabled)this.cancelDrag?.();this.clear();this.enabled=enabled;this.visibility(); }
   headSideAt(x: number,y: number) { return this.enabled && this.engine.hitTestCatZoneAtClientPoint(x,y) ? (x<this.canvas.getBoundingClientRect().left+this.canvas.clientWidth/2?-1:1) : 0; }
   hitRegions(): Region[] {
-    const overlays = this.activities?.hitRegions(this.host) ?? [];
     // Frozen pets retain their right-click target so the user can resume from settings.
-    if(!this.enabled)return [...this.regions, ...overlays];
-    if(performance.now()-this.regionsAt<900 && this.regions.length)return [...this.regions, ...overlays];
+    if(!this.enabled)return this.regions;
+    if(performance.now()-this.regionsAt<900 && this.regions.length)return this.regions;
     this.regionsAt=performance.now(); this.regions=[];
     const r=this.canvas.getBoundingClientRect(), cols=24, rows=18;
     for(let y=0;y<rows;y++) {
@@ -238,7 +250,7 @@ export class KuroCat implements RefCatApi {
         if(!hit && begin>=0){this.regions.push([Math.max(0,(begin-.5)/cols),Math.max(0,(y-.5)/rows),Math.min(1,(x-begin+1)/cols),1.5/rows]);begin=-1;}
       }
     }
-    return [...this.regions, ...overlays];
+    return this.regions;
   }
   setPointerNdc(x:number,y:number) { this.engine.onGlobalMouseMove((x+1)/2,(y+1)/2); }
   setGlobalPointer(x:number,y:number) {
@@ -267,9 +279,9 @@ export class KuroCat implements RefCatApi {
   setVisitView(_scale:number) {}
   setOptions(_options:Record<string,unknown>) {}
   setCustomCoat(_coat:unknown) {}
-  setCare(care:{hunger:number;mood:number;effect?:string;effects?:string[];effect_palettes?:Record<string,string[]>;impact?:string;cursor?:string;effect_counts?:Record<string,number>}|null) {
+  setCare(care: PetCare | null) {
     this.host.dataset.hungry=String(!!care&&care.hunger<=25);
-    this.pixelEffects.setEquipment(care?.effects ?? care?.effect, care?.impact, care?.effect_palettes,care?.effect_counts,care?.cursor);
+    this.pixelEffects.setEquipment(care?.effects ?? care?.effect, care?.impact, care?.effect_palettes, care?.effect_counts, care?.cursor, care?.effect_applications);
   }
   mouseMoved() {}
   setMouseActive() {}
@@ -277,8 +289,6 @@ export class KuroCat implements RefCatApi {
   setLayout(_layout:string) {}
   setAfterRender(_callback:(()=>void)|null) {}
   captureFrame(_opacity:number):ImageData|null {return null;}
-  recordActivityInput(event: CatInput) { this.activities?.recordInput(event); }
-  setActivityAccess(allowed: boolean) { this.activities?.setAccess(allowed); }
-  performActivityCommand(command: CatActivityCommand) { return this.activities?.performCommand(command); }
-  destroy() {this.disposed=true;this.activities?.destroy();this.cancelDrag?.();this.clear();this.observer.disconnect();document.removeEventListener('visibilitychange',this.visibility);this.pixelEffects.destroy();this.canvas.removeEventListener('webglcontextlost',this.contextLost);this.engine.dispose();this.canvas.remove();}
+  capturePoseDataUrl() { return this.engine.capturePoseDataUrl(); }
+  destroy() {this.disposed=true;this.cancelDrag?.();this.clear();this.observer.disconnect();document.removeEventListener('visibilitychange',this.visibility);this.pixelEffects.destroy();this.canvas.removeEventListener('webglcontextlost',this.contextLost);this.engine.dispose();this.canvas.remove();}
 }

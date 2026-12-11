@@ -10,6 +10,9 @@ import { plushFurDefaults, resolveAppearance } from './pet/kuroAppearance';
 import { createAppearanceDraft, editAppearanceDraft, copyAppearanceDraft, updateAppearanceDraft } from './appearanceDraft';
 import { importPlazaAppearance, maxPlazaPackageBytes } from './plazaImport';
 import { accessorySlots, equipPlazaAccessory, importPlazaAccessory, isAccessoryCode, removePlazaAccessory } from './plazaAccessory';
+import { bindPlazaCatalog } from './plazaCatalogDialog';
+import { getWardrobeItems, removeWardrobeItem, restoreWardrobe, saveWardrobeItem, slotNames } from './accessoryWardrobe';
+import { exportAppearancePng } from './appearanceCapture';
 import { defaultSettings } from './defaults';
 import type { AppSettings, CustomCat } from './types';
 import { onRuntime, performPetAction, togglePause } from './runtimeBridge';
@@ -52,7 +55,7 @@ function controlsEnabled() {
   $('paint').style.pointerEvents=busy?'none':'';
   for(const id of ['save','saveCopy','addCat','deleteCat','catList','revert','resetFur','resetFurToe']) ($<HTMLButtonElement>(id)).disabled=busy;
   $<HTMLButtonElement>('addCat').disabled=busy || cats.length>=16;
-  for (const id of ['togglePlazaImport', 'readPlaza', 'plazaInput', 'plazaFile']) {
+  for (const id of ['togglePlazaImport', 'openPlazaCatalog', 'readPlaza', 'plazaInput', 'plazaFile', 'openAccessoryWardrobe', 'copyAppearancePng', 'saveAppearancePng']) {
     $<HTMLButtonElement | HTMLTextAreaElement | HTMLInputElement>(id).disabled = busy;
   }
   document.querySelectorAll<HTMLInputElement | HTMLButtonElement>('#plazaAccessories input, #plazaAccessories button')
@@ -89,14 +92,15 @@ function renderPlazaAccessories() {
   panel.replaceChildren();
   const loadout = draft.plaza?.accessories;
   if (!loadout) return;
-  const names = { headTop: '头饰', face: '面饰', neck: '颈饰', headset: '耳机' };
+  const names = slotNames;
   for (const slot of accessorySlots) {
     const community = slot !== 'headset' && loadout.communitySlotAccessories?.[slot];
     if (!loadout[slot] && !community && !loadout.customSlotAccessories?.[slot]) continue;
     const row = document.createElement('fieldset');
     row.className = 'plaza-accessory';
     const title = document.createElement('legend');
-    title.textContent = names[slot] + (community ? ' · ' + community.name : '');
+    const accessoryName = community ? community.name : loadout.customSlotAccessories?.[slot]?.name;
+    title.textContent = names[slot] + (accessoryName ? ' · ' + accessoryName : '');
     row.append(title);
     for (const [key, caption, min, max, initial] of [
       ['x', '水平位置', -2, 2, 0],
@@ -301,14 +305,16 @@ function bindPlazaImport() {
           return;
         }
         const item = await importPlazaAccessory(input.value);
-        draft = equipPlazaAccessory(draft, item);
+        const equipped = equipPlazaAccessory(draft, item);
+        const offline = await saveWardrobeItem(item);
+        draft = equipped;
         input.value = '';
         show(false);
         changed();
         const mode = settings.renderMode ?? '3d';
         const modeHint = item.dimensions.includes(mode) ? '' : `切换到 ${item.dimensions[0].toUpperCase()} 可查看效果。`;
         $('tab-extras').click();
-        status(`已预览「${item.name}」。${modeHint}点击「保存并使用」应用到桌面。`);
+        status(`已收入衣橱并预览「${item.name}」。${modeHint}${offline ? '' : '离线资源暂未缓存。'}点击「保存并使用」应用到桌面。`);
         return;
       }
       const {cat, omissions} = await importPlazaAppearance(input.value);
@@ -334,8 +340,82 @@ function bindPlazaImport() {
     }
   };
 }
+function bindAccessoryWardrobe() {
+  const dialog = $<HTMLDialogElement>('accessoryWardrobe');
+  const list = $('accessoryWardrobeItems');
+  const message = $('accessoryWardrobeStatus');
+  const restore = $<HTMLButtonElement>('restoreWardrobe');
+  let loading = false;
+  const refresh = async () => {
+    const items = await getWardrobeItems();
+    list.replaceChildren();
+    for (const item of items) {
+      const row = document.createElement('li');
+      if (item.thumbnail) {
+        const image = new Image(42, 42);
+        image.src = item.thumbnail;
+        image.alt = '';
+        row.append(image);
+      }
+      const label = document.createElement('span');
+      label.textContent = `${item.name} · ${slotNames[item.slot]}`;
+      const wear = document.createElement('button');
+      wear.textContent = '佩戴';
+      wear.setAttribute('aria-label', '佩戴' + item.name);
+      wear.onclick = () => {
+        try {
+          draft = equipPlazaAccessory(draft, item);
+          changed();
+          $('tab-extras').click();
+          dialog.close();
+          status(`已预览「${item.name}」，保存后应用到桌面。`);
+        } catch (error) { message.textContent = String(error); }
+      };
+      const remove = document.createElement('button');
+      remove.textContent = '移出衣橱';
+      remove.setAttribute('aria-label', '移出衣橱：' + item.name);
+      remove.onclick = async () => {
+        remove.disabled = true;
+        try { await removeWardrobeItem(item); await refresh(); }
+        catch { message.textContent = '移出衣橱失败，请重试。'; remove.disabled = false; }
+      };
+      row.append(label, wear, remove);
+      list.append(row);
+    }
+    $('accessoryWardrobeEmpty').hidden = items.length > 0;
+  };
+  $('openAccessoryWardrobe').onclick = () => {
+    if (busy) return;
+    message.textContent = '';
+    dialog.showModal();
+    void refresh().catch(() => { message.textContent = '无法读取衣橱，请重试。'; });
+  };
+  restore.onclick = async () => {
+    if (loading) return;
+    loading = true;
+    restore.disabled = true;
+    message.textContent = '正在读取已保存外观中的饰品…';
+    try {
+      const { saved, unavailable } = await restoreWardrobe([draft, ...cats]);
+      await refresh();
+      message.textContent = `已收入 ${saved} 件饰品。${unavailable ? `有 ${unavailable} 件资源需要联网重试。` : ''}`;
+    } catch { message.textContent = '读取已有饰品失败，请重试。'; }
+    finally { loading = false; restore.disabled = false; }
+  };
+}
+
 function bind() {
   bindPlazaImport();
+  bindPlazaCatalog();
+  bindAccessoryWardrobe();
+  const capture = async (copy: boolean) => {
+    try {
+      await exportAppearancePng(preview?.capturePoseDataUrl() ?? '', draft.name, copy);
+      status(copy ? '已复制透明 PNG。' : '已开始保存透明 PNG。');
+    } catch (error) { status(error instanceof Error ? error.message : '截图导出失败，请重试。'); }
+  };
+  $('copyAppearancePng').onclick = () => void capture(true);
+  $('saveAppearancePng').onclick = () => void capture(false);
   $('save').onclick=()=>void save();$('saveCopy').onclick=()=>void save(true);
   $('addCat').onclick=()=>{if(dirty()&&!confirm('放弃当前未保存的修改，新增一只猫？'))return;setDraft(createAppearanceDraft(currentPreset()));status('新猫尚未保存');};
   $<HTMLSelectElement>('catList').onchange=()=>{const id=$<HTMLSelectElement>('catList').value;if(dirty()&&!confirm('放弃当前未保存的修改？')){$<HTMLSelectElement>('catList').value=draft.id;return;}const cat=cats.find(c=>c.id===id);if(cat){setDraft(cat);status('已载入外观');}};
@@ -346,14 +426,14 @@ function bind() {
     busy=true;controlsEnabled();try{if(native){await invoke('delete_custom_cat',{id:draft.id});cats=await invoke('get_custom_cats');settings=await invoke('get_settings');}else{cats=cats.filter(c=>c.id!==draft.id);if(settings.coat===draft.id)settings.coat='tuxedo';localStorage.setItem('sevenpaws-panel-cats',JSON.stringify(cats));localStorage.setItem('sevenpaws-panel-settings',JSON.stringify(settings));}setDraft(cats.find(c=>c.id===settings.coat)??cats[0]??createAppearanceDraft(currentPreset()));status('已删除');}catch(error){status(String(error));}finally{busy=false;controlsEnabled();}
   };
   const close=async()=>{if(busy)return;if(dirty()&&!confirm('有未保存的外观修改，确定关闭？'))return;await queue;if(native)await invoke('close_settings');else status('预览模式：请关闭此标签页');};
-  $('closeBtn').onclick=()=>void close();window.addEventListener('keydown',e=>{if(e.key==='Escape')void close();});
+  $('closeBtn').onclick=()=>void close();window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))void close();});
   $('socialBtn').onclick=()=>{if(native)void invoke('open_social');};
   $('resetPos').onclick=()=>{if(native)void invoke('reset_position').catch(error=>status(String(error)));};
   $('titlebar').onpointerdown=e=>{if(native&&e.button===0&&!(e.target as HTMLElement).closest('button'))void getCurrentWindow().startDragging();};
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(b=>b.onclick=()=>void patchSettings({renderMode:b.dataset.mode as '2d'|'3d'}));
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(b=>b.onclick=()=>{
     for(const el of document.querySelectorAll<HTMLButtonElement>('[data-tab]'))el.setAttribute('aria-selected',String(el===b));
-    for(const el of document.querySelectorAll<HTMLElement>('[role=tabpanel]'))el.hidden=el.id!==b.dataset.tab;
+    for(const el of document.querySelectorAll<HTMLElement>('.pages > [role=tabpanel]'))el.hidden=el.id!==b.dataset.tab;
   });
   const paint=$<HTMLCanvasElement>('paint');let last=0;
   const stroke=(e:PointerEvent)=>{if(!(e.buttons&1)||performance.now()-last<70)return;const r=paint.getBoundingClientRect();const x=((e.clientX-r.left)*288/r.width-144)/110,y=((e.clientY-r.top)*180/r.height-94)/72;if(x*x+y*y>1)return;if(draft.spots.length>=16){status('已到 16 笔显示上限；旧斑点完整保留。');return;}last=performance.now();const radius=Number($<HTMLInputElement>('brushSize').value);draft.spots.push({part:'head',x:(x+1)/2,y:(y+1)/2,rx:radius,ry:radius,rotation:0,opacity:1,color:$<HTMLInputElement>('brush').value});changed();};

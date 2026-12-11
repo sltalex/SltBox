@@ -1,0 +1,46 @@
+.water-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+  margin-block: 6px;
+}
+.water-form[hidden] { display: none; }
+.water-form label { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
+.water-form input {
+  max-width: 100%;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #cedeea;
+  border-radius: 8px;
+  padding: 5px 6px;
+  font: inherit;
+}
+.water-form input[type='number'] { width: 84px; }
+.water-form strong, .water-form small { flex-basis: 100%; }
+.water-ledger summary, #water-multiplayer summary { cursor: pointer; font-weight: 600; }
+#water-ledger-records { max-height: 285px; overflow: auto; font-size: 12px; }
+#water-ledger-records ul { padding-inline-start: 18px; margin-block: 5px 10px; }
+#water-ledger-records li span { margin-inline-end: 8px; }
+#water-ledger-records button { padding: 2px 5px; }
+#water-community-summary, #water-ledger-status { font-size: 12px; }
+#water-community-summary { margin-block-start: 6px; }
+#water-community-cats {
+  list-style: none;
+  font-size: 12px;
+  max-height: 180px;
+  overflow: auto;
+  margin-block-start: 4px;
+}
+#water-community-cats:empty { display: none; }
+#water-community-cats li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 4px;
+}
+#water-community-cats span { min-width: 0; overflow-wrap: anywhere; }
+#water-community-cats strong { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+#water-visits { display: flex; flex-wrap: wrap; gap: 6px; }
+#water-visits:not(:empty) { margin-top: 8px; }

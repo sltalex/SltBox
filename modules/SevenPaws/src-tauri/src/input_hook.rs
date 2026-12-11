@@ -137,7 +137,7 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
             }
             match msg {
                 RawHookMsg::PickupCollect(id) => {
-                    let _ = app.emit_to("desktop-pickups", "desktop-pickup-collect", id);
+                    crate::desktop_pickups::collect(&id);
                 }
                 RawHookMsg::KeyDown {
                     vk,

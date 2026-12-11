@@ -88,9 +88,12 @@ try {
  Verify ($script:pickupHandle -ne [IntPtr]::Zero) 'Native pickup window created'
  Start-Sleep -Milliseconds 1500
  $hwnd=$script:pickupHandle;$parent=[PickupNative]::GetParent($hwnd)
+ $overlayClass=[Text.StringBuilder]::new(128);[void][PickupNative]::GetClassName($hwnd,$overlayClass,128)
+ Verify ($overlayClass.ToString() -eq 'DeskBoxSevenPawsPickupOverlay') 'Visible surface is a native window, without a WebView child'
  $class=[Text.StringBuilder]::new(128);[void][PickupNative]::GetClassName($parent,$class,128)
  Verify ($class.ToString() -eq 'SHELLDLL_DefView') 'Window is a child of the Explorer desktop view'
  $extended=[PickupNative]::Style($hwnd,-20).ToInt64();$style=[PickupNative]::Style($hwnd,-16).ToInt64()
+ Verify (($extended -band 0x80000) -ne 0) 'Treasure is rendered by a native per-pixel alpha layered window'
  Verify (($style -band 0x40000000) -ne 0 -and ($extended -band 8) -eq 0) 'Desktop child never uses topmost'
  Verify (($extended -band 0x8000000) -ne 0 -and ($extended -band 0x40000) -eq 0) 'Window cannot activate and has no taskbar button'
  $rect=[PickupNative+Rect]::new();[void][PickupNative]::GetWindowRect($hwnd,[ref]$rect)
@@ -106,10 +109,10 @@ try {
  } finally {Pop-Location}
  $x=[int]($rect.Left+$pose.x*$dpi);$y=[int]($rect.Top+($pose.floor-$(if($Chest){10}else{25})*$pose.scale)*$dpi)
  [void][PickupNative]::SetCursorPos($x,$y);Start-Sleep -Milliseconds 600
- Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Rendered treasure keeps the native browser mouse-transparent'
+ Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Rendered treasure remains transparent to mouse input'
  $point=[PickupNative+Point]::new($x,$y)
  $target=[PickupNative]::WindowFromPoint($point)
- Verify ($target -ne $hwnd -and ![PickupNative]::IsChild($hwnd,$target)) 'Native browser never receives treasure pointer input'
+ Verify ($target -ne $hwnd -and ![PickupNative]::IsChild($hwnd,$target)) 'The overlay never receives treasure pointer input'
  $bmp=[Drawing.Bitmap]::new($rect.Right-$rect.Left,$rect.Bottom-$rect.Top);$graphics=[Drawing.Graphics]::FromImage($bmp)
  $graphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size);$bmp.Save((Join-Path $repo 'output/playwright/desktop-pickups-native.png'));$graphics.Dispose();$bmp.Dispose()
  [void][PickupNative]::SetCursorPos($rect.Left+2,$rect.Top+2);Start-Sleep -Milliseconds 250
@@ -163,11 +166,26 @@ try {
  [IO.File]::WriteAllText((Join-Path $fixture social.json),($snapshot|ConvertTo-Json -Depth 12))
  Start-Sleep -Milliseconds 1600
  Verify ([PickupNative]::IsWindowVisible($hwnd)) 'Reconnect automatically restores the desktop layer'
- Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Reconnected browser remains mouse-transparent'
+ Verify (([PickupNative]::Style($hwnd,-20).ToInt64() -band 0x20) -ne 0) 'Reconnected overlay remains mouse-transparent'
  Start-Sleep -Milliseconds 350
  $foreground=[PickupNative]::GetForegroundWindow()
  [PickupNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[PickupNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
  Start-Sleep -Milliseconds 350
+ if($Chest){
+  Start-Sleep -Milliseconds 500
+  $opening=[Drawing.Bitmap]::new($rect.Right-$rect.Left,$rect.Bottom-$rect.Top);$openGraphics=[Drawing.Graphics]::FromImage($opening)
+  $openGraphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$opening.Size);$openGraphics.Dispose()
+  $opening.Save((Join-Path $repo 'output/playwright/desktop-pickups-chest-opening-native.png'))
+  $closed=[Drawing.Bitmap]::FromFile((Join-Path $repo 'output/playwright/desktop-pickups-native.png'))
+  $changed=0
+  for($pixelY=[Math]::Max(0,$y-$rect.Top-65);$pixelY -lt [Math]::Min($opening.Height,$y-$rect.Top+55);$pixelY+=2){
+   for($pixelX=[Math]::Max(0,$x-$rect.Left-80);$pixelX -lt [Math]::Min($opening.Width,$x-$rect.Left+80);$pixelX+=2){
+    if($closed.GetPixel($pixelX,$pixelY).ToArgb() -ne $opening.GetPixel($pixelX,$pixelY).ToArgb()){$changed++}
+   }
+  }
+  $closed.Dispose();$opening.Dispose()
+  Verify ($changed -gt 100) ('Native layered chest animation changes pixels after collection ('+$changed+' sampled differences)')
+ }
  $commands=@(Get-ChildItem -LiteralPath (Join-Path $fixture social-commands) -Filter '*.json' -ErrorAction SilentlyContinue)
  Verify ($commands.Count -eq 1) 'Direct left click without Alt queues exactly one collection command'
  $command=Get-Content -LiteralPath $commands[0].FullName -Raw | ConvertFrom-Json

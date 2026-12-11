@@ -1,0 +1,68 @@
+{
+  "power-star": {
+    "file": "power-star.png",
+    "width": 88,
+    "height": 84,
+    "origin": [
+      44,
+      76
+    ],
+    "fps": 30,
+    "frames": 48
+  },
+  "coin-spin": {
+    "file": "coin-spin.png",
+    "width": 56,
+    "height": 56,
+    "origin": [
+      28,
+      48
+    ],
+    "fps": 30,
+    "frames": 48
+  },
+  "gem-spin": {
+    "file": "gem-spin.png",
+    "width": 64,
+    "height": 64,
+    "origin": [
+      32,
+      56
+    ],
+    "fps": 30,
+    "frames": 72
+  },
+  "crystal-shard": {
+    "file": "crystal-shard.png",
+    "width": 64,
+    "height": 76,
+    "origin": [
+      32,
+      68
+    ],
+    "fps": 30,
+    "frames": 96
+  },
+  "collect-burst": {
+    "file": "collect-burst.png",
+    "width": 112,
+    "height": 108,
+    "origin": [
+      56,
+      94
+    ],
+    "fps": 30,
+    "frames": 41
+  },
+  "chest-open": {
+    "file": "chest-open.png",
+    "width": 176,
+    "height": 112,
+    "origin": [
+      88,
+      96
+    ],
+    "fps": 30,
+    "frames": 138
+  }
+}
