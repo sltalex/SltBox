@@ -7,8 +7,8 @@
   "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026121501/SltBox_Setup_2026121501_x64.exe",
   "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026121501_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "24d81d12ed2d236c6828195964b0ff595f514e89ccc9a1dae9d8736b9d4c888a",
-  "size": 194615955,
+  "sha256": "211c0cc3230f44fc85ec7c55cde2bacbce8e68aaa7b8372fa0200cfefd3ac7bb",
+  "size": 194621009,
   "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026121501",
   "summary": {
     "zh-CN": "新增桌面水族箱窗口，完善喵咪喝水、外观和桌面互动。",
