@@ -630,8 +630,8 @@ public sealed partial class WidgetManager
                 (enabled, reveal) => SetContentFeatureWidgetEnabledAsync(WidgetKind.Calendar, enabled, reveal),
                 () => HideAndCloseFeatureWidgetAsync(WidgetKind.Calendar)),
             new(WidgetKind.MoYu,
-                async _ => { var widget = await CreateSingletonContentFeatureWidgetAsync(WidgetKind.MoYu); await ApplyMoYuStateAsync(true); return widget; },
-                (enabled, reveal) => SetMoYuEnabledAsync(enabled, reveal),
+                async _ => { await SetFeatureWidgetEnabledAsync(WidgetKind.MoYu, true); return null; },
+                (enabled, _) => SetMoYuEnabledAsync(enabled),
                 () => _ = CloseDisabledMoYuAsync()),
             new(
                 WidgetKind.SevenPaws,
@@ -911,6 +911,8 @@ public sealed partial class WidgetManager
         // Dedup singleton feature widgets. Glance intentionally supports
         // multiple independently configured instances.
         DeduplicateFeatureWidgets();
+        if (WidgetStartupRestorePolicy.CloseMoYuGrids(_settingsService.Settings, IsDeleted))
+            _settingsService.SaveDebounced(notifySubscribers: false);
         NormalizeWidgetGroupsForRuntime();
         if (_topologyLayoutService.ActivateCurrentTopology(_settingsService.Settings))
         {

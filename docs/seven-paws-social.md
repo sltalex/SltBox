@@ -250,3 +250,12 @@ Box托管的猫咪右键设置（主窗口、串门场景及旧Win7原生入口�
 
 Rust23项、x64小猫37项测试通过。`scripts/Test-SevenPawsSettingsNavigation.ps1` 的7项原生检查覆盖真实右击、Box请求、外观打开、单次消费、原控件及窗口复用；真实Box页面的3项UIAutomation检查确认页面导航、按钮打开外观窗口、显式关闭。标准Debug构建0错误，重启后运行唯一规范路径Box及其同目录猫咪，源猫咪与运行资产SHA256均为 `486A0A15A4B02C1322776B43A12B52B5C29F2845BEC349CCAD4CBBB7AA671F48`。待发布说明已同步更新。
 
+## 2026-12-15：串门升级为多人聚会
+
+- `POST /api/v1/pets/social.php` 新增 `party_join` 和 `party_leave`。加入无需好友关系或确认，所有参与者的桌面同步显示聚会名单，最多 6 只猫。聚会期间右击自己的猫可回家。
+- 聚会期间每分钟饱食度 −1、心情 +1；饱食耗尽时自动回家。持续至少 900 秒后回家可获得一次返程宝箱。
+- `database/074_seven_paws_parties.sql` 新增 `pet_party_members`，以账号主键限制每只猫加入一个聚会，记录加入和结算时间，并关联 `pet_profiles` 外键。
+- API 契约文档为 `server/deskbox-api/api/docs/seven-paws-parties.md`，公网路径为 `/api/docs/seven-paws-parties.md`。
+- 2026-12-15 已部署到 `sltbox.2leaves.cn`。FTP 回读 SHA-256 已核对；MySQL 8.0.45 确认 InnoDB、4 个预期字段、主键、聚会索引及外键；未认证社交 API 返回 401。部署记录及旧 `pets.php` 备份位于 `.codex-test-temp/parties-production-20261215-141236/`。
+- 本地 PHP 语法检查通过，社交服务检查 394 项、饮水同步检查 41 项通过。生产环境认证双账号的真实聚会往返尚未进行。
+

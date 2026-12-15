@@ -8,8 +8,15 @@ public sealed class WidgetLayoutSettingsSlice
     /// <summary>Device-local aquarium animation preference.</summary>
     public bool AquariumAnimationsEnabled { get; set; } = true;
 
-    /// <summary>Device-local full-screen aquarium wallpaper preference.</summary>
-    public bool AquariumWallpaperEnabled { get; set; }
+    public DeskBox.Services.AquariumLight AquariumLight { get; set; }
+    public DeskBox.Services.AquariumControls AquariumControls { get; set; }
+    public bool AquariumDockToCat { get; set; } = true;
+    public bool AquariumAlwaysOnTop { get; set; } = true;
+    public bool AquariumShowNames { get; set; } = true;
+    public int AquariumWindowWidth { get; set; }
+    public int AquariumWindowHeight { get; set; }
+    public int? AquariumWindowX { get; set; }
+    public int? AquariumWindowY { get; set; }
 
     /// <summary>System monitor chart presentation preferences.</summary>
     public string SystemMonitorChartStyle { get; set; } = "Bars";
@@ -96,7 +103,15 @@ public sealed class WidgetLayoutSettingsSlice
 
         FeatureWidgetEnabledStates = other.FeatureWidgetEnabledStates;
         AquariumAnimationsEnabled = other.AquariumAnimationsEnabled;
-        AquariumWallpaperEnabled = other.AquariumWallpaperEnabled;
+        AquariumLight = other.AquariumLight;
+        AquariumControls = other.AquariumControls;
+        AquariumDockToCat = other.AquariumDockToCat;
+        AquariumAlwaysOnTop = other.AquariumAlwaysOnTop;
+        AquariumShowNames = other.AquariumShowNames;
+        AquariumWindowWidth = other.AquariumWindowWidth;
+        AquariumWindowHeight = other.AquariumWindowHeight;
+        AquariumWindowX = other.AquariumWindowX;
+        AquariumWindowY = other.AquariumWindowY;
         SystemMonitorChartStyle = other.SystemMonitorChartStyle;
         SystemMonitorCpuChartStyle = other.SystemMonitorCpuChartStyle;
         SystemMonitorMemoryChartStyle = other.SystemMonitorMemoryChartStyle;

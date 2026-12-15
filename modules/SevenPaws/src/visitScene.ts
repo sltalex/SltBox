@@ -44,8 +44,14 @@ export class VisitScene {
       let actor = this.actors.find(actor => actor.id === profile.user_id);
       const local = profile.user_id === this.localId;
       // The home actor must use the same local selection as the main window, including unsynced edits.
-      const outfit = local ? { coat: settings.coat, cats } : profile.outfit;
-      const options = { ...settings, coat: outfit.coat, showKeyLabels: local && settings.showKeyLabels, privacyMode: local && settings.privacyMode,
+      const outfit = local ? { coat: settings.coat, cats, desktop: undefined } : profile.outfit;
+      const desktop = outfit.desktop;
+      const options = { ...settings, coat: outfit.coat,
+        renderMode: desktop?.renderMode ?? settings.renderMode,
+        keyboardLayout: desktop?.keyboardLayout ?? settings.keyboardLayout,
+        mouseStyle: desktop?.mouseStyle ?? settings.mouseStyle,
+        leftMouse: desktop?.leftMouse ?? settings.leftMouse,
+        showKeyLabels: local && settings.showKeyLabels, privacyMode: local && settings.privacyMode,
         idleActions: false, purrPet: false, purrSleep: false, reminderEnabled: false };
       const appearance = JSON.stringify([options, outfit.cats]);
       if (!actor) {
@@ -97,6 +103,9 @@ export class VisitScene {
   }
   handleInput(input: CatInput) {
     this.actors.find(actor => actor.id === this.localId)?.pet.handleInput(input);
+  }
+  isLocalCat(x: number, y: number) {
+    return Boolean(this.actors.find(actor => actor.id === this.localId)?.pet.pickHead(x, y));
   }
   applyActivity(state: SocialState, now: number) {
     for (const actor of this.actors) {

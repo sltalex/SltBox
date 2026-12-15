@@ -1,0 +1,1377 @@
+--- a/src/catEngine.ts
++++ b/src/catEngine.ts
+@@ -670,6 +670,8 @@
+ 
+   public stopTreatMode(): void {
+     const wasActive = this.treatActive || this.treatPhase !== 'idle' || this.treatAutoDemo;
++    if (this.boxEatingFish) this.treatPopScale = 0;
++    this.boxEatingFish = false;
+     this.treatActive = false;
+     this.treatAutoDemo = false;
+     this.treatSqueezing = false;
+@@ -761,8 +763,11 @@
+     this.lastInputAt = now;
+     const mouth = this.getTreatMouth2D();
+     let squeezingNow = this.treatSqueezing;
+-
+-    if (this.treatAutoDemo) {
++    if (this.boxEatingFish) {
++      this.treatGoalX = mouth.x + 4;
++      this.treatGoalY = mouth.y + 6;
++      squeezingNow = true;
++    } else if (this.treatAutoDemo) {
+       const autoSec = (now - this.treatAutoStartMs) / 1000;
+       if (this.treatPhase === 'afterglow') {
+         squeezingNow = false;
+@@ -820,7 +825,8 @@
+       this.treatGoalX = this.treatGoalX * 0.42 + (mouth.x + 4) * 0.58;
+       this.treatGoalY = this.treatGoalY * 0.42 + (mouth.y + 6) * 0.58;
+ 
+-      this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
++      const eatRate = this.boxEatingFish ? 0.8 : 0.235;
++      this.treatAmount = Math.max(0, this.treatAmount - dt * eatRate);
+       this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
+       const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
+       if (lickCycle !== this.treatLastLickCycle) {
+@@ -920,7 +926,7 @@
+   }
+ 
+   private drawTreatStick2D(ctx: CanvasRenderingContext2D): void {
+-    if (this.treatPopScale <= 0.01) return;
++    if (this.boxEatingFish || this.treatPopScale <= 0.01) return;
+     const spec = TREAT_FLAVORS[this.treatFlavor];
+     const mouth = this.getTreatMouth2D();
+     const onLeft = this.treatTipX < mouth.x - 20;
+@@ -3440,6 +3446,260 @@
+     window.setTimeout(() => this.onKeyUp(vk), 170);
+   }
+ 
++  private boxLampAnchor?: (mouse: ReturnType<KuroCatEngine["boxMouseEffectAnchor"]>) => { x: number; y: number };
++  private boxLampPresence = 0;
++
++  public boxSetNightLamp(anchor: KuroCatEngine["boxLampAnchor"]): void {
++    this.boxLampAnchor = anchor;
++    if (!anchor) this.boxLampPresence = 0;
++    this.wakeAction();
++  }
++
++  public boxEatingFish = false;
++  private boxSipAt = -Infinity;
++
++  public boxSip(): void {
++    if (this.privacyMode) return;
++    this.startIdleVignette('slowBlink', 1350, 1);
++    this.boxSipAt = performance.now();
++  }
++
++  public boxFishProgressAnchor(): [number, number] {
++    const head = this.spinePoint(0.24, Math.sin(this.breathPhase));
++    const view = this.getViewportTransform();
++    return [(view.offsetX + head.x * view.uniformScale) / this.canvas.width,
++      (view.offsetY + (head.y - 115) * view.uniformScale) / this.canvas.height];
++  }
++
++  public boxMouth(): [number, number] {
++    const p = this.getTreatMouth2D();
++    const view = this.getViewportTransform();
++    return [(view.offsetX + p.x * view.uniformScale) / this.canvas.width,
++      (view.offsetY + p.y * view.uniformScale) / this.canvas.height];
++  }
++
++  private drawNightLamp2D(ctx: CanvasRenderingContext2D, peekP: number): void {
++    const pres = this.boxLampPresence * Math.max(0, 1 - peekP * 4.5);
++    if (!this.boxLampAnchor || pres <= 0.005) return;
++    const breathe = 0.96 + 0.04 * Math.sin(this.elapsed * 2);
++    const glow = Math.min(1.05, pres * breathe);
++
++    const point = this.boxLampAnchor(this.boxMouseEffectAnchor());
++    const view = this.getViewportTransform();
++    const baseX = (point.x * this.canvas.width - view.offsetX) / view.uniformScale;
++    const baseY = (point.y * this.canvas.height - view.offsetY) / view.uniformScale;
++    const popScale = (0.86 + 0.14 * pres) * 0.72;
++    const popRise = (1 - pres) * 5;
++
++    ctx.save();
++    ctx.globalAlpha = Math.min(1, pres * 1.15);
++    ctx.translate(baseX, baseY + popRise);
++    ctx.scale(popScale, popScale);
++
++    // 1) Warm radial ambient halo & soft desk light pool (when lit)
++    if (glow > 0.01) {
++      const poolGrad = ctx.createRadialGradient(26, 2, 4, 26, 2, 112);
++      poolGrad.addColorStop(0, `rgba(255, 204, 118, ${(0.28 * glow).toFixed(3)})`);
++      poolGrad.addColorStop(0.45, `rgba(255, 174, 78, ${(0.12 * glow).toFixed(3)})`);
++      poolGrad.addColorStop(1, 'rgba(255, 150, 56, 0)');
++      ctx.save();
++      ctx.scale(1.18, 0.42);
++      ctx.fillStyle = poolGrad;
++      ctx.beginPath();
++      ctx.arc(22, 4, 108, 0, Math.PI * 2);
++      ctx.fill();
++      ctx.restore();
++
++      const haloGrad = ctx.createRadialGradient(0, -108, 6, 0, -108, 92);
++      haloGrad.addColorStop(0, `rgba(255, 232, 176, ${(0.42 * glow).toFixed(3)})`);
++      haloGrad.addColorStop(0.48, `rgba(255, 188, 94, ${(0.18 * glow).toFixed(3)})`);
++      haloGrad.addColorStop(1, 'rgba(255, 150, 52, 0)');
++      ctx.fillStyle = haloGrad;
++      ctx.beginPath();
++      ctx.arc(0, -108, 92, 0, Math.PI * 2);
++      ctx.fill();
++    }
++
++    // 2) Subtle contact shadow under pedestal base
++    const shGrad = ctx.createRadialGradient(0, 2, 2, 0, 2, 30);
++    shGrad.addColorStop(0, 'rgba(10, 8, 6, 0.42)');
++    shGrad.addColorStop(1, 'rgba(10, 8, 6, 0)');
++    ctx.save();
++    ctx.scale(1.0, 0.36);
++    ctx.fillStyle = shGrad;
++    ctx.beginPath();
++    ctx.arc(0, 4, 30, 0, Math.PI * 2);
++    ctx.fill();
++    ctx.restore();
++
++    // 3) Stepped dark walnut pedestal base + antique-brass trim ring
++    const baseGrad = ctx.createLinearGradient(-22, 0, 22, 0);
++    baseGrad.addColorStop(0, '#2b1d15');
++    baseGrad.addColorStop(0.38, '#553a28');
++    baseGrad.addColorStop(1, '#221610');
++    ctx.fillStyle = baseGrad;
++    ctx.beginPath();
++    ctx.moveTo(-24, 0);
++    ctx.quadraticCurveTo(-24, -6, -18, -8);
++    ctx.lineTo(-14, -15);
++    ctx.lineTo(14, -15);
++    ctx.lineTo(18, -8);
++    ctx.quadraticCurveTo(24, -6, 24, 0);
++    ctx.closePath();
++    ctx.fill();
++
++    // Brass collar band on stepped base
++    ctx.strokeStyle = glow > 0.1 ? '#ecc26c' : '#b8904a';
++    ctx.lineWidth = 2.0;
++    ctx.beginPath();
++    ctx.moveTo(-17, -8.5);
++    ctx.lineTo(17, -8.5);
++    ctx.stroke();
++
++    // 4) Classic turned antique-brass baluster column
++    const brassGrad = ctx.createLinearGradient(-9, 0, 9, 0);
++    brassGrad.addColorStop(0, '#6e4e20');
++    brassGrad.addColorStop(0.35, glow > 0.1 ? '#f4cf7a' : '#d2a858');
++    brassGrad.addColorStop(0.75, '#9d7434');
++    brassGrad.addColorStop(1, '#583e18');
++    ctx.fillStyle = brassGrad;
++    ctx.beginPath();
++    ctx.moveTo(-7, -15);
++    ctx.bezierCurveTo(-4, -24, -10, -34, -9, -46);
++    ctx.bezierCurveTo(-8, -56, -4, -60, -3.5, -86);
++    ctx.lineTo(3.5, -86);
++    ctx.bezierCurveTo(4, -60, 8, -56, 9, -46);
++    ctx.bezierCurveTo(10, -34, 4, -24, 7, -15);
++    ctx.closePath();
++    ctx.fill();
++
++    // Decorative waist bead ring
++    ctx.fillStyle = glow > 0.1 ? '#f6d482' : '#c99f50';
++    ctx.beginPath();
++    ctx.ellipse(0, -58, 6.2, 2.5, 0, 0, Math.PI * 2);
++    ctx.fill();
++
++    // 5) Vintage beaded brass pull-chain + turned acorn finial (cat-facing right side!)
++    const chainLen = 34;
++    const swing = 0;
++    ctx.save();
++    ctx.translate(20, -86);
++    ctx.rotate(-swing);
++    ctx.strokeStyle = glow > 0.1 ? '#f2cc74' : '#be964c';
++    ctx.lineWidth = 1.5;
++    ctx.beginPath();
++    ctx.moveTo(0, 0);
++    ctx.lineTo(0, chainLen);
++    ctx.stroke();
++    ctx.fillStyle = glow > 0.1 ? '#fae096' : '#cfa65a';
++    for (let i = 1; i <= 5; i++) {
++      ctx.beginPath();
++      ctx.arc(0, (chainLen * i) / 6, 1.55, 0, Math.PI * 2);
++      ctx.fill();
++    }
++    // Turned brass acorn pull finial
++    ctx.beginPath();
++    ctx.ellipse(0, chainLen + 5, 3.6, 5.2, 0, 0, Math.PI * 2);
++    ctx.fill();
++    ctx.restore();
++
++    // 6) Classic Pleated Silk Empire Lampshade + top brass spire finial
++    ctx.save();
++    ctx.translate(0, -86);
++    ctx.rotate(0);
++
++    // Subtle downward light cone when lit
++    if (glow > 0.01) {
++      const coneGrad = ctx.createLinearGradient(0, 0, 0, 82);
++      coneGrad.addColorStop(0, `rgba(255, 214, 130, ${(0.24 * glow).toFixed(3)})`);
++      coneGrad.addColorStop(0.65, `rgba(255, 186, 88, ${(0.08 * glow).toFixed(3)})`);
++      coneGrad.addColorStop(1, 'rgba(255, 170, 68, 0)');
++      ctx.fillStyle = coneGrad;
++      ctx.beginPath();
++      ctx.moveTo(-32, 0);
++      ctx.lineTo(32, 0);
++      ctx.lineTo(58, 82);
++      ctx.lineTo(-58, 82);
++      ctx.closePath();
++      ctx.fill();
++    }
++
++    // Pleated empire lampshade body
++    const shadeGrad = ctx.createLinearGradient(0, -48, 0, 2);
++    if (glow > 0.05) {
++      shadeGrad.addColorStop(0, `rgb(${Math.round(188 + 50 * glow)}, ${Math.round(150 + 38 * glow)}, ${Math.round(115 - 20 * glow)})`);
++      shadeGrad.addColorStop(0.55, `rgb(${Math.round(210 + 45 * glow)}, ${Math.round(185 + 52 * glow)}, ${Math.round(148 + 18 * glow)})`);
++      shadeGrad.addColorStop(1, `rgb(${Math.round(205 + 50 * glow)}, ${Math.round(182 + 46 * glow)}, ${Math.round(140 + 20 * glow)})`);
++    } else {
++      shadeGrad.addColorStop(0, '#afa391');
++      shadeGrad.addColorStop(0.55, '#ccc1ae');
++      shadeGrad.addColorStop(1, '#beb29e');
++    }
++    ctx.fillStyle = shadeGrad;
++    ctx.beginPath();
++    ctx.moveTo(-17, -46);
++    ctx.lineTo(17, -46);
++    ctx.quadraticCurveTo(28, -22, 34, 0);
++    ctx.quadraticCurveTo(0, 4, -34, 0);
++    ctx.quadraticCurveTo(-28, -22, -17, -46);
++    ctx.closePath();
++    ctx.fill();
++
++    // Vertical silk pleat lines
++    ctx.strokeStyle = glow > 0.1 ? 'rgba(182, 108, 34, 0.24)' : 'rgba(92, 80, 66, 0.22)';
++    ctx.lineWidth = 1.1;
++    for (let i = -3; i <= 3; i++) {
++      const f = i / 4;
++      ctx.beginPath();
++      ctx.moveTo(f * 16, -45);
++      ctx.lineTo(f * 32, 1);
++      ctx.stroke();
++    }
++
++    // Antique brass top & bottom filigree rims + turned crown spire finial
++    ctx.strokeStyle = glow > 0.1 ? '#f3cb74' : '#b88f46';
++    ctx.lineWidth = 2.0;
++    ctx.beginPath();
++    ctx.moveTo(-34, 0);
++    ctx.quadraticCurveTo(0, 4, 34, 0);
++    ctx.stroke();
++    ctx.beginPath();
++    ctx.moveTo(-17, -46);
++    ctx.lineTo(17, -46);
++    ctx.stroke();
++
++    ctx.fillStyle = glow > 0.1 ? '#f4ce78' : '#c0964a';
++    ctx.beginPath();
++    ctx.moveTo(-4, -46);
++    ctx.lineTo(4, -46);
++    ctx.lineTo(2.4, -54);
++    ctx.lineTo(0, -60);
++    ctx.lineTo(-2.4, -54);
++    ctx.closePath();
++    ctx.fill();
++
++    ctx.restore();
++    ctx.restore();
++  }
++
++
++  private boxSpawnSlowBlinkHeart(): void {
++    if (!this.embedded || this.isAnimeSprite2DBreed() || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
++    const now = performance.now();
++    const headPt = this.spinePoint(0.24, 0);
++    this.fxParticles.push({
++      kind: 'heart',
++      x: headPt.x + 30,
++      y: headPt.y - 18,
++      vx: 6,
++      vy: -22,
++      size: 11,
++      createdAt: now,
++      lifetime: 1050,
++    });
++  }
++
++
+   private startIdleVignette(kind: IdleFidget['kind'], dur: number, side: -1 | 1 = Math.random() < 0.5 ? -1 : 1): void {
+     const now = performance.now();
+     this.wakeCat(now, 'gentle');
+@@ -4853,6 +5113,7 @@
+           dur: durMap[kind],
+           side: Math.random() < 0.5 ? -1 : 1,
+         };
++        if (kind === 'slowBlink') this.boxSpawnSlowBlinkHeart();
+         this.nextIdleActAt = now + durMap[kind] + 3200 + Math.random() * 4400;
+         this.wakeAmbient(now);
+       }
+@@ -5021,6 +5282,9 @@
+       targetLean = tailDir * 0.14 * this.catTail.reach;
+     }
+     if (this.boxCursor && !this.privacyMode && !this.asleep && !this.treatActive && !peekWanted) targetLean += this.boxCursor.lean * 1.4;
++    const sip = (performance.now() - this.boxSipAt) / 1350;
++    if (!this.privacyMode && sip < 1) targetLean += 0.58 * Math.sin(Math.PI * sip);
++    this.boxLampPresence += ((this.boxLampAnchor && !this.privacyMode ? 1 : 0) - this.boxLampPresence) * (1 - Math.exp(-dt * 9));
+     this.spineLean = this.spineLeanSpring.step(targetLean * peekCalm, dt);
+ 
+     // Screen-center gaze basis on desktop (prevents cats parked in a screen corner from
+@@ -5889,6 +6153,7 @@
+ 
+     const breath = Math.sin(this.breathPhase) * (1.0 + this.sleepAmount * 0.65);
+     const purrShift = this.squintAmount > 0.4 ? Math.sin(this.elapsed * 22) * 0.45 * this.squintAmount : 0;
++    if (!this.privacyMode) this.drawNightLamp2D(ctx, this.peekAmount);
+ 
+     if (this.isAnimeSprite2DBreed()) {
+       const anime = this.activeAnimeRenderer();
+--- a/src/catEngine3d.ts
++++ b/src/catEngine3d.ts
+@@ -1,3 +1,4 @@
++import { NightLamp3D } from './nightLamp3d';
+ import { transparentPng } from './poseSnapshot';
+ import { YarnToy3D } from '../../../src/pet/yarnToy3d';
+ import { cursorFollow } from '../../../src/pet/cursorFollow';
+@@ -4151,6 +4152,8 @@
+   }
+ 
+   public dispose(): void {
++    this.boxLamp?.dispose();
++    this.boxLamp = undefined;
+     this.boxAccessories?.dispose();
+     this.boxParts?.dispose();
+     if (this.disposed) return;
+@@ -4266,6 +4269,14 @@
+     const dt = Math.min(Math.max(0.05, 1 / this.boxFrameCap), Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+     this.lastFrameMs = nowMs;
+     this.update(dt);
++    if (this.boxLamp && this.boxLampAnchor) {
++      this.camera.updateMatrixWorld();
++      const point = this.boxLampAnchor(this.boxMouseEffectAnchor());
++      this.raycaster.setFromCamera(this.tmpVec2.set(point.x * 2 - 1, 1 - point.y * 2), this.camera);
++      const floor = this.raycaster.ray.intersectPlane(this.boxLampFloor, this.boxLampFloorPoint);
++      if (floor) this.boxLamp.setFloorPosition(floor.x, floor.z);
++      this.boxLamp.step(dt, !floor || this.privacyMode || this.peekAmt > .1 || this.treatActive);
++    }
+     this.externalRenderHook?.(dt);
+     if (this.externalRenderHook && !this.privacyMode && !this.treatActive) {
+       this.updateNameTag3D(dt);
+@@ -5810,6 +5821,54 @@
+     this.wakeRendering();
+   }
+ 
++  private boxLamp?: NightLamp3D;
++  private boxLampAnchor?: (mouse: ReturnType<KuroCatEngine3D["boxMouseEffectAnchor"]>) => { x: number; y: number };
++  private readonly boxLampFloor = new THREE.Plane(new THREE.Vector3(0, 1, 0));
++  private readonly boxLampFloorPoint = new THREE.Vector3();
++  public boxEatingFish = false;
++  private boxSipAt = -Infinity;
++
++  public boxSetNightLamp(anchor: KuroCatEngine3D["boxLampAnchor"]): void {
++    this.boxLampAnchor = anchor;
++    if (anchor) {
++      this.boxLamp ??= new NightLamp3D(this.scene);
++      this.boxLamp.setActive(true);
++    } else {
++      this.boxLamp?.dispose();
++      this.boxLamp = undefined;
++    }
++    this.wakeRendering();
++  }
++
++  public boxSip(): void {
++    if (this.privacyMode) return;
++    this.startIdleVignette('slowBlink', 1.35, 1);
++    this.boxSipAt = performance.now();
++  }
++
++  public boxFishProgressAnchor(): [number, number] {
++    this.headMount.updateWorldMatrix(true, false);
++    const p = this.tmpFxPos.set(0, .9, 0).applyMatrix4(this.headMount.matrixWorld).project(this.camera);
++    return [(p.x + 1) / 2, (1 - p.y) / 2];
++  }
++
++  public boxMouth(): [number, number] {
++    this.headMount.updateWorldMatrix(true, false);
++    const p = this.tmpFxPos.set(0, -.10, .60).applyMatrix4(this.headMount.matrixWorld).project(this.camera);
++    return [(p.x + 1) / 2, (1 - p.y) / 2];
++  }
++
++  private boxSpawnSlowBlinkHeart(): void {
++    if (!this.embedded || this.activeCustomAdapter || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
++    this.headMount.updateMatrixWorld(false);
++    const hPos = this.tmpFxPos
++      .set(0.36, 0.24, 0.34)
++      .applyMatrix4(this.headMount.matrixWorld)
++      .clone();
++    this.spawnFx('heart', hPos, new THREE.Vector3(0.06, 0.28, 0.04), 0.24, 1.05);
++  }
++
++
+   private startIdleVignette(kind: IdleAct3D['kind'], durSec: number, side: -1 | 1 = Math.random() < 0.5 ? -1 : 1): void {
+     if (this.currentSkin?.id === 'naiwa') return;
+     this.wake('gentle');
+@@ -7124,7 +7183,7 @@
+     if (flavor) {
+       this.treatFlavor = flavor;
+     }
+-    if (!this.treatPropBuilt) {
++    if (!this.boxEatingFish && !this.treatPropBuilt) {
+       this.buildTreatProp();
+       this.treatPropBuilt = true;
+     } else if (flavor) {
+@@ -7163,6 +7222,8 @@
+ 
+   public stopTreatMode(): void {
+     const wasActive = this.treatActive || this.treatPhase !== 'idle' || this.treatAutoDemo;
++    if (this.boxEatingFish) this.treatPopScale = 0;
++    this.boxEatingFish = false;
+     this.treatActive = false;
+     this.treatAutoDemo = false;
+     this.treatSqueezing = false;
+@@ -7448,7 +7509,10 @@
+ 
+     // 1) Resolve desired 3D treat tip position (either Auto-Demo choreography or live user pointer!)
+     let squeezingNow = this.treatSqueezing;
+-    if (this.treatAutoDemo) {
++    if (this.boxEatingFish) {
++      this.treatGoalPos.set(this.treatMouthWorld.x, mouthTargetY, feedZ);
++      squeezingNow = true;
++    } else if (this.treatAutoDemo) {
+       const autoSec = (performance.now() - this.treatAutoStartMs) / 1000;
+       if (this.treatPhase === 'afterglow') {
+         squeezingNow = false;
+@@ -7529,7 +7593,8 @@
+       this.treatGoalPos.y = mix(this.treatGoalPos.y, mouthTargetY, 0.76);
+       this.treatGoalPos.z = feedZ;
+ 
+-      this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
++      const eatRate = this.boxEatingFish ? 0.8 : 0.235;
++      this.treatAmount = Math.max(0, this.treatAmount - dt * eatRate);
+       this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
+       const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
+       if (lickCycle !== this.treatLastLickCycle) {
+@@ -7661,7 +7726,7 @@
+   }
+ 
+   private syncTreatPropTransform(): void {
+-    if (this.treatPopScale <= 0.008) {
++    if (this.boxEatingFish || this.treatPopScale <= 0.008) {
+       this.treatGroup.visible = false;
+       return;
+     }
+@@ -8263,6 +8328,7 @@
+         this.groomSparkleFired = false;
+         this.kneadPhase = 0;
+         this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
++        if (kind === 'slowBlink') this.boxSpawnSlowBlinkHeart();
+         this.nextIdleAct = t + durMap[kind] + 3.2 + Math.random() * 4.2;
+       }
+     }
+@@ -8730,6 +8796,8 @@
+       targetPitch = -.04 - targetGazeY * .18;
+       targetRoll += targetGazeX * .06;
+     }
++    const sip = (performance.now() - this.boxSipAt) / 1350;
++    if (!this.privacyMode && sip < 1) targetPitch += (0.22 + 0.045 * Math.sin(sip * 5 * Math.PI)) * Math.sin(Math.PI * sip);
+     this.headRot.pitch = this.sPitch.step(targetPitch, dt);
+     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
+     this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake + this.boopShake + dizzyRecoveryShake;
+--- a/src/furShader3d.ts
++++ b/src/furShader3d.ts
+@@ -1481,12 +1481,14 @@
+           Math.max(0.06, sp.ry / 30),
+         );
+       }
++      const rawSpotCol = sp.color || '#3c3634';
++      const parsedSpot = parseRgbOrHexColor(rawSpotCol, '');
+       try {
+-        tmpCol.set(sp.color || '#3c3634');
++        tmpCol.set(parsedSpot.hex || rawSpotCol);
+       } catch {
+         tmpCol.set('#3c3634');
+       }
+-      colArr[i].set(tmpCol.r, tmpCol.g, tmpCol.b, sp.opacity ?? 0.85);
++      colArr[i].set(tmpCol.r, tmpCol.g, tmpCol.b, sp.opacity ?? parsedSpot.opacity ?? 0.85);
+       metaArr[i].set(partCode, -(sp.rotation || 0), 0, 0);
+     }
+   }
+--- /dev/null
++++ b/src/nightLamp3d.ts
+@@ -0,0 +1,872 @@
++import * as THREE from 'three';
++import { approach, clamp, smoothstep } from './keyboard3d';
++
++function makeSoftGlowTexture(
++  innerRgba: string,
++  midRgba: string,
++  outerRgba: string,
++  size = 128,
++): THREE.CanvasTexture {
++  const canvas = document.createElement('canvas');
++  canvas.width = size;
++  canvas.height = size;
++  const ctx = canvas.getContext('2d')!;
++  const half = size * 0.5;
++  const grad = ctx.createRadialGradient(half, half, 0, half, half, half * 0.88);
++  grad.addColorStop(0, innerRgba);
++  grad.addColorStop(0.32, midRgba);
++  grad.addColorStop(0.68, outerRgba);
++  grad.addColorStop(1, 'rgba(255, 160, 60, 0)');
++  ctx.fillStyle = grad;
++  ctx.fillRect(0, 0, size, size);
++  const tex = new THREE.CanvasTexture(canvas);
++  tex.colorSpace = THREE.SRGBColorSpace;
++  tex.needsUpdate = true;
++  return tex;
++}
++
++function makeFloorPoolTexture(size = 192): THREE.CanvasTexture {
++  const canvas = document.createElement('canvas');
++  canvas.width = size;
++  canvas.height = size;
++  const ctx = canvas.getContext('2d')!;
++  const half = size * 0.5;
++
++  const warm = ctx.createRadialGradient(half, half, 0, half, half, half * 0.90);
++  warm.addColorStop(0, 'rgba(255, 202, 114, 0.36)');
++  warm.addColorStop(0.34, 'rgba(255, 174, 78, 0.17)');
++  warm.addColorStop(0.68, 'rgba(255, 148, 56, 0.045)');
++  warm.addColorStop(1, 'rgba(255, 140, 48, 0)');
++  ctx.fillStyle = warm;
++  ctx.fillRect(0, 0, size, size);
++
++  const tex = new THREE.CanvasTexture(canvas);
++  tex.colorSpace = THREE.SRGBColorSpace;
++  tex.needsUpdate = true;
++  return tex;
++}
++
++function makeBaseShadowTexture(size = 96): THREE.CanvasTexture {
++  const canvas = document.createElement('canvas');
++  canvas.width = size;
++  canvas.height = size;
++  const ctx = canvas.getContext('2d')!;
++  const half = size * 0.5;
++  const g = ctx.createRadialGradient(half, half, 0, half, half, half);
++  g.addColorStop(0, 'rgba(8, 6, 4, 0.64)');
++  g.addColorStop(0.55, 'rgba(8, 6, 4, 0.30)');
++  g.addColorStop(1, 'rgba(8, 6, 4, 0)');
++  ctx.fillStyle = g;
++  ctx.fillRect(0, 0, size, size);
++  const tex = new THREE.CanvasTexture(canvas);
++  tex.colorSpace = THREE.SRGBColorSpace;
++  tex.needsUpdate = true;
++  return tex;
++}
++
++const CHAIN_ANCHOR_X = 0.18;
++const CHAIN_ANCHOR_Y = 0.95;
++const CHAIN_ANCHOR_Z = -0.10;
++const CHAIN_REST_LEN = 0.35;
++const LAMP_DESK_SCALE = 0.66;
++
++/**
++ * Classic vintage pleated-silk & antique-brass pull-chain table lamp that sits elegantly
++ * beside the cat on the desk's left-back corner (zero overlap with mouse, keyboard, cat, or tail).
++ *
++ * Features a real animated beaded brass pull-chain + turned acorn finial that the cat's left paw
++ * reaches out and tugs downward to click the warm incandescent bulb ON/OFF.
++ */
++export class NightLamp3D {
++  public readonly root = new THREE.Group();
++  private readonly lampRig = new THREE.Group();
++  private readonly shadeGroup = new THREE.Group();
++  private readonly chainPivot = new THREE.Group();
++  private readonly chainWireMesh: THREE.Mesh;
++  private readonly chainBeads: THREE.Mesh[] = [];
++  private readonly chainFinial: THREE.Group;
++
++  // Separate presence (lamp on desk) vs lit (bulb glowing) so the unlit vintage lamp appears first,
++  // then ignites at the exact moment the cat's paw pulls the brass chain down!
++  private presenceTarget = false;
++  private litTarget = false;
++  private lastSuppressed = false;
++  private presence = 0;
++  private litAmount = 0;
++  private hovered = false;
++  private hoverAmt = 0;
++  private breathPhase = 0;
++  private motePhase = 0;
++  private readonly hitTargets: THREE.Object3D[] = [];
++  private readonly tmpProj = new THREE.Vector3();
++
++  // Pull-chain & lampshade secondary motion physics
++  private pullDrop = 0; // 0..0.18 vertical tug displacement controlled by cat paw
++  private chainSwingAngle = 0;
++  private chainSwingVel = 0;
++  private shadeNodAngle = 0;
++  private shadeNodVel = 0;
++
++  private readonly shadeUniforms: {
++    uGlow: THREE.IUniform<number>;
++    uOpacity: THREE.IUniform<number>;
++  };
++  private readonly brassUniforms: {
++    uGlow: THREE.IUniform<number>;
++    uOpacity: THREE.IUniform<number>;
++  };
++  private readonly baseUniforms: {
++    uGlow: THREE.IUniform<number>;
++    uOpacity: THREE.IUniform<number>;
++  };
++  private readonly coneUniforms: {
++    uGlow: THREE.IUniform<number>;
++  };
++
++  private readonly bulbMat: THREE.MeshBasicMaterial;
++  private readonly haloMat: THREE.SpriteMaterial;
++  private readonly poolMat: THREE.MeshBasicMaterial;
++  private readonly shadowMat: THREE.MeshBasicMaterial;
++  private readonly haloSprite: THREE.Sprite;
++  private readonly motes: Array<{
++    sprite: THREE.Sprite;
++    mat: THREE.SpriteMaterial;
++    baseX: number;
++    baseY: number;
++    baseZ: number;
++    phaseOffset: number;
++    radiusX: number;
++    radiusY: number;
++  }> = [];
++
++  private readonly geometries: THREE.BufferGeometry[] = [];
++  private readonly materials: THREE.Material[] = [];
++  private readonly textures: THREE.Texture[] = [];
++
++  constructor(parent: THREE.Object3D) {
++    this.root.name = 'NightLamp3D';
++    // Placed in the open front-left desk corner directly in front of the mouse & beside the keyboard
++    this.root.position.set(-1.12, 0, 1.24);
++    this.root.rotation.y = -0.18;
++    this.root.scale.setScalar(LAMP_DESK_SCALE);
++    this.root.visible = false;
++    this.root.add(this.lampRig);
++    parent.add(this.root);
++
++    this.shadeUniforms = {
++      uGlow: { value: 0 },
++      uOpacity: { value: 0 },
++    };
++    this.brassUniforms = {
++      uGlow: { value: 0 },
++      uOpacity: { value: 0 },
++    };
++    this.baseUniforms = {
++      uGlow: { value: 0 },
++      uOpacity: { value: 0 },
++    };
++    this.coneUniforms = {
++      uGlow: { value: 0 },
++    };
++
++    // 1) Warm projected floor light pool + subtle base contact shadow
++    const poolTex = makeFloorPoolTexture();
++    const shadowTex = makeBaseShadowTexture();
++    const haloTex = makeSoftGlowTexture(
++      'rgba(255, 234, 182, 0.86)',
++      'rgba(255, 194, 102, 0.36)',
++      'rgba(255, 152, 58, 0.08)',
++      160,
++    );
++    const moteTex = makeSoftGlowTexture(
++      'rgba(255, 248, 224, 0.95)',
++      'rgba(255, 214, 132, 0.45)',
++      'rgba(255, 180, 80, 0)',
++      48,
++    );
++    this.textures.push(poolTex, shadowTex, haloTex, moteTex);
++
++    const poolGeo = new THREE.PlaneGeometry(1.75, 1.55);
++    this.poolMat = new THREE.MeshBasicMaterial({
++      map: poolTex,
++      transparent: true,
++      depthWrite: false,
++      blending: THREE.AdditiveBlending,
++      opacity: 0,
++    });
++    const poolMesh = new THREE.Mesh(poolGeo, this.poolMat);
++    poolMesh.rotation.x = -Math.PI / 2;
++    // Biased right & back so warm light washes across the mouse, left keyboard keys & cat with ZERO left-edge clip!
++    poolMesh.position.set(0.56, 0.004, -0.34);
++    this.lampRig.add(poolMesh);
++    this.geometries.push(poolGeo);
++    this.materials.push(this.poolMat);
++
++    const shadowGeo = new THREE.PlaneGeometry(0.80, 0.70);
++    this.shadowMat = new THREE.MeshBasicMaterial({
++      map: shadowTex,
++      transparent: true,
++      depthWrite: false,
++      opacity: 0,
++    });
++    const shadowMesh = new THREE.Mesh(shadowGeo, this.shadowMat);
++    shadowMesh.rotation.x = -Math.PI / 2;
++    shadowMesh.position.set(0, 0.005, 0);
++    this.lampRig.add(shadowMesh);
++    this.geometries.push(shadowGeo);
++    this.materials.push(this.shadowMat);
++
++    // 2) Classic stepped dark-walnut & bronze weighted pedestal base (trimmed elegantly for front-left desk corner)
++    const baseProfile = [
++      new THREE.Vector2(0.0, 0.0),
++      new THREE.Vector2(0.228, 0.0),
++      new THREE.Vector2(0.242, 0.018),
++      new THREE.Vector2(0.238, 0.048),
++      new THREE.Vector2(0.212, 0.068),
++      new THREE.Vector2(0.204, 0.095),
++      new THREE.Vector2(0.168, 0.122),
++      new THREE.Vector2(0.112, 0.152),
++      new THREE.Vector2(0.068, 0.175),
++      new THREE.Vector2(0.0, 0.178),
++    ];
++    const baseGeo = new THREE.LatheGeometry(baseProfile, 36);
++    const baseMat = new THREE.ShaderMaterial({
++      uniforms: this.baseUniforms,
++      transparent: true,
++      vertexShader: `
++        varying vec3 vNormalV;
++        varying vec3 vPos;
++        void main() {
++          vPos = position;
++          vNormalV = normalize(normalMatrix * normal);
++          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
++        }
++      `,
++      fragmentShader: `
++        uniform float uGlow;
++        uniform float uOpacity;
++        varying vec3 vNormalV;
++        varying vec3 vPos;
++        void main() {
++          vec3 n = normalize(vNormalV);
++          float topLit = clamp(dot(n, normalize(vec3(0.22, 0.88, 0.42))) * 0.5 + 0.5, 0.0, 1.0);
++          // Rich dark espresso walnut lacquer
++          vec3 col = mix(vec3(0.085, 0.056, 0.042), vec3(0.23, 0.148, 0.102), topLit);
++          // Subtle wood-grain turned ring sheen
++          float ring = 0.5 + 0.5 * sin(vPos.y * 85.0);
++          col *= (0.94 + 0.06 * ring);
++          // Warm candlelight spill reflected across the stepped base top
++          float topMask = smoothstep(0.03, 0.17, vPos.y) * max(0.0, n.y * 0.7 + 0.3);
++          col += vec3(0.28, 0.155, 0.048) * topMask * uGlow;
++          gl_FragColor = vec4(col, uOpacity);
++          #include <colorspace_fragment>
++        }
++      `,
++    });
++    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
++    this.lampRig.add(baseMesh);
++    this.geometries.push(baseGeo);
++    this.materials.push(baseMat);
++
++    // 3) Antique brushed-brass material (shared by turned baluster column, shade rings, finial & pull chain)
++    const brassMat = new THREE.ShaderMaterial({
++      uniforms: this.brassUniforms,
++      transparent: true,
++      vertexShader: `
++        varying vec3 vNormalV;
++        varying vec3 vViewDir;
++        varying vec3 vLocalY;
++        void main() {
++          vLocalY = position;
++          vec4 mv = modelViewMatrix * vec4(position, 1.0);
++          vNormalV = normalize(normalMatrix * normal);
++          vViewDir = normalize(-mv.xyz);
++          gl_Position = projectionMatrix * mv;
++        }
++      `,
++      fragmentShader: `
++        uniform float uGlow;
++        uniform float uOpacity;
++        varying vec3 vNormalV;
++        varying vec3 vViewDir;
++        varying vec3 vLocalY;
++        void main() {
++          vec3 n = normalize(vNormalV);
++          vec3 v = normalize(vViewDir);
++          float keyL = clamp(dot(n, normalize(vec3(-0.35, 0.74, 0.58))) * 0.5 + 0.5, 0.0, 1.0);
++          vec3 halfV = normalize(normalize(vec3(-0.22, 0.80, 0.56)) + v);
++          float spec = pow(max(0.0, dot(n, halfV)), 20.0);
++          float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
++          // Warm antique French brass (rich bronze-gold shadows + soft champagne specular)
++          vec3 col = mix(vec3(0.28, 0.19, 0.075), vec3(0.76, 0.57, 0.26), keyL);
++          col += vec3(0.46, 0.35, 0.17) * spec;
++          col += vec3(0.16, 0.11, 0.04) * fres;
++          // Warm tungsten reflection intensifying toward the lamp socket
++          col += vec3(0.24, 0.135, 0.038) * uGlow;
++          gl_FragColor = vec4(col, uOpacity);
++          #include <colorspace_fragment>
++        }
++      `,
++    });
++    this.materials.push(brassMat);
++
++    // Recessed antique-brass plinth trim ring on the stepped walnut base
++    const baseTrimGeo = new THREE.TorusGeometry(0.204, 0.011, 10, 32);
++    const baseTrimMesh = new THREE.Mesh(baseTrimGeo, brassMat);
++    baseTrimMesh.rotation.x = Math.PI / 2;
++    baseTrimMesh.position.set(0, 0.095, 0);
++    this.lampRig.add(baseTrimMesh);
++    this.geometries.push(baseTrimGeo);
++
++    // Classic turned antique-brass baluster column (urn waist + collared neck + vintage socket cup)
++    const stemProfile = [
++      new THREE.Vector2(0.072, 0.172),
++      new THREE.Vector2(0.088, 0.188),
++      new THREE.Vector2(0.056, 0.218),
++      new THREE.Vector2(0.044, 0.285),
++      // Graceful classical urn belly
++      new THREE.Vector2(0.074, 0.355),
++      new THREE.Vector2(0.088, 0.435),
++      new THREE.Vector2(0.078, 0.515),
++      new THREE.Vector2(0.044, 0.580),
++      // Decorative beaded waist ring
++      new THREE.Vector2(0.064, 0.608),
++      new THREE.Vector2(0.038, 0.638),
++      // Slender tapered upper candlestick shaft
++      new THREE.Vector2(0.033, 0.785),
++      new THREE.Vector2(0.046, 0.875),
++      // Vintage brass bulb socket cup
++      new THREE.Vector2(0.068, 0.915),
++      new THREE.Vector2(0.062, 0.995),
++      new THREE.Vector2(0.0, 0.995),
++    ];
++    const stemGeo = new THREE.LatheGeometry(stemProfile, 30);
++    const stemMesh = new THREE.Mesh(stemGeo, brassMat);
++    this.lampRig.add(stemMesh);
++    this.geometries.push(stemGeo);
++
++    // 4) Classic Vintage Pleated Ivory-Silk Empire Lampshade (pivots subtly on pull-chain tug!)
++    this.shadeGroup.position.set(0, 0.96, 0);
++    this.lampRig.add(this.shadeGroup);
++
++    const shadeProfile = [
++      new THREE.Vector2(0.328, -0.012),
++      new THREE.Vector2(0.324, 0.020),
++      new THREE.Vector2(0.304, 0.115),
++      new THREE.Vector2(0.272, 0.225),
++      new THREE.Vector2(0.234, 0.330),
++      new THREE.Vector2(0.192, 0.422),
++      new THREE.Vector2(0.162, 0.478),
++    ];
++    const shadeGeo = new THREE.LatheGeometry(shadeProfile, 48);
++    const shadeMat = new THREE.ShaderMaterial({
++      uniforms: this.shadeUniforms,
++      transparent: true,
++      side: THREE.DoubleSide,
++      vertexShader: `
++        varying vec3 vNormalV;
++        varying vec3 vViewDir;
++        varying vec3 vLocalPos;
++        void main() {
++          vLocalPos = position;
++          vec4 mv = modelViewMatrix * vec4(position, 1.0);
++          vNormalV = normalize(normalMatrix * normal);
++          vViewDir = normalize(-mv.xyz);
++          gl_Position = projectionMatrix * mv;
++        }
++      `,
++      fragmentShader: `
++        uniform float uGlow;
++        uniform float uOpacity;
++        varying vec3 vNormalV;
++        varying vec3 vViewDir;
++        varying vec3 vLocalPos;
++        void main() {
++          vec3 n = normalize(vNormalV);
++          if (!gl_FrontFacing) n = -n;
++          vec3 v = normalize(vViewDir);
++          float ndv = clamp(dot(n, v), 0.0, 1.0);
++          float fresnel = pow(1.0 - ndv, 2.1);
++
++          // Classic tailored pleated linen/silk ribs around the empire shade!
++          float theta = atan(vLocalPos.x, vLocalPos.z);
++          float pleatWave = sin(theta * 24.0);
++          float pleatCrest = 0.5 + 0.5 * pleatWave;
++
++          // Height along shade (0 = scalloped bottom rim, 1 = top brass gallery)
++          float h = clamp((vLocalPos.y + 0.012) / 0.49, 0.0, 1.0);
++          // Warm internal tungsten hotspot centered near the lower-middle bulb waist
++          float bulbBand = exp(-pow((h - 0.34) / 0.38, 2.0));
++
++          // Unlit vintage ivory-oatmeal pleated linen (classy before the cat pulls the chain!)
++          float studioKey = clamp(dot(n, normalize(vec3(-0.32, 0.62, 0.72))) * 0.5 + 0.5, 0.0, 1.0);
++          vec3 offShadow = vec3(0.46, 0.41, 0.34);
++          vec3 offLit = vec3(0.76, 0.70, 0.60);
++          vec3 offCol = mix(offShadow, offLit, studioKey * 0.72 + pleatCrest * 0.28);
++          offCol *= (0.90 + 0.12 * pleatCrest);
++
++          // Lit warm candlelight / honey-amber pleated silk glow
++          vec3 litCore = vec3(1.0, 0.91, 0.68);
++          vec3 litAmber = vec3(0.97, 0.66, 0.28);
++          vec3 litTop = vec3(0.88, 0.55, 0.23);
++          vec3 onCol = mix(litAmber, litCore, clamp(bulbBand * 0.95 + (1.0 - h) * 0.18, 0.0, 1.0));
++          onCol = mix(onCol, litTop, smoothstep(0.68, 1.0, h) * 0.52);
++          // Pleat translucency: thinner valleys glow slightly warmer, crests catch soft cream sheen
++          onCol *= (0.87 + 0.16 * (1.0 - pleatCrest) * 0.55 + 0.11 * pleatCrest);
++          onCol += vec3(0.24, 0.14, 0.04) * fresnel;
++
++          // Underside lining glows bright warm ivory when switched on
++          if (!gl_FrontFacing) {
++            onCol = mix(onCol, vec3(1.0, 0.95, 0.80), 0.65);
++            offCol *= 0.72;
++          }
++
++          vec3 col = mix(offCol, onCol, uGlow);
++          gl_FragColor = vec4(col, uOpacity);
++          #include <colorspace_fragment>
++        }
++      `,
++    });
++    const shadeMesh = new THREE.Mesh(shadeGeo, shadeMat);
++    this.shadeGroup.add(shadeMesh);
++    this.geometries.push(shadeGeo);
++    this.materials.push(shadeMat);
++
++    // Vintage antique-brass bottom & top gallery trim rings framing the pleated silk shade
++    const bottomRimGeo = new THREE.TorusGeometry(0.327, 0.011, 10, 48);
++    const bottomRim = new THREE.Mesh(bottomRimGeo, brassMat);
++    bottomRim.rotation.x = Math.PI / 2;
++    bottomRim.position.set(0, -0.010, 0);
++    this.shadeGroup.add(bottomRim);
++    this.geometries.push(bottomRimGeo);
++
++    const topRimGeo = new THREE.TorusGeometry(0.163, 0.010, 10, 36);
++    const topRim = new THREE.Mesh(topRimGeo, brassMat);
++    topRim.rotation.x = Math.PI / 2;
++    topRim.position.set(0, 0.478, 0);
++    this.shadeGroup.add(topRim);
++    this.geometries.push(topRimGeo);
++
++    // Classic turned brass spire finial crowning the lampshade top
++    const finialProfile = [
++      new THREE.Vector2(0.0, 0.0),
++      new THREE.Vector2(0.052, 0.0),
++      new THREE.Vector2(0.046, 0.018),
++      new THREE.Vector2(0.022, 0.036),
++      new THREE.Vector2(0.036, 0.068),
++      new THREE.Vector2(0.028, 0.098),
++      new THREE.Vector2(0.010, 0.125),
++      new THREE.Vector2(0.0, 0.138),
++    ];
++    const finialGeo = new THREE.LatheGeometry(finialProfile, 20);
++    const finialMesh = new THREE.Mesh(finialGeo, brassMat);
++    finialMesh.position.set(0, 0.476, 0);
++    this.shadeGroup.add(finialMesh);
++    this.geometries.push(finialGeo);
++
++    // 5) Classic Vintage Beaded Brass Pull-Chain + Turned Acorn Finial (cat-facing right-front!)
++    this.chainPivot.position.set(CHAIN_ANCHOR_X, CHAIN_ANCHOR_Y, CHAIN_ANCHOR_Z);
++    this.lampRig.add(this.chainPivot);
++
++    // Fine vertical brass cord (unit length 1, scaled live with CHAIN_REST_LEN + pullDrop)
++    const wireGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 1, 8);
++    wireGeo.translate(0, -0.5, 0);
++    this.chainWireMesh = new THREE.Mesh(wireGeo, brassMat);
++    this.chainWireMesh.scale.set(1, CHAIN_REST_LEN, 1);
++    this.chainPivot.add(this.chainWireMesh);
++    this.geometries.push(wireGeo);
++
++    // 6 delicate antique brass chain beads spaced cleanly along the pull cord
++    const beadGeo = new THREE.SphereGeometry(0.0125, 10, 8);
++    for (let i = 0; i < 6; i++) {
++      const bead = new THREE.Mesh(beadGeo, brassMat);
++      this.chainPivot.add(bead);
++      this.chainBeads.push(bead);
++    }
++    this.geometries.push(beadGeo);
++
++    // Turned vintage brass teardrop / acorn pull weight at the end of the chain (cat's paw target!)
++    this.chainFinial = new THREE.Group();
++    const acornProfile = [
++      new THREE.Vector2(0.0, 0.0),
++      new THREE.Vector2(0.015, -0.008),
++      new THREE.Vector2(0.028, -0.026),
++      new THREE.Vector2(0.036, -0.056),
++      new THREE.Vector2(0.032, -0.088),
++      new THREE.Vector2(0.018, -0.108),
++      new THREE.Vector2(0.0, -0.118),
++    ];
++    const acornGeo = new THREE.LatheGeometry(acornProfile, 18);
++    const acornMesh = new THREE.Mesh(acornGeo, brassMat);
++    this.chainFinial.add(acornMesh);
++    const acornRingGeo = new THREE.TorusGeometry(0.033, 0.006, 8, 18);
++    const acornRing = new THREE.Mesh(acornRingGeo, brassMat);
++    acornRing.rotation.x = Math.PI / 2;
++    acornRing.position.set(0, -0.038, 0);
++    this.chainFinial.add(acornRing);
++    this.chainPivot.add(this.chainFinial);
++    this.geometries.push(acornGeo, acornRingGeo);
++    this.syncChainGeometry();
++
++    // 6) Glowing warm Edison bulb pearl softly tucked inside the shade
++    const bulbGeo = new THREE.SphereGeometry(0.088, 20, 16);
++    this.bulbMat = new THREE.MeshBasicMaterial({
++      color: '#fff6dc',
++      transparent: true,
++      opacity: 0,
++    });
++    const bulbMesh = new THREE.Mesh(bulbGeo, this.bulbMat);
++    bulbMesh.position.set(0, 0.06, 0);
++    this.shadeGroup.add(bulbMesh);
++    this.geometries.push(bulbGeo);
++    this.materials.push(this.bulbMat);
++
++    // 7) Soft downward volumetric light cone (gentle additive fade, zero hard border)
++    const coneGeo = new THREE.ConeGeometry(0.62, 0.96, 28, 1, true);
++    const coneMat = new THREE.ShaderMaterial({
++      uniforms: this.coneUniforms,
++      transparent: true,
++      depthWrite: false,
++      blending: THREE.AdditiveBlending,
++      side: THREE.DoubleSide,
++      vertexShader: `
++        varying vec2 vUv;
++        varying vec3 vNormalV;
++        varying vec3 vViewDir;
++        void main() {
++          vUv = uv;
++          vec4 mv = modelViewMatrix * vec4(position, 1.0);
++          vNormalV = normalize(normalMatrix * normal);
++          vViewDir = normalize(-mv.xyz);
++          gl_Position = projectionMatrix * mv;
++        }
++      `,
++      fragmentShader: `
++        uniform float uGlow;
++        varying vec2 vUv;
++        varying vec3 vNormalV;
++        varying vec3 vViewDir;
++        void main() {
++          vec3 n = normalize(vNormalV);
++          vec3 v = normalize(vViewDir);
++          float edgeSoft = pow(abs(dot(n, v)), 1.75);
++          float vertFade = smoothstep(0.0, 0.60, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
++          float alpha = edgeSoft * vertFade * 0.145 * uGlow;
++          gl_FragColor = vec4(1.0, 0.78, 0.40, alpha);
++        }
++      `,
++    });
++    const coneMesh = new THREE.Mesh(coneGeo, coneMat);
++    coneMesh.position.set(0.02, -0.46, 0.01);
++    this.shadeGroup.add(coneMesh);
++    this.geometries.push(coneGeo);
++    this.materials.push(coneMat);
++
++    // 8) Soft compact warm radial halo sprite (bounded cleanly inside left canvas edge!)
++    this.haloMat = new THREE.SpriteMaterial({
++      map: haloTex,
++      transparent: true,
++      depthWrite: false,
++      blending: THREE.AdditiveBlending,
++      opacity: 0,
++    });
++    this.haloSprite = new THREE.Sprite(this.haloMat);
++    this.haloSprite.position.set(0.05, 0.21, -0.02);
++    this.haloSprite.scale.set(0.92, 0.92, 1);
++    this.shadeGroup.add(this.haloSprite);
++    this.materials.push(this.haloMat);
++
++    // 9) 3 gentle drifting golden dust motes floating inside the warm lamp spill toward the cat & mouse
++    const moteSeeds = [
++      { x: 0.16, y: 0.64, z: -0.14, p: 0.4, rx: 0.05, ry: 0.07 },
++      { x: 0.34, y: 0.80, z: -0.08, p: 2.5, rx: 0.045, ry: 0.065 },
++      { x: 0.24, y: 0.44, z: -0.22, p: 4.3, rx: 0.055, ry: 0.05 },
++    ];
++    for (const s of moteSeeds) {
++      const mMat = new THREE.SpriteMaterial({
++        map: moteTex,
++        transparent: true,
++        depthWrite: false,
++        blending: THREE.AdditiveBlending,
++        opacity: 0,
++      });
++      const sp = new THREE.Sprite(mMat);
++      sp.scale.set(0.054, 0.054, 1);
++      sp.position.set(s.x, s.y, s.z);
++      this.lampRig.add(sp);
++      this.materials.push(mMat);
++      this.motes.push({
++        sprite: sp,
++        mat: mMat,
++        baseX: s.x,
++        baseY: s.y,
++        baseZ: s.z,
++        phaseOffset: s.p,
++        radiusX: s.rx,
++        radiusY: s.ry,
++      });
++    }
++
++    // Invisible padded cylindrical hit-collider covering pedestal, shade, and hanging pull-chain
++    // so hovering or clicking anywhere on the vintage lamp feels effortless and reliable!
++    const hitGeo = new THREE.CylinderGeometry(0.42, 0.34, 1.62, 12);
++    const hitMat = new THREE.MeshBasicMaterial({
++      transparent: true,
++      opacity: 0,
++      depthWrite: false,
++      colorWrite: false,
++    });
++    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
++    hitMesh.position.set(0.03, 0.80, 0);
++    this.lampRig.add(hitMesh);
++    this.hitTargets.push(hitMesh);
++    this.geometries.push(hitGeo);
++    this.materials.push(hitMat);
++  }
++
++  private syncChainGeometry(): void {
++    const len = CHAIN_REST_LEN + this.pullDrop;
++    this.chainWireMesh.scale.set(1, len, 1);
++    for (let i = 0; i < this.chainBeads.length; i++) {
++      const frac = (i + 1) / (this.chainBeads.length + 1);
++      this.chainBeads[i].position.set(0, -len * frac, 0);
++    }
++    this.chainFinial.position.set(0, -len, 0);
++  }
++
++  public setFloorPosition(x: number, z: number): void {
++    this.root.position.set(x, 0, z);
++  }
++
++  /** Set lamp presence on desk and whether the warm bulb is lit (decoupled for pull-chain ignition!). */
++  public setState(present: boolean, lit: boolean): void {
++    this.presenceTarget = Boolean(present);
++    this.litTarget = Boolean(present && lit);
++  }
++
++  /** Convenience shortcut when setting both presence and light together. */
++  public setActive(active: boolean): void {
++    this.setState(active, active);
++  }
++
++  public isActive(): boolean {
++    return this.presenceTarget;
++  }
++
++  public isLit(): boolean {
++    return this.litTarget;
++  }
++
++  public isInteractable(): boolean {
++    return (
++      this.root.visible &&
++      !this.lastSuppressed &&
++      this.presenceTarget &&
++      this.litTarget &&
++      this.presence > 0.35
++    );
++  }
++
++  public setHovered(hovered: boolean): void {
++    const next = Boolean(hovered) && this.isInteractable();
++    if (next && !this.hovered) {
++      // Tiny inviting pull-chain micro-shimmer on hover entry
++      this.chainSwingVel += 0.65;
++    }
++    this.hovered = next;
++  }
++
++  public hitTestRay(raycaster: THREE.Raycaster): boolean {
++    if (!this.isInteractable()) return false;
++    this.root.updateMatrixWorld(true);
++    return raycaster.intersectObjects(this.hitTargets, false).length > 0;
++  }
++
++  public getTopAnchorScreenPos(
++    camera: THREE.Camera,
++    canvasRect: DOMRect,
++  ): { x: number; y: number } | null {
++    if (!this.isInteractable() || canvasRect.width < 4 || canvasRect.height < 4) return null;
++    this.root.updateMatrixWorld(true);
++    // Exact tip of the turned brass spire finial (shadeGroup.y=0.96 + finial top 0.614 = 1.574)
++    this.tmpProj.set(0, 1.574, 0).applyMatrix4(this.lampRig.matrixWorld).project(camera);
++    if (!Number.isFinite(this.tmpProj.x) || !Number.isFinite(this.tmpProj.y)) return null;
++    return {
++      x: canvasRect.left + (this.tmpProj.x * 0.5 + 0.5) * canvasRect.width,
++      y: canvasRect.top + (-this.tmpProj.y * 0.5 + 0.5) * canvasRect.height,
++    };
++  }
++
++  /**
++   * Projects the full 3D lamp extents (base to spire finial) into client coordinates so Rust's
++   * click-through hit silhouette covers the entire lamp and floating turn-off pill accurately.
++   */
++  public getScreenBounds(
++    camera: THREE.Camera,
++    canvasRect: DOMRect,
++  ): { left: number; top: number; right: number; bottom: number } | null {
++    if (!this.isInteractable() || canvasRect.width < 4 || canvasRect.height < 4) return null;
++    this.root.updateMatrixWorld(true);
++    let minX = Infinity;
++    let minY = Infinity;
++    let maxX = -Infinity;
++    let maxY = -Infinity;
++    const pts: ReadonlyArray<[number, number, number]> = [
++      [-0.36, 0.0, -0.36],
++      [0.36, 0.0, -0.36],
++      [-0.36, 0.0, 0.36],
++      [0.36, 0.0, 0.36],
++      [-0.36, 1.58, -0.36],
++      [0.36, 1.58, -0.36],
++      [-0.36, 1.58, 0.36],
++      [0.36, 1.58, 0.36],
++    ];
++    for (const [x, y, z] of pts) {
++      this.tmpProj.set(x, y, z).applyMatrix4(this.lampRig.matrixWorld).project(camera);
++      if (!Number.isFinite(this.tmpProj.x) || !Number.isFinite(this.tmpProj.y)) continue;
++      const sx = canvasRect.left + (this.tmpProj.x * 0.5 + 0.5) * canvasRect.width;
++      const sy = canvasRect.top + (-this.tmpProj.y * 0.5 + 0.5) * canvasRect.height;
++      if (sx < minX) minX = sx;
++      if (sy < minY) minY = sy;
++      if (sx > maxX) maxX = sx;
++      if (sy > maxY) maxY = sy;
++    }
++    if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
++    return { left: minX, top: minY, right: maxX, bottom: maxY };
++  }
++
++  /** Set live vertical downward tug distance (0..0.18) while the cat's left paw pulls the chain. */
++  public setPullDrop(drop: number): void {
++    this.pullDrop = clamp(drop, 0, 0.19);
++    this.syncChainGeometry();
++  }
++
++  /** Kick the pull-chain pendulum and lampshade with a delicate tactile rebound impulse on release/click. */
++  public kickClickImpulse(dir = 1): void {
++    this.chainSwingVel += dir * 2.4;
++    this.shadeNodVel -= dir * 0.42;
++  }
++
++  /** Computes the exact world-space coordinate of the brass acorn pull weight for paw IK targeting. */
++  public getPullHandleWorldPos(out: THREE.Vector3): THREE.Vector3 {
++    this.root.updateMatrixWorld(true);
++    // Target right at the middle of the brass acorn finial so the paw pads grasp it naturally
++    return out.set(0, -0.055, 0.015).applyMatrix4(this.chainFinial.matrixWorld);
++  }
++
++  public isTransitioning(suppressed = this.lastSuppressed): boolean {
++    const pTarget = this.presenceTarget && !suppressed ? 1 : 0;
++    const lTarget = this.litTarget && !suppressed ? 1 : 0;
++    const hTarget = this.hovered && pTarget > 0 && lTarget > 0 ? 1 : 0;
++    return (
++      Math.abs(this.presence - pTarget) > 0.008 ||
++      Math.abs(this.litAmount - lTarget) > 0.008 ||
++      Math.abs(this.hoverAmt - hTarget) > 0.01 ||
++      this.pullDrop > 0.002 ||
++      Math.abs(this.chainSwingAngle) > 0.005 ||
++      Math.abs(this.chainSwingVel) > 0.015 ||
++      Math.abs(this.shadeNodAngle) > 0.003
++    );
++  }
++
++  public getIntensity(): number {
++    return this.presence * this.litAmount;
++  }
++
++  /**
++   * Advances lamp presence fade, filament ignition glow, pull-chain pendulum sway, and dust motes.
++   * Returns effective warm glow intensity (`0..1`) to drive `FurShaderSystem.uNightLamp`.
++   */
++  public step(dt: number, suppressed: boolean): number {
++    this.lastSuppressed = suppressed;
++    const pTarget = this.presenceTarget && !suppressed ? 1 : 0;
++    const lTarget = this.litTarget && !suppressed ? 1 : 0;
++
++    this.presence += (pTarget - this.presence) * approach(pTarget > this.presence ? 9.5 : 8.5, dt);
++    if (this.presence < 0.004 && pTarget === 0) {
++      this.presence = 0;
++    }
++
++    // Crisp filament bloom when clicked ON, warm ember decay when clicked OFF
++    this.litAmount += (lTarget - this.litAmount) * approach(lTarget > this.litAmount ? 14.0 : 10.5, dt);
++    if (this.litAmount < 0.004 && lTarget === 0) {
++      this.litAmount = 0;
++    }
++
++    const hoverGoal = this.hovered && pTarget > 0 && lTarget > 0 ? 1 : 0;
++    this.hoverAmt += (hoverGoal - this.hoverAmt) * approach(14.0, dt);
++    if (this.hoverAmt < 0.004 && hoverGoal === 0) this.hoverAmt = 0;
++
++    // Damped spring physics for pull-chain swing & subtle shade nod
++    const chainSpring = -32.0 * this.chainSwingAngle - 4.4 * this.chainSwingVel;
++    this.chainSwingVel += chainSpring * dt;
++    this.chainSwingAngle = clamp(this.chainSwingAngle + this.chainSwingVel * dt, -0.35, 0.35);
++
++    const shadeSpring = -42.0 * this.shadeNodAngle - 6.2 * this.shadeNodVel;
++    this.shadeNodVel += shadeSpring * dt;
++    this.shadeNodAngle = clamp(this.shadeNodAngle + this.shadeNodVel * dt, -0.10, 0.10);
++
++    if (this.presence <= 0.001) {
++      this.root.visible = false;
++      return 0;
++    }
++
++    this.root.visible = true;
++    // Strict incremental phase accumulation (zero elapsed*freq glitches!)
++    this.breathPhase = (this.breathPhase + dt * 1.32) % (Math.PI * 2);
++    this.motePhase = (this.motePhase + dt * 0.65) % (Math.PI * 2);
++
++    const breathe = 0.96 + 0.04 * Math.sin(this.breathPhase);
++    const glow = clamp(this.presence * this.litAmount * breathe * (1 + 0.08 * this.hoverAmt), 0, 1.12);
++
++    // Gentle elastic entrance onto desk + tiny inviting hover lift
++    const pop = smoothstep(0, 1, this.presence);
++    const easeScale = (0.86 + 0.14 * pop) * (1 + 0.03 * this.hoverAmt);
++    this.lampRig.scale.setScalar(easeScale);
++    this.lampRig.position.y = (1 - pop) * -0.045;
++
++    // Subtle vintage shade tilt when chain is tugged + pendulum swing on release
++    this.shadeGroup.rotation.z = this.shadeNodAngle - this.pullDrop * 0.24;
++    this.chainPivot.rotation.z = this.chainSwingAngle + this.pullDrop * 0.18;
++    this.chainPivot.rotation.x = Math.sin(this.breathPhase * 0.5) * 0.008;
++    this.syncChainGeometry();
++
++    const op = clamp(this.presence * 1.18, 0, 1);
++    this.shadeUniforms.uGlow.value = glow;
++    this.shadeUniforms.uOpacity.value = op;
++    this.brassUniforms.uGlow.value = glow;
++    this.brassUniforms.uOpacity.value = op;
++    this.baseUniforms.uGlow.value = glow;
++    this.baseUniforms.uOpacity.value = op;
++    this.coneUniforms.uGlow.value = glow;
++
++    this.bulbMat.opacity = op * (0.28 + 0.72 * this.litAmount);
++    this.haloMat.opacity = 0.50 * glow;
++    const haloScale = 0.88 + 0.06 * Math.sin(this.breathPhase);
++    this.haloSprite.scale.set(haloScale, haloScale, 1);
++    this.poolMat.opacity = 0.90 * glow;
++    this.shadowMat.opacity = 0.84 * op;
++
++    for (const m of this.motes) {
++      const ph = this.motePhase + m.phaseOffset;
++      m.sprite.position.set(
++        m.baseX + Math.sin(ph * 1.15) * m.radiusX,
++        m.baseY + Math.cos(ph * 0.85) * m.radiusY,
++        m.baseZ + Math.sin(ph * 0.7) * 0.03,
++      );
++      m.mat.opacity = 0.50 * glow * (0.55 + 0.45 * Math.sin(ph * 1.7));
++    }
++
++    return glow;
++  }
++
++  public dispose(): void {
++    this.root.removeFromParent();
++    for (const g of this.geometries) g.dispose();
++    for (const m of this.materials) m.dispose();
++    for (const t of this.textures) t.dispose();
++    this.geometries.length = 0;
++    this.materials.length = 0;
++    this.textures.length = 0;
++  }
++}

@@ -155,8 +155,23 @@ fn window_dimensions(layout: &str, scale: f64) -> (f64, f64) {
     ((w * s).round(), (h * s).round() + social_headroom())
 }
 
+const BASE_SOCIAL_HEADROOM: u32 = 84;
+static SOCIAL_HEADROOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(BASE_SOCIAL_HEADROOM);
+
 fn social_headroom() -> f64 {
-    if is_deskbox_managed() && !cfg!(feature = "win7") { 84.0 } else { 0.0 }
+    if is_deskbox_managed() && !cfg!(feature = "win7") { SOCIAL_HEADROOM.load(Ordering::Relaxed) as f64 } else { 0.0 }
+}
+
+#[tauri::command]
+fn set_social_headroom(window: WebviewWindow, state: State<'_, AppState>, height: u32) -> u32 {
+    if window.label() != "main" || social_headroom() == 0.0 { return 0; }
+    let height = height.clamp(BASE_SOCIAL_HEADROOM, 360);
+    if state.dragging.load(Ordering::Relaxed) { return social_headroom() as u32; }
+    if SOCIAL_HEADROOM.swap(height, Ordering::Relaxed) != height {
+        let settings = state.settings.lock().unwrap();
+        resize_anchored_bottom_center(&window, &settings.keyboard_layout, settings.scale);
+    }
+    height
 }
 
 // 65 layout, right-handed; the frontend reports the active regions right after boot.
@@ -436,17 +451,23 @@ fn start_position_watcher(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
             if !main_window_is_visible(&app) {
                 continue;
             }
-            let Some((x, y, _, _)) = main_window_rect(&app) else {
+            let Some((x, mut y, _, _)) = main_window_rect(&app) else {
                 continue;
             };
+            if social_headroom() > 0.0 {
+                let scale = _win.scale_factor().unwrap_or(1.0);
+                y = y.saturating_add(((social_headroom() - BASE_SOCIAL_HEADROOM as f64) * scale).round() as i32);
+            }
             if last == Some((x, y)) {
                 continue;
             }
             last = Some((x, y));
+            let persistent_y = y.saturating_add(((social_headroom() - BASE_SOCIAL_HEADROOM as f64)
+                .max(0.0) * _win.scale_factor().unwrap_or(1.0)).round() as i32);
             let mut s = settings.lock().unwrap();
-            if s.x != Some(x) || s.y != Some(y) {
+            if s.x != Some(x) || s.y != Some(persistent_y) {
                 s.x = Some(x);
-                s.y = Some(y);
+                s.y = Some(persistent_y);
                 save_settings(&s);
             }
         }
@@ -851,7 +872,7 @@ fn show_settings_window_blocking(app: &AppHandle) {
     }
 }
 
-fn show_pet_context_menu(window: &WebviewWindow) -> tauri::Result<()> {
+fn show_pet_context_menu(window: &WebviewWindow, own_cat: bool) -> tauri::Result<()> {
     let app = window.app_handle();
     if !is_deskbox_managed() {
         show_settings_window(app);
@@ -861,14 +882,22 @@ fn show_pet_context_menu(window: &WebviewWindow) -> tauri::Result<()> {
     let panel = MenuItem::with_id(app, "pet_context_box_panel", "BOX控制面板", true, None::<&str>)?;
     let water = MenuItem::with_id(app, "pet_context_water", "喝水", true, None::<&str>)?;
     let appearance = MenuItem::with_id(app, "pet_context_appearance", "猫咪外观", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&panel, &water, &appearance])?;
+    let menu = if own_cat && social::in_party() {
+        let home = MenuItem::with_id(app, "pet_context_party_home", "回家", true, None::<&str>)?;
+        Menu::with_items(app, &[&home, &panel, &water, &appearance])?
+    } else if window.label() == "main" && !cfg!(feature = "win7") {
+        let fish = MenuItem::with_id(app, "pet_context_feed_fish", "喂鱼干", true, None::<&str>)?;
+        Menu::with_items(app, &[&panel, &water, &fish, &appearance])?
+    } else {
+        Menu::with_items(app, &[&panel, &water, &appearance])?
+    };
     window.popup_menu(&menu)
 }
 
 #[tauri::command]
-async fn open_pet_context_menu(window: WebviewWindow) -> Result<(), String> {
+async fn open_pet_context_menu(window: WebviewWindow, own_cat: Option<bool>) -> Result<(), String> {
     if matches!(window.label(), "main" | "guest") {
-        show_pet_context_menu(&window).map_err(|error| error.to_string())?;
+        show_pet_context_menu(&window, own_cat.unwrap_or(false)).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -1411,6 +1440,8 @@ fn run_inner(_restarting: bool) {
             }
 
             tray::setup_tray(&handle, settings_setup.clone())?;
+            #[cfg(windows)]
+            windows_zorder::keep_visible_on_desktop(&handle);
             input_hook::start_global_hooks(handle.clone(), settings_setup.clone());
             runtime::start(handle.clone(), settings_setup.clone());
             #[cfg(windows)]
@@ -1430,7 +1461,9 @@ fn run_inner(_restarting: bool) {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "pet_context_box_panel" => show_settings_window(app),
             "pet_context_water" => show_water_window(app),
+            "pet_context_feed_fish" => { let _ = app.emit_to("main", "cat-feed-fish", ()); }
             "pet_context_appearance" => show_appearance_window(app),
+            "pet_context_party_home" => { let _ = app.emit_to("main", "cat-party-home", ()); }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
@@ -1464,6 +1497,7 @@ fn run_inner(_restarting: bool) {
             set_dragging,
             move_pet_window,
             set_hit_regions,
+            set_social_headroom,
             reset_position,
             get_app_version,
             is_win7_mode,

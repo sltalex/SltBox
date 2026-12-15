@@ -10,6 +10,7 @@ import { beginPointerDrag } from './pointerDrag';
 import { normalizePlazaExtras } from '../plazaAppearance';
 import { withCachedAccessoryAssets } from '../accessoryAssets';
 import { PixelPetEffects } from './pixelEffects';
+import { nightLampAnchor } from './critterMotion';
 import { actorFrameCap, type PetEmotion } from '../runtimePolicy';
 import { PetStroke } from './petStroke';
 import type { PetCare } from '../socialBridge';
@@ -23,6 +24,7 @@ const CONTEXT_RETRY_INTERVAL_MS = 30_000;
 export class KuroCat implements RefCatApi {
   private engine!: Engine;
   private canvas!: HTMLCanvasElement;
+  private lamp = false;
   private mode: RenderMode = '2d';
   private requestedMode?: RenderMode;
   private lastContextLoss = -Infinity;
@@ -106,6 +108,7 @@ export class KuroCat implements RefCatApi {
     this.canvas.addEventListener('pointerdown', this.pointerDown);
     if (this.engine instanceof KuroCatEngine3D) this.engine.setKnittingEnabled(false);
     this.engine.start();
+    if (this.lamp) this.engine.boxSetNightLamp(nightLampAnchor);
     if (this.globalPointer) this.engine.boxFollowPointer(this.globalPointer.x, this.globalPointer.y);
   }
   private readonly contextLost = (event: Event) => {
@@ -124,7 +127,7 @@ export class KuroCat implements RefCatApi {
   private applyRendererSettings() {
     const settings = this.settings;
     const cats = this.cats;
-    const {skin, collar, headphones, character, plushFur} = resolveAppearance(settings.coat, cats);
+    const {skin, collar, headphones, plushFur} = resolveAppearance(settings.coat, cats);
     const plaza = normalizePlazaExtras(cats.find(cat => cat.id === settings.coat)?.plaza);
     const is3d = this.engine instanceof KuroCatEngine3D;
     const loadout = plaza?.accessories;
@@ -134,10 +137,9 @@ export class KuroCat implements RefCatApi {
     const visibleCollar = hasNeckwear ? 'none' : collar;
     if (this.engine instanceof KuroCatEngine3D) {
       this.engine.setCatSkin(skin);
-      this.engine.setPlushFur(character === 'cat' && skin.id !== 'naiwa' && !plaza?.glb3d && !plaza?.procedural3d && !plaza?.customParts3D ? plushFur : null);
+      this.engine.setPlushFur(!plaza?.glb3d && !plaza?.procedural3d && !plaza?.customParts3D ? plushFur : null);
       this.engine.setCollar(visibleCollar as 'red');
       this.engine.boxSetMouseStyle(settings.mouseStyle === 'critter');
-      this.engine.boxSetNaiwa(character === 'naiwa' && !plaza?.glb3d && !plaza?.procedural3d);
     }
     else this.engine.setCatAppearance(skin.id, skin);
     this.engine.setNameTag({enabled:visibleCollar !== 'none', collarEnabled:visibleCollar !== 'none', name:skin.name,
@@ -161,7 +163,7 @@ export class KuroCat implements RefCatApi {
       });
     }
     if (this.engine instanceof KuroCatEngine3D) {
-      this.engine.boxSetParts(plaza?.glb3d || plaza?.procedural3d || character === 'naiwa' ? undefined : plaza?.customParts3D, skin);
+      this.engine.boxSetParts(plaza?.glb3d || plaza?.procedural3d ? undefined : plaza?.customParts3D, skin);
     } else {
       this.engine.boxSetParts(plaza?.sprite2d ? undefined : plaza?.customParts2D, skin);
     }
@@ -221,6 +223,51 @@ export class KuroCat implements RefCatApi {
   }
   tap(side: 'Left' | 'Right') { if(this.enabled && !document.hidden) { this.engine.onPrivacyTyping(); const vk=side==='Left'?70:74; this.engine.onKeyDown(vk,false); this.later(()=>this.engine.onKeyUp(vk),100); } }
   clear() { this.timers.forEach(clearTimeout); this.timers.clear(); this.stroke.reset(); this.petUntil = 0; if(!this.engine)return; for(const vk of this.held)this.engine.onKeyUp(vk);for(const b of this.buttons)this.engine.onMouseUp(b.toLowerCase());this.held.clear();this.buttons.clear();this.engine.stopTreatMode();this.engine.boxClearKeyboard(); if(this.engine instanceof KuroCatEngine3D)this.engine.boxStopSocial(); }
+  setNightLamp(active: boolean) {
+    if (this.lamp === active) return;
+    this.lamp = active;
+    this.engine.boxSetNightLamp(active ? nightLampAnchor : undefined);
+    this.pixelEffects.setNightLamp(active);
+  }
+  canFeedFish() {
+    return this.enabled && !this.settings.privacyMode && !this.settings.clickThroughLocked && !document.hidden;
+  }
+  startFishFeeding() {
+    if (!this.canFeedFish()) return false;
+    this.cancelDrag?.();
+    this.clear();
+    this.engine.boxEatingFish = true;
+    this.engine.startTreatMode();
+    if (this.engine.getTreatStatus().active) return true;
+    this.engine.boxEatingFish = false;
+    return false;
+  }
+  fishFeedingProgress() {
+    if (!this.canFeedFish() || !this.engine.boxEatingFish) return null;
+    const status = this.engine.getTreatStatus();
+    if (!status.active) return null;
+    const [x, y] = this.engine.boxFishProgressAnchor();
+    return { progress: 1 - status.amount, x, y };
+  }
+  stopFishFeeding() {
+    if (!this.engine.boxEatingFish) return;
+    this.engine.stopTreatMode();
+    this.engine.boxEatingFish = false;
+  }
+  drink() {
+    if (!this.enabled || this.settings.privacyMode || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.engine.boxSip();
+    const cup = document.createElement('span');
+    cup.className = 'desktop-sip-cup';
+    cup.setAttribute('aria-hidden', 'true');
+    cup.textContent = '🥛';
+    const [x, y] = this.engine.boxMouth();
+    cup.style.left = (Math.min(.94, Math.max(.06, x)) * 100) + '%';
+    cup.style.top = (Math.min(.94, Math.max(.06, y)) * 100) + '%';
+    this.host.append(cup);
+    cup.addEventListener('animationend', () => cup.remove(), { once: true });
+    window.setTimeout(() => cup.remove(), 1450);
+  }
   performLocal(emotion: PetEmotion) {
     if (!this.enabled || document.hidden) return;
     applyPetInteraction(this.engine, this.mode === '3d', emotion === 'callName' ? {kind:'callName'} : {kind:'emotion', emotion});
@@ -262,7 +309,7 @@ export class KuroCat implements RefCatApi {
   state() { const mood=this.engine.getStateSummary().mood;return /Zzz|睡|sleep/i.test(mood)?'sleeping':performance.now()<this.petUntil?'petting':'idle'; }
   idleAction() { return this.engine.getStateSummary().activeIdle ?? ''; }
   performSocial(kind:string,elapsed:number,side:number) {
-    if(!this.enabled||elapsed>8)return;
+    if(!this.enabled||elapsed>8||this.engine.boxEatingFish)return;
     if(kind==='wave'||kind==='highfive') {
       if (elapsed < 2.6) this.engine.boxPlaySocial(kind, elapsed, side);
       return;

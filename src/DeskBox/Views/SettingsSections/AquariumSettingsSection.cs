@@ -52,7 +52,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
     private Control? _packPreviousFocus;
     private bool _packEffectRunning;
     private readonly ToggleSwitch _animation = new() { OnContent = "", OffContent = "", MinWidth = 0 };
-    private readonly ToggleSwitch _wallpaper = new() { OnContent = "", OffContent = "", MinWidth = 0 };
+    private readonly Button _openDesktop = ActionButton("Aquarium.Settings.OpenDesktop");
     private readonly Slider _scale = new() { Minimum = .5, Maximum = 1.5, StepFrequency = .05, Value = 1, IsEnabled = false, Width = 190 };
     private readonly StackPanel _backpack = new() { Spacing = 8 };
     private readonly StackPanel _backpackPrimaryCategories = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -69,8 +69,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
     private LocalizationService? _localization;
     private Func<bool>? _animationEnabled;
     private Action<bool>? _setAnimationEnabled;
-    private Func<bool>? _wallpaperEnabled;
-    private Action<bool>? _setWallpaperEnabled;
+    private Action? _showDesktop;
     private string? _accountId;
     private string? _selectedId;
     private long _baseSceneVersion;
@@ -130,13 +129,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
         Grid.SetColumn(_animation, 1);
         animationRow.Children.Add(_animation);
         root.Children.Add(animationRow);
-        var wallpaperRow = new Grid { ColumnSpacing = 12 };
-        wallpaperRow.ColumnDefinitions.Add(new ColumnDefinition());
-        wallpaperRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        wallpaperRow.Children.Add(Label("Aquarium.Settings.Wallpaper", 14));
-        Grid.SetColumn(_wallpaper, 1);
-        wallpaperRow.Children.Add(_wallpaper);
-        root.Children.Add(wallpaperRow);
+        root.Children.Add(_openDesktop);
         root.Children.Add(_status);
         root.Children.Add(Label("Aquarium.Settings.Backpack", 18));
         var backpackContent = new StackPanel { Spacing = 8 };
@@ -181,11 +174,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
             if (_updating) return;
             _setAnimationEnabled?.Invoke(_animation.IsOn);
         };
-        _wallpaper.Toggled += (_, _) =>
-        {
-            if (_updating) return;
-            _setWallpaperEnabled?.Invoke(_wallpaper.IsOn);
-        };
+        _openDesktop.Click += (_, _) => _showDesktop?.Invoke();
         _refresh.Click += async (_, _) => await RefreshAsync();
         _save.Click += async (_, _) => await SaveAsync();
         _discard.Click += async (_, _) => await RunAsync(async () =>
@@ -222,7 +211,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
     internal void Initialize(AquariumService service, TreeDecorationService treeDecorations,
         LocalizationService localization,
         Func<bool> animationEnabled, Action<bool> setAnimationEnabled,
-        Func<bool> wallpaperEnabled, Action<bool> setWallpaperEnabled)
+        Action showDesktop)
     {
         Unsubscribe();
         if (_treeDecorations is not null)
@@ -233,8 +222,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
         _localization = localization;
         _animationEnabled = animationEnabled;
         _setAnimationEnabled = setAnimationEnabled;
-        _wallpaperEnabled = wallpaperEnabled;
-        _setWallpaperEnabled = setWallpaperEnabled;
+        _showDesktop = showDesktop;
         if (IsLoaded) Subscribe();
         Render();
     }
@@ -413,7 +401,7 @@ public sealed partial class AquariumSettingsSection : UserControl, IDisposable
                 item.Content = LayerLabel(layer);
         _updating = true;
         _animation.IsOn = _animationEnabled?.Invoke() ?? true;
-        _wallpaper.IsOn = _wallpaperEnabled?.Invoke() == true;
+        _openDesktop.IsEnabled = _service?.IsAvailable == true;
         _updating = false;
         // The settings editor is a second scene tree rendered alongside the
         // desktop widget. Keep this preview static: running a second set of

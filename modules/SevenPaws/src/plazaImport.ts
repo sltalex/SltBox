@@ -166,20 +166,38 @@ async function loadCustomAccessories(value: unknown) {
   return { ...loadout, customSlotAccessories, customSticker };
 }
 
+function spotPaint(tint: unknown): { color: string; opacity?: number } | undefined {
+  if (typeof tint !== 'string') return;
+  const text = tint.trim();
+  if (color.test(text)) return { color: text };
+  const hex = /^#([\da-f]{3}|[\da-f]{8})$/i.exec(text)?.[1];
+  if (hex?.length === 3) return { color: '#' + [...hex].map(ch => ch + ch).join('') };
+  if (hex) return { color: '#' + hex.slice(0, 6), opacity: parseInt(hex.slice(6), 16) / 255 };
+  const rgb = /^(rgb|rgba)\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(\d*\.?\d+))?\s*\)$/i.exec(text);
+  if (!rgb || (rgb[1].toLowerCase() === 'rgba') !== (rgb[5] !== undefined)) return;
+  return {
+    color: '#' + rgb.slice(2, 5).map(channel => Math.min(255, Number(channel)).toString(16).padStart(2, '0')).join(''),
+    opacity: rgb[5] === undefined ? undefined : Math.min(1, Number(rgb[5])),
+  };
+}
+
 function convertSpot(value: unknown): CatSpot | undefined {
   const spot = asRecord(value);
   if (!spot || (spot.part !== 'head' && spot.part !== 'body')) return;
-  const { part, x, y, rx, ry, color: tint, rotation = 0, opacity = 1 } = spot;
+  const { part, x, y, rx, ry, rotation = 0 } = spot;
+  const paint = spotPaint(spot.color);
+  if (!paint) return;
+  const opacity = spot.opacity ?? paint.opacity ?? 1;
   if (typeof x !== 'number' || typeof y !== 'number' || typeof rx !== 'number' ||
       typeof ry !== 'number' || typeof rotation !== 'number' || typeof opacity !== 'number' ||
-      ![x, y, rx, ry, rotation, opacity].every(Number.isFinite) || typeof tint !== 'string' || !color.test(tint)) return;
+      ![x, y, rx, ry, rotation, opacity].every(Number.isFinite)) return;
   const width = rx / (part === 'head' ? 104 : 130);
   const height = ry / (part === 'head' ? 72 : 150);
   if (Math.abs(x) > 1 || Math.abs(y) > 1 || width < .005 || width > .6 ||
       height < .005 || height > .6 || opacity < 0 || opacity > 1) return;
   return { part, x: (x + 1) / 2, y: (y + 1) / 2, rx: width, ry: height,
     rotation: ((rotation % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)) * 180 / Math.PI,
-    color: tint, opacity };
+    color: paint.color, opacity };
 }
 
 export async function importPlazaAppearance(input: string): Promise<{ cat: CustomCat; omissions: string[] }> {

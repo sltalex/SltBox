@@ -20,7 +20,7 @@ import { runtimePaused, type PetEmotion } from './runtimePolicy';
 
 const native = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const presets = BUILTIN_WEB_CATS.filter(p => p.id !== 'dafeiyu');
+const presets = BUILTIN_WEB_CATS.filter(p => p.id !== 'dafeiyu' && p.id !== 'naiwa');
 let settings: AppSettings = { ...defaultSettings, renderMode: '3d' };
 let cats: CustomCat[] = [];
 let draft: CustomCat;
@@ -30,7 +30,7 @@ let busy = false;
 let importedDraft = false;
 let deleting = '';
 let queue = Promise.resolve();
-const labels: Record<string, string> = {furColor:'主毛色',stripeColor:'条纹 / 副色',maskColor:'面罩 / 色块',calicoPatchColor:'三花深色',bellyBibColor:'胸口',pawColor:'爪子',eyeColorTop:'左眼',rightEyeColorTop:'右眼',earInnerColor:'耳朵内侧',noseColor:'鼻子',pattern:'花纹',faceShape:'脸型',earShape:'耳形',pupilShape:'瞳孔',mouthShape:'嘴型',headWidth:'脸部宽度',bodyChubbiness:'圆润程度',earScale:'耳朵大小',eyeScale:'眼睛大小',collar:'项圈',headphones:'佩戴耳机',character:'桌面角色（奶蛙仅支持 3D）',eyeCatchlightStyle:'眼睛高光',tailStyle:'尾巴样式'};
+const labels: Record<string, string> = {furColor:'主毛色',stripeColor:'条纹 / 副色',maskColor:'面罩 / 色块',calicoPatchColor:'三花深色',bellyBibColor:'胸口',pawColor:'爪子',eyeColorTop:'左眼',rightEyeColorTop:'右眼',earInnerColor:'耳朵内侧',noseColor:'鼻子',pattern:'花纹',faceShape:'脸型',earShape:'耳形',pupilShape:'瞳孔',mouthShape:'嘴型',headWidth:'脸部宽度',bodyChubbiness:'圆润程度',earScale:'耳朵大小',eyeScale:'眼睛大小',collar:'项圈',headphones:'佩戴耳机',eyeCatchlightStyle:'眼睛高光',tailStyle:'尾巴样式'};
 const furLabels = {
   plushFurAmount: '绒毛强度',
   plushFurRadius: '绒毛厚度',
@@ -41,7 +41,6 @@ const furLabels = {
 };
 const names: Record<string,string> = {solid:'纯色',bicolor:'双色',tuxedo:'奶牛 / 燕尾服',tabby:'虎斑',calico:'三花',siamese:'重点色',round:'圆形',square:'方脸',wide:'宽形',fox:'小狐狸',oval:'椭圆',cat:'猫耳',tall:'高耳',small:'小耳',folded:'折耳',floppy:'垂耳',slit:'竖瞳',dot:'小圆点',star:'星星',w:'猫咪嘴',smile:'微笑',flat:'平嘴',open:'张嘴',blep:'吐舌头',none:'不佩戴 / 隐藏',red:'珊瑚红',blue:'晴空蓝',pink:'樱花粉',green:'薄荷绿'};
 const appearanceNames: Record<string, Record<string,string>> = {
-  character: { cat: '猫咪', naiwa: '奶蛙' },
   faceShape: { yuumi: '布偶脸（脸颊尖毛、颈部围毛）' },
   eyeCatchlightStyle: { auto: '沿用皮肤', none: '无高光', single: '单点', double: '双点', star: '星形' },
   tailStyle: { classic: '沿用皮肤', plume: '蓬松' },

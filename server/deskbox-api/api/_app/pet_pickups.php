@@ -11,11 +11,16 @@ function pet_visit_return_chest(PDO $db, array $visit, int $returnedAt): void {
     if ($visit['kind']!=='visit' || $visit['status']!=='active') return;
     $marker=pets_query($db,'SELECT return_chest_id FROM pet_sessions WHERE id=?',[$visit['id']])->fetchColumn();
     if (is_string($marker) && $marker!=='') return;
+    $id=pet_queue_return_chest($db,$visit['sender'],$returnedAt);
+    pets_query($db,'UPDATE pet_sessions SET return_chest_id=? WHERE id=?',[$id,$visit['id']]);
+}
+
+function pet_queue_return_chest(PDO $db, string $user, int $returnedAt): string {
     $id=auth_random_id();
     // Slot 255 queues a chest if all desktop positions are occupied. It appears when one frees up.
     pets_query($db,'INSERT INTO pet_desktop_pickups(id,user_id,kind,slot,spawned_at,expires_at) VALUES(?,?,?,?,?,?)',
-        [$id,$visit['sender'],'chest-open',255,$returnedAt,$returnedAt+10800]);
-    pets_query($db,'UPDATE pet_sessions SET return_chest_id=? WHERE id=?',[$id,$visit['id']]);
+        [$id,$user,'chest-open',255,$returnedAt,$returnedAt+10800]);
+    return $id;
 }
 
 /** Called inside the existing pet transaction and social lock. No offline backfill. */

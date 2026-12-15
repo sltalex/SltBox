@@ -104,8 +104,7 @@ public sealed partial class SettingsWindow
                         _settingsService.Settings.WidgetLayout.AquariumAnimationsEnabled = enabled;
                         _settingsService.SaveDebounced();
                     },
-                    () => _settingsService.Settings.WidgetLayout.AquariumWallpaperEnabled,
-                    enabled => App.Current.AquariumWallpaperService?.SetEnabled(enabled));
+                    () => App.Current.AquariumDesktopService?.Show());
                 break;
             case AquariumBackpackSection backpack:
                 backpack.AquariumRequested += () => NavigateToSettingsSection("AquariumSettings");

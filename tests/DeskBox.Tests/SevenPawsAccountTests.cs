@@ -240,7 +240,7 @@ public sealed class SevenPawsAccountTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent($$"""
-                    {"server_time":{{now}},"me":{"user_id":"{{account}}","name":"Cat","revision":1},"sessions":[
+                    {"server_time":{{now}},"me":{"user_id":"{{account}}","name":"Cat","revision":1,"outfit":{"coat":"tuxedo","cats":[]} },"sessions":[
                         {"kind":"visit","status":"active","sender":"{{account}}","recipient":"target","expires_at":{{now + 30}} }]}
                     """)
             });

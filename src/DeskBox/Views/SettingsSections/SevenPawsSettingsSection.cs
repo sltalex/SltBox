@@ -260,7 +260,6 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         _care.Children.Add(Text($"距离升级还需 {Math.Max(0, N(care, "level_goal") - N(care, "level_progress"))} 经验 · 小鱼饭 {meals} 份 · 鱼干 {N(me, "coins")} 条"));
         var actions = Actions();
         actions.Children.Add(Command("喂一份小鱼饭", "feed", enabled: meals > 0 && N(care, "hunger") < 100, hint: "消耗 1 份小鱼饭，饱食 +25、心情 +5、经验 +10"));
-        actions.Children.Add(Command("喂一条鱼干", "feed_fish", enabled: N(me, "coins") > 0 && N(care, "hunger") < 100, hint: "消耗 1 鱼干，饱食 +10、心情 +2、经验 +5"));
         int rest = (int)Math.Max(0, N(care, "last_play_at") + 600 - _editor.ServerNow);
         actions.Children.Add(Command(rest > 0 ? $"休息 {Math.Ceiling(rest / 60d)} 分钟后陪玩" : "玩毛线球", "play", enabled: N(state["inventory"], "wool_ball") > 0 && rest == 0));
         _care.Children.Add(actions);
@@ -270,25 +269,31 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private void RenderDirectory(JsonObject state, JsonObject me)
     {
         JsonNode[] active = Rows(state["sessions"]).Where(s => S(s, "status") == "active").ToArray();
-        JsonNode[] visits = active.Where(s => S(s, "kind") == "visit").ToArray();
-        string account = S(me, "user_id"); bool away = visits.Any(s => S(s, "sender") == account);
-        int incoming = visits.Count(s => S(s, "recipient") == account), capacity = N(state, "visit_capacity");
-        if (capacity <= 0) capacity = 5;
-        _directory.Children.Add(Text(away ? "小猫正在外出串门，结束后可接待来访。" : $"正在接待 {incoming}/{capacity} 只访客。可直接选择小猫互动，无需添加好友。"));
+        string party = S(state["party"], "id");
+        JsonNode[] members = Rows(state["party"]?["members"]).ToArray();
+        int capacity = Math.Max(2, N(state, "party_capacity"));
+        bool supported = B(state["capabilities"], "party");
+        _directory.Children.Add(Text(party.Length > 0
+            ? $"聚会中 · {members.Length}/{capacity} 只猫咪。每分钟饱食 −1、心情 +1。"
+            : "选择在线猫咪开始或加入聚会。每只猫咪聚满 15 分钟，回家可获得宝箱。"));
         JsonNode[] cats = Rows(state["directory"]).ToArray();
         var table = Table(_directory, ("猫咪 / 账号", Star(1.3)), ("等级", new GridLength(46)), ("状态", Star()), ("操作", Star(2.5)));
         if (cats.Length == 0) EmptyRow(table, "暂时没有找到小猫。对方在 Box 开启小猫并登录后会出现在这里。");
         foreach (var cat in cats)
         {
             string target = S(cat, "user_id"), presence = S(cat, "presence");
-            string status = presence == "offline" ? "离线" : B(cat, "visiting") ? "外出串门中" : N(cat, "incoming_visitors") > 0 ? $"接待中 {N(cat, "incoming_visitors")}/{capacity}" : presence == "online" ? "在线" : "忙碌 · 陪伴中";
+            string otherParty = S(cat, "party_id");
+            bool together = party.Length > 0 && party == otherParty;
+            string status = presence == "offline" ? "离线" : otherParty.Length > 0 ? $"聚会中 · {N(cat, "party_size")} 只" : presence == "online" ? "在线" : "忙碌 · 陪伴中";
             var args = new JsonObject { ["target"] = target };
-            string reason = presence == "offline" ? "对方尚未上线" : visits.Any(s => S(s, "sender") == account && S(s, "recipient") == target) ? "已在这里串门" : away ? "请先结束当前串门" : incoming > 0 ? "请先结束接待" : B(cat, "visiting") ? "对方正在外出串门" : N(cat, "incoming_visitors") >= capacity ? "对方接待已满" : "";
+            string reason = !supported ? "等待聚会服务更新" : presence == "offline" ? "对方尚未上线" : together ? "已在同一聚会"
+                : party.Length > 0 && otherParty.Length > 0 ? "请先回家，再加入另一场聚会"
+                : Math.Max(members.Length, N(cat, "party_size")) >= capacity ? "聚会已满" : "";
             var actions = Actions(); actions.Children.Add(Command("送 3 鱼干", "gift", args));
             if (B(state, "water_nudges_available")) actions.Children.Add(Command("提醒喝水", "water_nudge", args));
-            actions.Children.Add(Command("去串门", "visit", args, reason == "", reason));
+            actions.Children.Add(Command("聚会", "party_join", args, reason == "", reason));
             actions.Children.Add(Command("一起专注", "focus", args, presence != "offline" && !active.Any(s => S(s, "kind") == "focus")));
-            if (active.Any(s => S(s["other"], "user_id") == target))
+            if (together || active.Any(s => S(s["other"], "user_id") == target))
             { actions.Children.Add(Command("挥爪", "wave", args)); actions.Children.Add(Command("击掌", "highfive", args)); }
             TableRow(table, Details(S(cat, "name"), S(cat, "username", "Box 账号")), Text($"Lv.{N(cat["care"], "level")}"), Text(status), actions);
         }
@@ -365,6 +370,14 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private void RenderSessions(JsonObject state, JsonObject me)
     {
         var table = Table(_sessions, ("猫咪", Star(1.2)), ("陪伴类型", Star(1.3)), ("剩余时间", Star()), ("操作", Star(1.2)));
+        if (state["party"] is JsonObject party)
+        {
+            string names = string.Join("、", Rows(party["members"]).Select(member => S(member, "name")));
+            var eligibility = Text("");
+            _countdowns.Add((eligibility, (party["joined_at"]?.GetValue<double>() ?? 0) + 900));
+            TableRow(table, Text(names), Text("聚会 · 宝箱达标倒计时"), eligibility,
+                Command("回家", "party_leave", new JsonObject { ["party"] = S(party, "id") }));
+        }
         foreach (var session in Rows(state["sessions"]).Where(s => S(s, "status") == "active"))
         {
             bool visit = S(session, "kind") == "visit", incoming = S(session, "recipient") == S(me, "user_id");
@@ -372,7 +385,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             TableRow(table, Text(S(session["other"], "name")), Text(visit ? incoming ? "来你桌面串门" : "去对方桌面串门" : "双人专注"), countdown,
                 Command(visit ? incoming ? "结束来访" : "回家" : "结束陪伴", "session_end", new JsonObject { ["session"] = S(session, "id") }));
         }
-        if (table.RowDefinitions.Count == 1) EmptyRow(table, "暂无陪伴。串门 10 分钟，双人专注 25 分钟，双方均可提前结束。");
+        if (table.RowDefinitions.Count == 1) EmptyRow(table, "暂无陪伴。聚会满 15 分钟回家可获得宝箱，双人专注 25 分钟。");
     }
     private void RenderEvents(JsonObject state, JsonObject me)
     {
@@ -389,7 +402,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
                 "water_reply" => recipient == S(me, "user_id") ? "回复已喝水" : "收到你的喝水回执",
                 "water_clink" => recipient == S(me, "user_id") ? "和你碰了杯" : "收到你的碰杯",
                 "feed" => "吃了一份小鱼饭 · +10 经验", "feed_fish" => "吃了一条鱼干 · +5 经验", "play" => "玩毛线球 · +5 经验",
-                "focus_done" => "专注完成 · +10 鱼干 / +15 经验", "visit_start" => "开始串门", "focus_start" => "开始双人专注", "celebrate" => "表演开心转圈",
+                "focus_done" => "专注完成 · +10 鱼干 / +15 经验", "visit_start" => "开始串门", "party_start" => "开始聚会", "party_home" => "聚会后回家", "party_hungry" => "肚子饿了，自动回家", "focus_start" => "开始双人专注", "celebrate" => "表演开心转圈",
                 "reward_2" => "Lv.2 解锁开心转圈", "reward_3" => "Lv.3 获得贴心伙伴称号", "reward_5" => "Lv.5 获得爱心环绕特效", _ => kind
             };
             string date = DateTimeOffset.FromUnixTimeSeconds(item["created_at"]?.GetValue<long>() ?? 0).ToLocalTime().ToString("M/d HH:mm");

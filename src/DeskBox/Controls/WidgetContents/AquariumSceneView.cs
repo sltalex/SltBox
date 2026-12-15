@@ -17,10 +17,9 @@ namespace DeskBox.Controls.WidgetContents;
 /// <summary>A bounded bitmap scene shared by the desktop and the layout editor.</summary>
 public sealed partial class AquariumSceneView : UserControl, IDisposable
 {
-    private double SceneWidth = 840;
+    private const double SceneWidth = 840;
     private const double SceneHeight = 600;
     private readonly Canvas _canvas = new() { Width = 840, Height = SceneHeight };
-    private readonly bool _wallpaper;
     private IReadOnlyList<AquariumPlacement> _placements = [];
     private IReadOnlyList<AquariumInventoryItem> _inventory = [];
     private IReadOnlyList<AquariumCatalogItem> _catalog = [];
@@ -58,26 +57,20 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
     internal event Action<AquariumPlacement>? PlacementChanged;
     internal bool IsEditing { get; set; }
 
-    public AquariumSceneView() : this(false) { }
-
-    internal AquariumSceneView(bool wallpaper)
+    public AquariumSceneView()
     {
-        _wallpaper = wallpaper;
         _root.Children.Add(new Viewbox { Child = _canvas, Stretch = Stretch.Uniform });
         Content = _root;
+        InitializePresentation();
         _root.SizeChanged += (_, _) =>
         {
             _root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, _root.ActualWidth, _root.ActualHeight) };
-            if (!_wallpaper || _root.ActualHeight <= 0) return;
-            double width = AquariumWallpaperPresentation.SceneWidth(_root.ActualWidth, _root.ActualHeight);
-            if (Math.Abs(width - SceneWidth) < 1) return;
-            SceneWidth = _canvas.Width = width;
-            Render(_placements, _inventory, _catalog);
+
         };
         _policyTimer.Tick += (_, _) => UpdateMotion();
         _depthTimer.Tick += (_, _) => UpdateDepthLayers();
         Loaded += (_, _) => UpdateMotion();
-        Unloaded += (_, _) => { _policyTimer.Stop(); StopMotion(); };
+        Unloaded += (_, _) => { _policyTimer.Stop(); StopMotion(); StopPresentation(); };
         Render([], [], []);
     }
 
@@ -90,21 +83,12 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         _catalog = catalog;
         App.Log($"[Aquarium] Scene render placements={placements.Count} inventory={inventory.Count} catalog={catalog.Count} loaded={IsLoaded} visible={_visible}");
         ClearScene();
-        double bleed = _wallpaper ? 28 : 0;
-        var background = new Image { Width = SceneWidth + bleed * 2, Height = SceneHeight + bleed * 2, Source = Asset("background"), Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
-        Canvas.SetLeft(background, -bleed);
-        Canvas.SetTop(background, -bleed);
+        var background = new Image { Width = SceneWidth, Height = SceneHeight, Source = Asset("background"), Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         Canvas.SetZIndex(background, -100);
         _images.Add(background);
         _canvas.Children.Add(background);
-        if (_wallpaper)
-        {
-            ElementCompositionPreview.SetIsTranslationEnabled(background, true);
-            var visual = ElementCompositionPreview.GetElementVisual(background);
-            AddScalar(visual, "Translation.X", 70, (0, -12), (.5f, 12), (1, -12));
-            AddScalar(visual, "Translation.Y", 90, (0, -5), (.5f, 5), (1, -5));
-            AddWaterHaze();
-        }
+        AddWaterHaze();
+        AddGlassAndSurface();
         AddCausticLights();
         var products = catalog.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var owned = inventory.ToDictionary(item => item.Id, StringComparer.Ordinal);
@@ -124,6 +108,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
             AddObject(placement, product);
         }
         AddBubbles();
+        ApplyCamera();
         Select(_objects.ContainsKey(_selected ?? string.Empty) ? _selected : null, notify: false);
         UpdateMotion();
     }
@@ -195,7 +180,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
                     }
                 }
             };
-            Canvas.SetLeft(light, -180 + index * (_wallpaper ? (SceneWidth + 180) / 4 : 250));
+            Canvas.SetLeft(light, -180 + index * 250);
             Canvas.SetTop(light, -60);
             Canvas.SetZIndex(light, -99);
             _canvas.Children.Add(light);
@@ -214,12 +199,15 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
     {
         _animationEnabled = enabled;
         UpdateMotion();
+        if (!_motionRunning) SetAutoOrbit(false);
     }
 
     public void SetVisible(bool visible)
     {
         _visible = visible;
         UpdateMotion();
+        if (!visible) StopPresentation();
+        else if (IsLoaded && !IsEditing) { _lightTimer.Start(); UpdateLighting(); }
     }
 
     internal void UpdatePlacement(AquariumPlacement placement)
@@ -266,9 +254,9 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         {
             Child = image, Background = new SolidColorBrush(Colors.Transparent),
             BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(220, 185, 241, 234)),
-            CornerRadius = new CornerRadius(8), IsHitTestVisible = IsEditing && !animatedCreature
+            CornerRadius = new CornerRadius(8), IsHitTestVisible = IsEditing ? !animatedCreature : animatedCreature
         };
-        var item = new SceneObject(placement, product, host, width, height);
+        var item = new SceneObject(placement, product, host, image, width, height);
         _objects.Add(placement.InstanceId, item);
         Canvas.SetZIndex(host, placement.Layer);
         _canvas.Children.Add(host);
@@ -292,14 +280,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         }
         else if (product.Category is "plant" or "algae")
             AddPlantSway(visual, placement);
-        if (_wallpaper && !animatedCreature)
-        {
-            ElementCompositionPreview.SetIsTranslationEnabled(image, true);
-            Visual parallax = ElementCompositionPreview.GetElementVisual(image);
-            float amplitude = (float)(2 + AquariumWallpaperPresentation.DepthOpacity(placement.Layer) * 4);
-            AddScalar(parallax, "Translation.X", 70,
-                (0, -amplitude), (.5f, amplitude), (1, -amplitude));
-        }
+        if (!IsEditing && animatedCreature) MakeInspectable(item);
     }
 
     private static int StableSeed(string value)
@@ -341,7 +322,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         Canvas.SetLeft(item.Host, item.Placement.X * SceneWidth - width / 2);
         Canvas.SetTop(item.Host, item.Placement.Y * SceneHeight - height *
             AquariumArtworkCatalog.VerticalAnchor(item.Product.AssetKey, IsAnimatedCreature(item.Product.Category)));
-        if (_wallpaper) item.Host.Opacity = AquariumWallpaperPresentation.DepthOpacity(item.Placement.Layer);
+        if (!IsEditing) item.Host.Opacity = .72 + .28 * AquariumDisplay.Depth(item.Placement.Layer);
     }
 
     private void BeginDrag(SceneObject item, PointerRoutedEventArgs args)
@@ -391,7 +372,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
                 Stroke = new SolidColorBrush(ColorHelper.FromArgb(150, 205, 246, 247)), StrokeThickness = 1.1,
                 Fill = new SolidColorBrush(ColorHelper.FromArgb(22, 225, 255, 255))
             };
-            Canvas.SetLeft(bubble, 40 + (_wallpaper ? index * (SceneWidth - 80) / 14 : index * 57 % 760));
+            Canvas.SetLeft(bubble, 40 + (index * 57 % 760));
             Canvas.SetTop(bubble, SceneHeight + 20);
             Canvas.SetZIndex(bubble, 100);
             _canvas.Children.Add(bubble);
@@ -495,7 +476,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
             }
             int layer = motion.Plan.LayerAt(elapsed);
             if (Canvas.GetZIndex(motion.Host) != layer) Canvas.SetZIndex(motion.Host, layer);
-            if (_wallpaper) motion.Host.Opacity = AquariumWallpaperPresentation.DepthOpacity(layer);
+            if (!IsEditing) ApplyDepth(motion.Host, layer);
         }
     }
 
@@ -511,7 +492,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         foreach (DepthMotion motion in _depthMotions)
         {
             Canvas.SetZIndex(motion.Host, motion.Plan.LayerChanges[0].Layer);
-            if (_wallpaper) motion.Host.Opacity = AquariumWallpaperPresentation.DepthOpacity(motion.Plan.LayerChanges[0].Layer);
+            if (!IsEditing) ApplyDepth(motion.Host, motion.Plan.LayerChanges[0].Layer);
         }
         _motionRunning = false;
     }
@@ -525,6 +506,7 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         foreach (Image image in _images) image.Source = null;
         _images.Clear();
         _objects.Clear();
+        ClearPresentation();
         _canvas.Children.Clear();
         _dragging = null;
         _dragPlacement = null;
@@ -541,16 +523,19 @@ public sealed partial class AquariumSceneView : UserControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         _policyTimer.Stop();
+        StopPresentation();
         ClearScene();
         SelectionChanged = null;
         PlacementChanged = null;
     }
 
-    private sealed class SceneObject(AquariumPlacement placement, AquariumCatalogItem product, Border host, double width, double height)
+    private sealed class SceneObject(AquariumPlacement placement, AquariumCatalogItem product, Border host, Image image, double width, double height)
     {
         public AquariumPlacement Placement { get; set; } = placement;
         public AquariumCatalogItem Product { get; } = product;
         public Border Host { get; } = host;
+        public Image Image { get; } = image;
+        public Border? NameBadge { get; set; }
         public double Width { get; } = width;
         public double Height { get; } = height;
     }

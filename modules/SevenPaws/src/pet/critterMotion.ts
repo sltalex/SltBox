@@ -30,6 +30,11 @@ export function equippedCritterCount(id:string,equipped:string[],counts?:Record<
   return count===undefined?1:Number.isInteger(count)?Math.max(0,Math.min(99,count)):0;
 }
 
+export function nightLampAnchor(mouse: MouseAnchor) {
+  const slime = sampleCritter('slime', 0, 0, mouse);
+  return { x: Math.max(.11, Math.min(.89, slime.x)), y: slime.y - .055 };
+}
+
 export function mouseImpactRect(mouse:MouseAnchor,aspect:number):[number,number,number,number] {
   const w=Math.max(.015,mouse.width)*3.3,h=w*aspect*208/288;
   return [mouse.x-w*.5,mouse.y-h*164/208,w,h];

@@ -252,7 +252,6 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
     detailsOpen: false,
     toastTimer: null,
     tickTimer: null,
-    sipTimer: null,
     confirmAt: 0,
     lastBubble: '',
     confirming: ''
@@ -351,12 +350,14 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
   var nudgeRefreshAt = Infinity;
   var renderWaterFeatures;
 
-  function saveStore(mutation) {
+  function saveStore(mutation, onSaved) {
     pruneDays();
     var version = ++editVersion;
     var value = structuredClone({ prefs: state.prefs, days: state.days, goals: state.goals, lastActionAt: state.lastActionAt });
     saving = saving.then(function () {
-      return waterHost.storage.set(value, mutation);
+      return waterHost.storage.set(value, mutation).then(function () {
+        if (onSaved) onSaved();
+      });
     }).catch(function () {
       syncKey = '';
       showToast('喝水记录保存失败，请重试。');
@@ -590,36 +591,6 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
     return state.goals && state.goals[day] || goalMl();
   }
 
-  function pickBubble() {
-    var b = dict().bubbles;
-    var day = ensureDay();
-    var pct = day.ml / goalMl();
-    var hour = new Date().getHours();
-    var pool;
-    if (pct >= 1) pool = b.met;
-    else if (hour >= QUIET_START_HOUR || hour < QUIET_END_HOUR) pool = b.night;
-    else if (isOverdue()) pool = b.due;
-    else if (pct < 0.34) pool = b.low;
-    else if (pct >= 0.6) pool = b.mid;
-    else pool = b.start;
-    if (!pool || !pool.length) return '';
-    var line = pool[Math.floor(Math.random() * pool.length)];
-    for (var i = 0; i < 6 && pool.length > 1 && line === state.lastBubble; i++) {
-      line = pool[Math.floor(Math.random() * pool.length)];
-    }
-    state.lastBubble = line;
-    return line;
-  }
-
-  function renderBubble(force) {
-    var el = $('cat-bubble');
-    if (!force && el.dataset.locked === '1') return;
-    el.textContent = pickBubble();
-    el.classList.remove('pop');
-    void el.offsetWidth;
-    el.classList.add('pop');
-  }
-
   function renderTimeline() {
     var wrap = $('timeline-dots');
     var d = dict();
@@ -820,7 +791,6 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
     renderHeader();
     renderCups();
     renderRing();
-    renderBubble(false);
     renderTimeline();
     renderHistory();
     renderSettingsChips();
@@ -875,81 +845,6 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
 
   /* ---------- drinking animation ---------- */
 
-  function markPour(beforeMl) {
-    var row = $('cups-row');
-    if (!row || !row.children.length) return;
-    var idx = clamp(Math.floor(beforeMl / cupMl()), 0, row.children.length - 1);
-    var cup = row.children[idx] || row.lastElementChild;
-    if (!cup) return;
-    cup.classList.add('pour');
-    window.setTimeout(function () {
-      cup.classList.remove('pour');
-    }, 1000);
-  }
-
-  function floatPlus(amount) {
-    var row = document.querySelector('.quick-row');
-    if (!row) return;
-    var pill = document.createElement('span');
-    pill.className = 'sip-plus';
-    pill.textContent = '+' + num(amount) + ' ml';
-    row.appendChild(pill);
-    window.setTimeout(function () {
-      if (pill.parentNode) pill.parentNode.removeChild(pill);
-    }, 1100);
-  }
-
-  function replay(el, cls) {
-    if (!el) return;
-    el.classList.remove(cls);
-    void el.offsetWidth;
-    el.classList.add(cls);
-  }
-
-  function playSip(amount, beforeMl, metNow) {
-    var visual = document.querySelector('.cat-visual');
-    var bubble = $('cat-bubble');
-    var ringWrap = document.querySelector('.ring-wrap');
-    var rwBody = $('rw-body');
-    var water = $('ring-water');
-    var pctEl = $('ring-pct');
-
-    replay(visual, 'sip');
-    replay(ringWrap, 'pulse');
-    replay(pctEl, 'pop');
-    replay(rwBody, 'spill');
-    replay(water, 'splash');
-    markPour(beforeMl);
-    floatPlus(amount);
-
-    if (bubble) {
-      bubble.dataset.locked = '1';
-      bubble.textContent = metNow ? dict().goalMet : dict().sipLine;
-      replay(bubble, 'pop');
-    }
-
-    if (state.sipTimer) window.clearTimeout(state.sipTimer);
-    state.sipTimer = window.setTimeout(function () {
-      if (visual) visual.classList.remove('sip');
-      if (ringWrap) ringWrap.classList.remove('pulse');
-      if (pctEl) pctEl.classList.remove('pop');
-      if (rwBody) rwBody.classList.remove('spill');
-      if (water) water.classList.remove('splash');
-      if (bubble) bubble.dataset.locked = '0';
-      renderBubble(true);
-    }, 1500);
-  }
-
-  /* ---------- actions ---------- */
-
-  function celebrate() {
-    var card = document.querySelector('.hydro-card');
-    card.classList.add('celebrate');
-    window.setTimeout(function () {
-      card.classList.remove('celebrate');
-    }, 1200);
-  }
-
   function addDrink(ml, nudge, session) {
     refreshDay();
     var day = ensureDay();
@@ -961,19 +856,22 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
     var entry = { id: waterHost.newId(), day: state.today, t: clockHM(new Date()), ml: amount, at: Date.now() };
     day.log.push(entry);
     state.lastActionAt = entry.at;
-    saveStore(session ? { kind: 'clink', entry: entry, session: session } :
-      { kind: 'add', entry: entry, nudge: nudge }).then(refreshWaterSync);
-    renderAll();
     var metNow = before < goal && day.ml >= goal;
-    playSip(amount, before, metNow);
-    if (metNow) {
-      showToast(dict().goalMet);
-      celebrate();
-      captureCat();
-    }
+    saveStore(session ? { kind: 'clink', entry: entry, session: session } :
+      { kind: 'add', entry: entry, nudge: nudge }, function () {
+        presentDrink(entry, metNow);
+      }).then(refreshWaterSync);
+    renderAll();
+  }
+
+  function presentDrink(entry, met) {
+    void waterHost.pet.drink(entry, met).catch(function (error) {
+      console.warn('[SevenPaws] 桌面喝水动作未送达', error);
+    });
   }
 
   function saveWaterFeature(op) {
+    var feedback;
     refreshDay();
     if (op.kind === 'prefs') {
       if (op.prefs.goalMl != null) {
@@ -994,8 +892,12 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
       if (op.kind === 'add') {
         if (day.log.length >= 100) { showToast('该日期的记录已达上限。'); return Promise.resolve(); }
         day.log.push(entry);
+        var oldTotal = day.ml;
         day.ml += entry.ml;
-        if (entry.day === state.today) state.lastActionAt = entry.at;
+        if (entry.day === state.today) {
+          state.lastActionAt = entry.at;
+          feedback = function () { presentDrink(entry, oldTotal < goalMl() && day.ml >= goalMl()); };
+        }
       } else if (index !== -1) {
         day.ml += entry.ml - day.log[index].ml;
         day.log[index] = entry;
@@ -1011,7 +913,7 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
       }
     }
     renderAll();
-    return saveStore(op).then(refreshWaterSync);
+    return saveStore(op, feedback).then(refreshWaterSync);
   }
 
   function undo() {
@@ -1516,12 +1418,6 @@ import { bindWaterFeatures } from '../../src/waterFeatures';
 
     $('btn-reset-today').addEventListener('click', resetToday);
     $('btn-clear-history').addEventListener('click', clearHistory);
-
-    $('cat-bubble').addEventListener('click', function () {
-      var el = $('cat-bubble');
-      el.dataset.locked = '0';
-      renderBubble(true);
-    });
 
     $('btn-copy').addEventListener('click', function () {
       var d = dict();

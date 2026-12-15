@@ -34,15 +34,42 @@ body {
   inset: 0;
 }
 
-body.social-headroom #stage { top: 84px; }
+body.social-headroom #stage { top: var(--social-headroom, 84px); }
 
 body.visit-away .social-pet-label, body.visit-away .pet-toast,
-body.visit-away .home-pet-adornments, body.visit-away .perm { visibility: hidden; }
+body.visit-away .home-pet-adornments, body.visit-away .perm { visibility: hidden; }\nbody.visit-party .social-pet-label { visibility: hidden; }
 #stage canvas {
   display: block;
   width: 100%;
   height: 100%;
   outline: none;
+}
+
+#stage.fish-feeding-armed,
+#stage.fish-feeding-armed canvas {
+  cursor: url('./pet/fish-treat-cursor.svg') 7 13, crosshair !important;
+}
+
+.fish-feeding-progress {
+  position: absolute;
+  z-index: 5;
+  width: clamp(42px, 18%, 86px);
+  height: 9px;
+  transform: translate(-50%, -100%);
+  appearance: none;
+  pointer-events: none;
+}
+
+.fish-feeding-progress::-webkit-progress-bar {
+  background: #483225;
+  border: 1px solid #fff2d5;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.fish-feeding-progress::-webkit-progress-value {
+  background: #f6bf64;
+  border-radius: 5px;
 }
 
 .social-pet-label {position:absolute;top:4px;left:50%;transform:translateX(-50%);max-width:95%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;background:rgba(252,248,238,.94);color:#785b32;padding:4px 9px;font-size:11px;pointer-events:none}

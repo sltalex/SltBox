@@ -1,71 +1,28 @@
 import { isWaterQuiet, nextWaterReminder, readWaterLog, waterLogKey, waterReminderKey } from './waterSchedule';
 import { invoke } from '@tauri-apps/api/core';
-import { loadCloudWaterLog, projectWaterCloud, readWaterCloud, waterCloudCacheKey, type WaterNudge } from './waterCloud';
+import { loadCloudWaterLog, projectWaterCloud, readWaterCloud, waterCloudCacheKey } from './waterCloud';
+import type { DesktopNotices } from './desktopNotices';
 import './water-reminder.css';
 
 const messages = ['该喝口水啦 💧', '歇一歇，喝口水吧 💧', '小猫提醒你给水杯续一点 💧'];
 
-type Region = [number, number, number, number];
-
-export function startWaterReminder(canShow: () => boolean, refreshRegions: () => void) {
-  const bubble = document.createElement('button');
-  bubble.type = 'button';
-  bubble.className = 'water-reminder-bubble';
-  bubble.setAttribute('role', 'status');
-  bubble.hidden = true;
-  document.body.append(bubble);
+export function startWaterReminder(canShow: () => boolean, notices: DesktopNotices) {
   let remindedAt = 0;
-  let hideTimer = 0;
   let messageIndex = 0;
-  let currentNudge: WaterNudge | undefined;
   const presented = new Map<string, number>();
   let checking = false;
 
-  const hide = () => {
-    if (bubble.hidden) return;
-    bubble.hidden = true;
-    currentNudge = undefined;
-    refreshRegions();
-  };
-  const show = (message: string, nudge?: WaterNudge) => {
-    currentNudge = nudge;
-    bubble.textContent = message;
-    bubble.classList.toggle('water-social-bubble', !!nudge);
-    bubble.tabIndex = nudge ? 0 : -1;
-    bubble.hidden = false;
-    window.clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(hide, nudge ? 14_000 : 6500);
-    refreshRegions();
-  };
-  bubble.onclick = () => {
-    if (!currentNudge) return;
-    hide();
-    void invoke('open_water_reminder').catch(error => console.warn('[SevenPaws] 打开喝水提醒失败', error));
-  };
-
   const check = async () => {
-    if (!canShow() || document.hidden || document.body.classList.contains('visit-away')) {
-      hide();
-      return;
-    }
-    if (checking) return;
+    if (checking || !canShow()) return;
+    checking = true;
     const now = new Date();
     try {
       const stored = Number(localStorage.getItem(waterReminderKey));
       if (stored <= now.getTime()) remindedAt = Math.max(remindedAt, stored || 0);
-    } catch { /* storage unavailable */ }
-    if (document.querySelector('.pet-toast:not([hidden])')) return;
-    checking = true;
-    try {
       const remote = await readWaterCloud();
-      if (!canShow() || document.hidden || document.body.classList.contains('visit-away')) return;
+      if (!canShow()) return;
       const local = readWaterLog();
       const cloud = remote.signedIn ? projectWaterCloud(remote.cloud, remote.pending, now) : null;
-      if (currentNudge) {
-        const active = cloud?.nudges.find(item => item.id === currentNudge?.id);
-        if (!active || (active.snoozed_until ?? 0) > now.getTime() / 1000) hide();
-        else return;
-      }
       const log = cloud?.log ?? local;
       if (cloud && log) {
         log.lastActionAt = Math.max(log.lastActionAt ?? 0, local?.lastActionAt ?? 0, loadCloudWaterLog()?.lastActionAt ?? 0);
@@ -74,22 +31,40 @@ export function startWaterReminder(canShow: () => boolean, refreshRegions: () =>
           if (!remote.cloud?.prefs) log.days = local.days;
         }
       }
-      const nudge = log && !isWaterQuiet(log.prefs, now)
-        ? cloud?.nudges.find(item => {
-          const scheduled = item.snoozed_until ?? 0;
-          return scheduled <= now.getTime() / 1000 && (presented.get(item.id) ?? -1) < scheduled;
-        }) : undefined;
-      if (nudge) {
-        presented.set(nudge.id, nudge.snoozed_until ?? 0);
-        if (presented.size > 100) presented.delete(presented.keys().next().value!);
-        show(`${nudge.sender_name} 提醒你喝口水 💧`, nudge);
-        return;
+      const ready = log && !isWaterQuiet(log.prefs, now) ? cloud?.nudges.filter(item =>
+        (item.snoozed_until ?? 0) <= now.getTime() / 1000) ?? [] : [];
+      const keys = new Set(ready.map(item => 'nudge:' + item.id + ':' + (item.snoozed_until ?? 0)));
+      notices.removeWhere(item => item.source === 'water' && item.key.startsWith('nudge:') && !keys.has(item.key));
+      for (const nudge of ready) {
+        const scheduled = nudge.snoozed_until ?? 0;
+        if ((presented.get(nudge.id) ?? -1) >= scheduled) continue;
+        notices.push({
+          key:'nudge:' + nudge.id + ':' + scheduled, source:'water', priority:3, duration:9000,
+          expiresAt:(nudge.expires_at ?? Infinity) * 1000,
+          text:nudge.sender_name + ' 提醒你喝口水 💧',
+          onShow() {
+            presented.set(nudge.id, scheduled);
+            if (presented.size > 100) presented.delete(presented.keys().next().value!);
+          },
+          onClick() { void invoke('open_water_reminder').catch(error => console.warn('[SevenPaws] 打开喝水提醒失败', error)); },
+        });
       }
       const due = nextWaterReminder(log, remindedAt, now);
-      if (due === null || due > now.getTime()) return;
-      remindedAt = now.getTime();
-      try { localStorage.setItem(waterReminderKey, String(remindedAt)); } catch { /* keep in memory */ }
-      show(messages[messageIndex++ % messages.length]);
+      if (due === null || due > now.getTime()) {
+        // A changed schedule must cancel queued reminders, but not the one just displayed.
+        if (due === null || (log?.lastActionAt ?? 0) >= remindedAt)
+          notices.removeWhere(item => item.key === 'water-due');
+        return;
+      }
+      notices.push({
+        key:'water-due', source:'water', priority:1, duration:5500, expiresAt:now.getTime()+30_000,
+        text:messages[messageIndex % messages.length],
+        onShow() {
+          messageIndex++;
+          remindedAt = Date.now();
+          try { localStorage.setItem(waterReminderKey, String(remindedAt)); } catch { /* keep in memory */ }
+        },
+      });
     } catch (error) {
       console.warn('[SevenPaws] 读取喝水提醒失败', error);
     } finally {
@@ -97,24 +72,18 @@ export function startWaterReminder(canShow: () => boolean, refreshRegions: () =>
     }
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== waterLogKey && event.key !== waterCloudCacheKey) return;
-    if (!currentNudge) hide();
-    void check();
+    if (event.key === waterLogKey || event.key === waterCloudCacheKey) {
+      notices.removeWhere(item => item.key === 'water-due');
+      void check();
+    }
   };
   const timer = window.setInterval(check, 5000);
   window.addEventListener('storage', onStorage);
   document.addEventListener('visibilitychange', check);
   window.addEventListener('pagehide', () => {
-    window.clearInterval(timer);
-    window.clearTimeout(hideTimer);
+    clearInterval(timer);
     window.removeEventListener('storage', onStorage);
     document.removeEventListener('visibilitychange', check);
-    bubble.remove();
   }, { once: true });
-  const hitRegions = (): Region[] => {
-    if (bubble.hidden || !currentNudge) return [];
-    const rect = bubble.getBoundingClientRect();
-    return [[rect.left / innerWidth, rect.top / innerHeight, rect.width / innerWidth, rect.height / innerHeight]];
-  };
-  return { check, hitRegions };
+  return { check };
 }

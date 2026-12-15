@@ -97,6 +97,28 @@ public sealed class SevenPawsAppearanceTests : IDisposable
     }
 
     [Fact]
+    public void PendingPlazaAppearanceUploadsOverStaleCloudDefaultWithExtendedServer()
+    {
+        var local = JsonNode.Parse("""{"coat":"local-cat","cats":[{"id":"local-cat","plaza":{}}],"desktop":{"keyboardLayout":"87"}}""")!.AsObject();
+        local["cats"]![0]!["plaza"]!["customParts3D"] = new JsonObject { ["head"] = new string('a', 80_000) };
+        var cloud = JsonNode.Parse("""{"coat":"tuxedo","cats":[]}""")!.AsObject();
+        var legacy = JsonNode.Parse("""{"capabilities":{"kuro_character_type":true}}""")!.AsObject();
+        var current = JsonNode.Parse("""{"capabilities":{"outfit_desktop_v1":true}}""")!.AsObject();
+
+        Assert.False(SevenPawsDesktopService.CanSyncOutfit(local, legacy));
+        Assert.True(SevenPawsDesktopService.CanSyncOutfit(local, current));
+        Assert.True(SevenPawsDesktopService.ShouldUploadOutfit(local, cloud, null, null, 114, 9));
+        cloud["coat"] = "black";
+        Assert.False(SevenPawsDesktopService.ShouldUploadOutfit(local, cloud, null, null, 114, 9));
+        Assert.True(SevenPawsDesktopService.ShouldUploadOutfit(local, cloud, null, SevenPawsDesktopService.OutfitHash(local), 114, 9));
+        Assert.False(SevenPawsDesktopService.ShouldUploadOutfit(local, local, null, SevenPawsDesktopService.OutfitHash(local), 114, 9));
+        var baseline = new JsonObject { ["revision"] = 113, ["hash"] = SevenPawsDesktopService.OutfitHash(cloud) };
+        Assert.True(SevenPawsDesktopService.ShouldUploadOutfit(local, cloud, baseline, null, 114, 9));
+        baseline["hash"] = SevenPawsDesktopService.OutfitHash(local);
+        Assert.False(SevenPawsDesktopService.ShouldUploadOutfit(local, cloud, baseline, null, 114, 9));
+    }
+
+    [Fact]
     public void PlushFurUsesTheServerCapabilityAndSurvivesLocalSave()
     {
         var cat = SevenPawsAppearanceStore.Create("black", new());

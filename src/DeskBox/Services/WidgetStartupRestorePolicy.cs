@@ -9,6 +9,20 @@ namespace DeskBox.Services;
 /// </summary>
 internal static class WidgetStartupRestorePolicy
 {
+    // The MoYu wallpaper starts independently; its grid opens on explicit request.
+    public static bool CloseMoYuGrids(AppSettings settings, Func<string, bool> isDeleted)
+    {
+        bool changed = false;
+        foreach (WidgetConfig widget in settings.Widgets.Where(widget =>
+                     widget.WidgetKind == WidgetKind.MoYu && !isDeleted(widget.Id)))
+        {
+            changed |= widget.IsVisible || !widget.IsDisabled;
+            widget.IsVisible = false;
+            widget.IsDisabled = true;
+        }
+        return changed;
+    }
+
     /// <summary>
     /// Decides whether the restored widgets stay hidden once startup has
     /// created them. The quick-reveal layer already keeps the desktop clean

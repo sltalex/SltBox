@@ -68,7 +68,7 @@ function pet_care_ensure(PDO $db, string $id, int $now): array {
         pets_query($db,'INSERT INTO pet_care(user_id,updated_at) VALUES(?,?)',[$id,$now]);
         $row=pets_query($db,'SELECT * FROM pet_care WHERE user_id=?',[$id])->fetch(PDO::FETCH_ASSOC);
     }
-    $hours=max(0,intdiv($now-(int)$row['updated_at'],3600));
+    $hours=pet_party_member($db,$id) ? 0 : max(0,intdiv($now-(int)$row['updated_at'],3600));
     if ($hours>0) {
         $row['hunger']=max(0,(int)$row['hunger']-5*$hours);
         $row['mood']=max(0,(int)$row['mood']-2*$hours);

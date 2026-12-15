@@ -15,12 +15,16 @@ public sealed partial class AquariumWidgetContent : UserControl, IDisposable
     private bool _visible = true;
     private bool _disposed;
     private bool _subscribed;
+    private IReadOnlyList<AquariumPlacement>? _displayedScene;
+    private IReadOnlyList<AquariumCatalogItem>? _displayedCatalog;
+    private string? _displayedAccount;
+    private HashSet<string> _placedIds = new(StringComparer.Ordinal);
 
-    internal AquariumWidgetContent(AquariumService service, Func<bool> animationEnabled, bool wallpaper = false)
+    internal AquariumWidgetContent(AquariumService service, Func<bool> animationEnabled)
     {
         _service = service;
         _animationEnabled = animationEnabled;
-        _scene = new AquariumSceneView(wallpaper);
+        _scene = new AquariumSceneView();
         Content = _scene;
         // Subscribe as soon as the leaf is created.  The widget host can
         // materialize a view before it attaches it to the window; waiting for
@@ -40,7 +44,7 @@ public sealed partial class AquariumWidgetContent : UserControl, IDisposable
             UpdatePolicy();
         };
         Unloaded += (_, _) => { Unsubscribe(); _motionPolicy.Stop(); _scene.SetVisible(false); };
-        _motionPolicy.Tick += (_, _) => _scene.SetAnimationEnabled(_animationEnabled());
+        _motionPolicy.Tick += (_, _) => RefreshDisplayPreferences();
     }
 
     internal void Refresh()
@@ -56,11 +60,39 @@ public sealed partial class AquariumWidgetContent : UserControl, IDisposable
                 state, _service.Catalog, includeFirstUseFish: true);
             App.Log($"[Aquarium] Display scene projected={displayScene.Count} authoritative={state.Scene.Count} " +
                 $"firstUse={(state.SceneVersion == 0 && state.Scene.Count == 0)}");
-            _scene.Render(displayScene, state.Inventory, _service.Catalog);
+            bool sameAccount = _displayedAccount == _service.CurrentUserId && _displayedAccount is not null;
+            string[] additions = sameAccount ? state.Scene.Select(item => item.InstanceId).Where(id => !_placedIds.Contains(id)).ToArray() : [];
+            _placedIds = state.Scene.Select(item => item.InstanceId).ToHashSet(StringComparer.Ordinal);
+            _displayedAccount = _service.CurrentUserId;
+            _scene.UpdateInventory(state.Inventory);
+            if (_displayedScene is null || !_displayedScene.SequenceEqual(displayScene) ||
+                !ReferenceEquals(_displayedCatalog, _service.Catalog) || !sameAccount)
+            {
+                _scene.Render(displayScene, state.Inventory, _service.Catalog);
+                _displayedScene = displayScene;
+                _displayedCatalog = _service.Catalog;
+                _scene.ShowNewFish(additions);
+            }
         }
-        else _scene.Render([], [], []);
+        else
+        {
+            _displayedAccount = null;
+            _displayedScene = null;
+            _placedIds.Clear();
+            _scene.Render([], [], []);
+        }
         UpdatePolicy();
     }
+
+    internal void RefreshDisplayPreferences()
+    {
+        var preferences = App.Current.SettingsService.Settings.WidgetLayout;
+        _scene.ConfigureDisplay(preferences.AquariumLight, preferences.AquariumShowNames);
+        _scene.SetAnimationEnabled(_animationEnabled());
+    }
+    internal bool AutoOrbit => _scene.AutoOrbit;
+    internal void SetAutoOrbit(bool enabled) => _scene.SetAutoOrbit(enabled);
+    internal void ResetCamera() => _scene.ResetCamera();
 
     private void OnChanged() => _queue.TryEnqueue(() =>
     {
@@ -85,7 +117,7 @@ public sealed partial class AquariumWidgetContent : UserControl, IDisposable
     {
         bool visible = !_disposed && _visible && IsLoaded && _service.IsAvailable;
         _scene.SetVisible(visible);
-        _scene.SetAnimationEnabled(_animationEnabled());
+        RefreshDisplayPreferences();
         if (visible) _motionPolicy.Start(); else _motionPolicy.Stop();
     }
 

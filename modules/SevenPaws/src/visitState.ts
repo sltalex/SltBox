@@ -15,6 +15,10 @@ export function visitingAway(state: SocialState | undefined, now: number): boole
 
 /** Membership also drives anonymous input sharing while the local cat is away. */
 export function visitRoster(state: SocialState | undefined, now: number): PetProfile[] {
+  const party = state?.connected ? state.party : null;
+  if (party?.id && party.members.some(profile => profile.user_id === state?.me?.user_id)) {
+    return [...new Map(party.members.filter(profile => profile.user_id).map(profile => [profile.user_id, profile])).values()].slice(0, 6);
+  }
   const visits = activeVisits(state, now);
   if (!visits.length) return [];
   const supplied = state!.visit_roster?.length ? state!.visit_roster : [state!.me!, ...visits.map(visit => visit.other)];
@@ -27,5 +31,9 @@ export function visitRoster(state: SocialState | undefined, now: number): PetPro
 
 /** Only the receiving desktop presents the home and its visitors. */
 export function homeVisitRoster(state: SocialState | undefined, now: number): PetProfile[] {
-  return visitingAway(state, now) ? [] : visitRoster(state, now);
+  return !state?.party && visitingAway(state, now) ? [] : visitRoster(state, now);
+}
+
+export function gatheringKey(state: SocialState | undefined): string {
+  return state?.party?.id ? `${state.me?.user_id}:party:${state.party.id}` : `${state?.me?.user_id}:visitors`;
 }

@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
+
+const PET_PARTY_CAPACITY = 6;
+const PET_PARTY_CHEST_SECONDS = 900;
+
+function pet_party_member(PDO $db, string $id): ?array {
+    return pets_query($db,'SELECT * FROM pet_party_members WHERE user_id=?',[$id])->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+function pet_party_rows(PDO $db, string $room): array {
+    return pets_query($db,'SELECT m.*,c.hunger,c.mood FROM pet_party_members m JOIN pet_care c ON c.user_id=m.user_id WHERE m.party_id=? ORDER BY m.user_id',[$room])->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function pet_party_return(PDO $db, array $member, int $at, bool $hungry = false): void {
+    $id=$member['user_id'];
+    if (!pets_query($db,'DELETE FROM pet_party_members WHERE user_id=? AND party_id=?',[$id,$member['party_id']])->rowCount()) return;
+    pets_query($db,'DELETE FROM pet_input_activity WHERE user_id=?',[$id]);
+    pets_query($db,'UPDATE pet_care SET updated_at=? WHERE user_id=?',[$at,$id]);
+    if ($at-(int)$member['joined_at']>=PET_PARTY_CHEST_SECONDS) pet_queue_return_chest($db,$id,$at);
+    pet_event($db,$id,$id,$hungry?'party_hungry':'party_home',$at);
+}
+
+/** Settle the room to the minute when it became a solo gathering, even after a polling gap. */
+function pet_party_tick(PDO $db, string $id, int $now): void {
+    $own=pet_party_member($db,$id);
+    if (!$own) return;
+    $room=$own['party_id'];
+    $rows=pet_party_rows($db,$room);
+    if (count($rows)<2) {
+        pet_party_return($db,$own,(int)$own['settled_at']);
+        return;
+    }
+    $exhaustions=array_map(static fn(array $m): int => (int)$m['settled_at']+(int)$m['hunger']*60,$rows);
+    sort($exhaustions,SORT_NUMERIC);
+    $roomEnd=$exhaustions[count($exhaustions)-2];
+    foreach ($rows as $m) {
+        $last=(int)$m['settled_at'];
+        $end=min($now,$roomEnd,$last+(int)$m['hunger']*60);
+        $minutes=max(0,intdiv($end-$last,60));
+        $hunger=(int)$m['hunger']-$minutes;
+        if ($minutes>0) {
+            pets_query($db,'UPDATE pet_care SET hunger=?,mood=? WHERE user_id=?',[$hunger,min(100,(int)$m['mood']+$minutes),$m['user_id']]);
+            pets_query($db,'UPDATE pet_party_members SET settled_at=? WHERE user_id=?',[$last+$minutes*60,$m['user_id']]);
+        }
+        if ($hunger===0 || $roomEnd<=$now) pet_party_return($db,$m,$end,$hunger===0);
+    }
+}
+
+function pet_party_join(PDO $db, string $id, string $target, int $now): void {
+    $seen=pets_query($db,'SELECT last_seen_at FROM pet_presence WHERE user_id=?',[$target])->fetchColumn();
+    if ($seen===false || (int)$seen<$now-30) pets_error('对方的小猫还没上线。',409);
+    pet_party_tick($db,$target,$now);
+    $own=pet_party_member($db,$id);
+    $other=pet_party_member($db,$target);
+    if ($own && $other) {
+        if ($own['party_id']===$other['party_id']) return;
+        pets_error('两只猫咪正在不同的聚会，请先回家。',409);
+    }
+    foreach ([$id,$target] as $cat) {
+        if (pets_visit_members($db,$cat,$now)) pets_error('请先结束当前串门再参加聚会。',409);
+    }
+    $room=$own['party_id']??$other['party_id']??auth_random_id();
+    $members=pet_party_rows($db,$room);
+    if (count($members)>=PET_PARTY_CAPACITY) pets_error('聚会已满 6 只猫咪。',409);
+    foreach ([$id=>$own,$target=>$other] as $cat=>$member) {
+        if ($member) continue;
+        $cat=(string)$cat;
+        if ((int)pet_care_ensure($db,$cat,$now)['hunger']<=0) pets_error('有小猫饿了，吃点东西再聚会吧。',409);
+        pets_query($db,'DELETE FROM pet_input_activity WHERE user_id=?',[$cat]);
+        pets_query($db,'INSERT INTO pet_party_members(user_id,party_id,joined_at,settled_at) VALUES(?,?,?,?)',[$cat,$room,$now,$now]);
+    }
+    foreach (pet_party_rows($db,$room) as $member)
+        pet_event($db,$id,$member['user_id'],'party_start',$now);
+}
+
+function pet_party_leave(PDO $db, string $id, string $room, int $now): void {
+    $own=pet_party_member($db,$id);
+    if (!$own || $own['party_id']!==$room) return;
+    pet_party_return($db,$own,$now);
+    $members=pet_party_rows($db,$room);
+    if (count($members)===1) pet_party_return($db,$members[0],$now);
+}

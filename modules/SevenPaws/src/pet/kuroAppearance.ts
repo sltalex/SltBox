@@ -14,15 +14,15 @@ export const plushFurDefaults = {
   plushFurBelly: 0.65,
 };
 
-export function resolveAppearance(coat: string, cats: CustomCat[]): { skin: CatSkinConfig; collar: string; headphones: boolean; character: "cat" | "naiwa"; plushFur: PlushFurConfig | null } {
+export function resolveAppearance(coat: string, cats: CustomCat[]): { skin: CatSkinConfig; collar: string; headphones: boolean; plushFur: PlushFurConfig | null } {
   const cat = cats.find(c => c.id === coat);
   const k = cat?.kuro;
   const presetId = typeof k?.preset === 'string' ? k.preset : coat === 'orange' ? 'orange-tabby' : coat;
-  const preset = BUILTIN_WEB_CATS.find(c => c.id === presetId && c.id !== 'dafeiyu');
+  const preset = BUILTIN_WEB_CATS.find(c => c.id === presetId && c.id !== 'dafeiyu' && c.id !== 'naiwa');
   let skin: CatSkinConfig = structuredClone(preset ?? BUILTIN_WEB_CATS[0]);
   if (!cat && !preset) {
     const old = COATS.find(c => c.id === coat) ?? COATS[0];
-    skin = { ...skin, builtin: false, id: coat, name: old.name, furColor: old.fur, armColor: old.fur,
+    skin = { ...skin, builtin: false, id: old.id, name: old.name, furColor: old.fur, armColor: old.fur,
       earOuterColor: old.fur, tailColor: old.tail ?? old.fur, pawColor: old.paw, bellyBibColor: old.muzzle,
       stripeColor: old.stripe, maskColor: old.patchA, calicoPatchColor: old.patchB,
       eyeColorTop: old.eye, eyeColorBottom: old.eye, pattern: old.pattern === 'point' ? 'siamese' : old.pattern };
@@ -77,7 +77,7 @@ export function resolveAppearance(coat: string, cats: CustomCat[]): { skin: CatS
       ? k.plushFurToeColor : undefined,
   } : null;
   return { skin, collar: typeof k?.collar === 'string' ? k.collar : 'red', headphones: k?.headphones === true,
-    character: k?.character === "naiwa" ? "naiwa" : "cat", plushFur };
+    plushFur };
 }
 
 export function keyCodeToVk(code: string): number | undefined {

@@ -12,6 +12,10 @@ import { recordVisitInput } from "./visitActivity";
 import { setActiveLocale } from '../vendor/kurocat/src/i18n';
 import { startWaterReminder } from './waterReminder';
 import { onRuntime } from './runtimeBridge';
+import { createDesktopNotices } from './desktopNotices';
+import { startDesktopCompanion } from './desktopCompanion';
+import { bindDesktopFishFeeding } from './desktopFishFeeding';
+import { getSocial, submitSocial } from './socialBridge';
 
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
@@ -104,6 +108,13 @@ async function boot() {
   }
 
   if (isTauri) {
+    await listen('cat-party-home', async () => {
+      try {
+        const state = await getSocial();
+        const party = state.party?.id;
+        if (party) await submitSocial('party_leave', { party });
+      } catch (error) { console.warn('[SevenPaws] 回家操作提交失败', error); }
+    }, { target: 'main' });
     try {
       settings = await invoke<AppSettings>("get_settings");
     } catch {
@@ -120,6 +131,9 @@ async function boot() {
     win7Mode = await invoke<boolean>("is_win7_mode").catch(() => false);
     if (!win7Mode && await invoke<boolean>("is_deskbox_managed").catch(() => false)) {
       document.body.classList.add("social-headroom");
+      void invoke<number>("set_social_headroom", { height: 84 }).then(height => {
+        if (height) document.body.style.setProperty("--social-headroom", height + "px");
+      }).catch(() => undefined);
     }
     if (win7Mode) {
       void invoke("win7_debug_log", { message: "frontend:win7_mode" }).catch(() => undefined);
@@ -149,18 +163,36 @@ async function boot() {
   bindPointer();
   listenGlobalKeysForDev();
   syncReminder();
-  const waterReminder = startWaterReminder(() => scene.canShowReminder(), () => scene.refreshHitRegions());
-  waterRegions = waterReminder.hitRegions;
+  const canShow = () => scene.canShowReminder() && !document.hidden && !document.body.classList.contains('visit-away');
+  const notices = createDesktopNotices(canShow, () => scene.refreshHitRegions());
+  const fishFeeding = bindDesktopFishFeeding(stage, scene, notices);
+  const waterReminder = startWaterReminder(canShow, notices);
+  startDesktopCompanion(scene);
+  waterRegions = notices.hitRegions;
   const stopWaterRuntimeListener = onRuntime(waterReminder.check);
   window.addEventListener('pagehide', stopWaterRuntimeListener, { once: true });
 
   document.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    if (isTauri) void invoke("open_pet_context_menu").catch(error => console.warn("[SevenPaws] 打开右键菜单失败", error));
+    fishFeeding.cancel();
+    if (isTauri) void invoke("open_pet_context_menu", { ownCat: scene.pickHead(event.clientX, event.clientY) !== null })
+      .catch(error => console.warn("[SevenPaws] 打开右键菜单失败", error));
     else window.open("settings.html", "_blank", "width=268,height=540");
   });
 
   if (isTauri) {
+    await listen('cat-feed-fish', () => void fishFeeding.arm(), { target: 'main' });
+    await listen<{ id: string; ml: number; met: boolean }>('water-desktop-drink', event => {
+      const drink = event.payload;
+      if (!drink || !/^[a-f0-9]{32}$/.test(drink.id) || !Number.isInteger(drink.ml) ||
+          drink.ml < 1 || drink.ml > 20000) return;
+      notices.removeWhere(item => item.key === 'water-due');
+      notices.push({
+        key: 'drink:' + drink.id, source: 'local', priority: 4, expiresAt: Date.now() + 60_000,
+        text: '喝了 ' + drink.ml + ' ml 💧' + (drink.met === true ? ' · 今日达标' : ''),
+        onShow: () => scene.drink(),
+      });
+    }, { target: 'main' });
     await listen<string>('water-cat-snapshot-request', event => {
       if (typeof event.payload !== 'string' || !/^\d{1,10}$/.test(event.payload)) return;
       let dataUrl = '';
@@ -168,7 +200,11 @@ async function boot() {
       catch (error) { console.warn('[SevenPaws] 补水卡截图失败', error); }
       void emitTo('water', 'water-cat-snapshot', { id: event.payload, dataUrl }).catch(() => undefined);
     }, { target: 'main' });
-    await listen<CatInput>("cat-input", (ev) => { scene.handleInput(ev.payload); recordVisitInput(ev.payload); });
+    await listen<CatInput>("cat-input", ({ payload }) => {
+      if (payload.kind === 'mouseUp' && payload.button.toLowerCase() === 'left') fishFeeding.release();
+      scene.handleInput(payload);
+      recordVisitInput(payload);
+    });
     if (win7Mode) {
       await listen<{ kind: "move" | "down" | "up"; x: number; y: number; button: number }>("win7-pointer", (ev) => {
         const canvas = stage.querySelector("canvas");
@@ -208,7 +244,8 @@ async function boot() {
   if (params.get("demo") === "1") runDemo();
   if (!isTauri) (window as unknown as { __pet: SevenPawsPet }).__pet = scene;
   scene.refreshHitRegions();
-  if (isTauri && await invoke<boolean>("is_deskbox_managed").catch(() => false)) startSocialPresentation(scene);
+  if (isTauri && await invoke<boolean>("is_deskbox_managed").catch(() => false))
+    startSocialPresentation(scene, notices, fishFeeding.suppressFishNotice);
 }
 
 void boot();

@@ -6,6 +6,8 @@ interface Animal {id:CritterId;index:number;phase:number;fx:Effect}
 export class CritterLayer {
   private readonly canvas=document.createElement('canvas');
   private readonly context:CanvasRenderingContext2D;
+  private readonly foreground=document.createElement('canvas');
+  private readonly foregroundContext:CanvasRenderingContext2D;
   private readonly scratch=document.createElement('canvas');
   private readonly scratchContext:CanvasRenderingContext2D;
   private readonly animals=new Map<string,Animal>();
@@ -25,12 +27,22 @@ export class CritterLayer {
     this.canvas.className='pet-background-critters';
     this.canvas.setAttribute('aria-hidden','true');
     this.canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated;z-index:0';
+    this.foreground.className='pet-foreground-slime';
+    this.foreground.setAttribute('aria-hidden','true');
+    this.foreground.style.cssText=this.canvas.style.cssText;
+    // The cat canvas is prepended at the same level, so the slime covers the lamp.
+    this.foreground.style.zIndex='1';
+    this.foreground.hidden=true;
     this.context=this.canvas.getContext('2d')!;this.scratchContext=this.scratch.getContext('2d')!;
-    host.append(this.canvas);
+    this.foregroundContext=this.foreground.getContext('2d')!;
+    host.append(this.canvas,this.foreground);
     this.observer=new ResizeObserver(()=>{this.resize();this.schedule();});this.observer.observe(host);this.resize();
     document.addEventListener('visibilitychange',this.wake);this.reduced.addEventListener('change',this.wake);
   }
-  private resize(){this.canvas.width=Math.max(1,this.host.clientWidth);this.canvas.height=Math.max(1,this.host.clientHeight);}
+  private resize(){
+    this.canvas.width=this.foreground.width=Math.max(1,this.host.clientWidth);
+    this.canvas.height=this.foreground.height=Math.max(1,this.host.clientHeight);
+  }
   setEquipment(equipped: string[], counts?: Record<string, number>, applications?: Partial<Record<CritterId, string>>) {
     const keep = new Set<string>();
     for (const id of repeatableCritters) {
@@ -50,10 +62,18 @@ export class CritterLayer {
     this.canvas.dataset.count=String(this.animals.size);this.schedule();
   }
   setFrameCap(cap:number){this.cap=Math.max(10,Math.min(30,cap));}
+  setNightLamp(active:boolean){
+    this.foreground.hidden=!active;
+    this.schedule();
+  }
   setPaused(paused:boolean){this.paused=paused;this.last=0;if(paused){cancelAnimationFrame(this.raf);this.raf=0;}else this.schedule();}
   private schedule(){
     if(this.destroyed||this.paused||document.hidden||this.raf)return;
-    if(!this.animals.size){this.context.clearRect(0,0,this.canvas.width,this.canvas.height);return;}
+    if(!this.animals.size){
+      this.context.clearRect(0,0,this.canvas.width,this.canvas.height);
+      this.foregroundContext.clearRect(0,0,this.foreground.width,this.foreground.height);
+      return;
+    }
     this.raf=requestAnimationFrame(this.draw);
   }
   private draw=(now:number)=>{
@@ -63,6 +83,10 @@ export class CritterLayer {
     const dt=this.last?Math.min(.1,(now-this.last)/1000):0;this.last=now;
     const mouse=this.anchor(),width=this.canvas.width,height=this.canvas.height;
     this.context.clearRect(0,0,width,height);this.context.imageSmoothingEnabled=false;
+    if(!this.foreground.hidden){
+      this.foregroundContext.clearRect(0,0,width,height);
+      this.foregroundContext.imageSmoothingEnabled=false;
+    }
     for(const animal of this.animals.values()) {
       if(!this.reduced.matches)animal.fx.update(dt);
       const module=ambientCritters[animal.id],[w,h]=module.meta.size,[ox,oy]=module.meta.origin;
@@ -75,12 +99,13 @@ export class CritterLayer {
       const scale=Math.min(width*size/w,height*(animal.id==='jellyfish'?.3:.24)/h);
       // Repeated slimes occupy a compact cluster on the keyboard's free side.
       const spread=animal.id==='slime'?(animal.index%3-1)*mouse.width*.42:0;
-      this.context.save();this.context.translate((pose.x+spread)*width,pose.y*height);
-      if(pose.flip)this.context.scale(-1,1);
-      this.context.globalAlpha=pose.opacity;
-      this.context.drawImage(this.scratch,-ox*scale,-oy*scale,w*scale,h*scale);this.context.restore();
+      const context=animal.id==='slime'&&!this.foreground.hidden?this.foregroundContext:this.context;
+      context.save();context.translate((pose.x+spread)*width,pose.y*height);
+      if(pose.flip)context.scale(-1,1);
+      context.globalAlpha=pose.opacity;
+      context.drawImage(this.scratch,-ox*scale,-oy*scale,w*scale,h*scale);context.restore();
     }
     if(!this.reduced.matches)this.schedule();
   };
-  destroy(){this.destroyed=true;cancelAnimationFrame(this.raf);this.observer.disconnect();document.removeEventListener('visibilitychange',this.wake);this.reduced.removeEventListener('change',this.wake);this.animals.clear();this.buffers.clear();this.canvas.remove();}
+  destroy(){this.destroyed=true;cancelAnimationFrame(this.raf);this.observer.disconnect();document.removeEventListener('visibilitychange',this.wake);this.reduced.removeEventListener('change',this.wake);this.animals.clear();this.buffers.clear();this.canvas.remove();this.foreground.remove();}
 }

@@ -1,11 +1,30 @@
-.water-reminder-bubble {
+.desktop-notice-stack {
   position: absolute;
   z-index: 23;
   top: 28px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 4%;
+  right: 4%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-height: calc(var(--social-headroom, 84px) - 28px);
+  overflow-y: auto;
+  pointer-events: none;
+}
+
+body.social-headroom .desktop-notice-stack {
+  top: auto;
+  bottom: calc(100% - var(--social-headroom, 84px) + 5px);
+}
+
+.water-reminder-bubble {
   width: max-content;
-  max-width: 92%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-height: 102px;
+  overflow: auto;
   padding: 5px 10px;
   border-radius: 14px;
   background: #edf8ff;
@@ -22,15 +41,20 @@
   cursor: pointer;
 }
 
-body.social-headroom .water-reminder-bubble {
-  top: auto;
-  bottom: calc(100% - 82px);
+.water-reminder-bubble[data-source="social"] {
+  background: #fff8e3;
+  color: #614522;
 }
 
-body.visit-away .water-reminder-bubble {
-  visibility: hidden;
+.desktop-sip-cup {
+  position: absolute;
+  z-index: 4;
+  font-size: clamp(22px, 8vw, 40px);
+  pointer-events: none;
+  animation: desktop-sip 1.35s ease-in-out both;
 }
 
-body:has(.pet-toast:not([hidden])) .water-reminder-bubble {
-  visibility: hidden;
+@keyframes desktop-sip {
+  0%, 100% { opacity: 0; transform: translate(-50%, 18px) rotate(0); }
+  25%, 70% { opacity: 1; transform: translate(-50%, -6px) rotate(-19deg); }
 }

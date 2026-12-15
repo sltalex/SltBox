@@ -34,7 +34,7 @@ function timer(s: PetSession) {
   const t = document.createElement("span"); t.className = "timer"; t.dataset.deadline = String(s.expires_at); return t;
 }
 function render(force = false) {
-  const key = JSON.stringify([state.me,state.account_wallet,state.inventory,state.shop,state.rewards,state.directory,state.directory_more,state.sessions,state.events,state.visit_capacity,state.connected,pending]);
+  const key = JSON.stringify([state.me,state.party,state.party_capacity,state.account_wallet,state.inventory,state.shop,state.rewards,state.directory,state.directory_more,state.sessions,state.events,state.visit_capacity,state.connected,pending]);
   if (!force && key === lastRender) return;
   lastRender = key;
   for (const id of ["account", "socialContent", "careSection", "shopSection", "rewardsSection"]) el(id).hidden = !state.me || !state.connected;
@@ -46,9 +46,10 @@ function render(force = false) {
   const active = (state.sessions ?? []).filter(s => s.status === "active");
   const visits = active.filter(s => s.kind === "visit");
   const incomingCount = visits.filter(s => s.recipient === state.me!.user_id).length;
-  const away = visits.some(s => s.sender === state.me!.user_id);
-  const capacity = state.visit_capacity ?? 5;
-  el("visitHint").textContent = away ? "小猫正在外出串门，结束后可接待来访。" : `正在接待 ${incomingCount}/${capacity} 只访客。来访期间一起追逐、扑蝶，暂时放下键盘。`;
+  const party = state.party;
+  const capacity = state.party_capacity ?? 6;
+  el("visitHint").textContent = party ? `聚会中 · ${party.members.length}/${capacity} 只猫咪。每分钟饱食 −1、心情 +1，聚满 15 分钟回家可得宝箱。`
+    : "可加入朋友的聚会或邀请朋友加入。聚会期间所有人的桌面都会显示全体猫咪。";
   renderCare();
   const today = new Date((state.server_time ?? 0) * 1000 + 8 * 3600000).toISOString().slice(0,10);
   (el("daily") as HTMLButtonElement).disabled = !!pending || state.me.reward_day === today;
@@ -57,16 +58,16 @@ function render(force = false) {
   const directory = el("directory"); directory.replaceChildren();
   if (!state.directory?.length) { const p = document.createElement("p"); p.className="empty"; p.textContent="暂时没有找到小猫。对方在 Box 开启小猫并登录后会出现在这里。"; directory.append(p); }
   for (const f of state.directory ?? []) {
-    const status = f.presence === "offline" ? "离线" : f.visiting ? "外出串门中" : f.incoming_visitors ? `接待中 ${f.incoming_visitors}/${capacity}` : f.presence === "online" ? "在线" : "忙碌 · 陪伴中";
+    const sameParty = !!party && party.id === f.party_id;
+    const status = f.presence === "offline" ? "离线" : f.party_id ? `聚会中 · ${f.party_size} 只` : f.presence === "online" ? "在线" : "忙碌 · 陪伴中";
     const r = row(f.name, `${f.username ?? "Box 账号"} · ${status}${f.care ? ` · Lv.${f.care.level}` : ""}`);
     r.dataset.presence = f.presence ?? "offline";
     const actions = document.createElement("div"); actions.className = "actions";
     const args = { target: f.user_id };
-    const visit=button("去串门", "visit", args), focus=button("一起专注", "focus", args);
+    const visit=button(party ? "加入聚会" : "聚会", "party_join", args), focus=button("一起专注", "focus", args);
     if(f.presence==='offline') { visit.disabled=focus.disabled=true;visit.title=focus.title="对方尚未上线，可以先送鱼干"; }
     else {
-      const alreadyVisiting = visits.some(s => s.sender === state.me!.user_id && s.recipient === f.user_id);
-      const reason = alreadyVisiting ? "已在这里串门" : away ? "请先结束当前串门" : incomingCount > 0 ? "请先结束接待，再外出串门" : f.visiting ? "对方正在外出串门" : (f.incoming_visitors ?? 0) >= capacity ? "对方接待已满" : "";
+      const reason = sameParty ? "已在同一场聚会" : f.party_id && party ? "对方正在另一场聚会" : party && party.members.length >= capacity ? "聚会已满" : "";
       if (reason) { visit.disabled = true; visit.title = reason; visit.textContent = reason; }
       if (active.some(s => s.kind === "focus")) { focus.disabled = true; focus.title = "请先结束当前双人专注"; }
     }
@@ -89,7 +90,7 @@ function render(force = false) {
   for (const e of state.events ?? []) {
     const otherId = e.sender === state.me?.user_id ? e.recipient : e.sender;
     const other = state.directory?.find(f => f.user_id === otherId) ?? state.sessions?.find(s => s.other.user_id === otherId)?.other;
-    const descriptions: Record<string,string> = { wave:"一起挥爪", highfive:"一起击掌", feed:"吃了一份小鱼饭 · +10 经验", feed_fish:"吃了一条鱼干 · +5 经验", play:"玩毛线球 · +5 经验", focus_done:"专注完成 · +10 鱼干 / +15 经验", visit_start:"开始串门", focus_start:"开始双人专注", celebrate:"表演开心转圈", reward_2:"Lv.2 解锁开心转圈", reward_3:"Lv.3 获得贴心伙伴称号", reward_5:"Lv.5 获得爱心环绕特效" };
+    const descriptions: Record<string,string> = { wave:"一起挥爪", highfive:"一起击掌", feed:"吃了一份小鱼饭 · +10 经验", feed_fish:"吃了一条鱼干 · +5 经验", play:"玩毛线球 · +5 经验", focus_done:"专注完成 · +10 鱼干 / +15 经验", visit_start:"开始串门", party_start:"开始聚会", party_home:"聚会后回家", party_hungry:"肚子饿了，自动回家", focus_start:"开始双人专注", celebrate:"表演开心转圈", reward_2:"Lv.2 解锁开心转圈", reward_3:"Lv.3 获得贴心伙伴称号", reward_5:"Lv.5 获得爱心环绕特效" };
     const text = e.kind === "gift" ? (e.recipient === state.me.user_id ? "送来 3 鱼干" : "收到你的 3 鱼干") : descriptions[e.kind] ?? e.kind;
     const name = e.sender === e.recipient ? state.me.name : other?.name ?? (e.sender === state.me.user_id ? e.recipient_name : e.sender_name) ?? "另一只小猫";
     const date = new Date(Number(e.created_at)*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
@@ -110,14 +111,11 @@ function renderCare() {
   const feed = button("喂一份小鱼饭", "feed", {});
   feed.disabled ||= !(state.inventory?.fish_meal) || care.hunger >= 100;
   feed.title = "消耗 1 份小鱼饭，饱食 +25、心情 +5、经验 +10";
-  const feedFish = button("喂一条鱼干", "feed_fish", {});
-  feedFish.disabled ||= (state.me?.coins ?? 0) < 1 || care.hunger >= 100;
-  feedFish.title = care.hunger >= 100 ? "小猫已经吃饱啦，晚点再喂。" : (state.me?.coins ?? 0) < 1 ? "鱼干不足，可领取每日奖励或完成双人专注。" : "消耗 1 条鱼干，饱食 +10、心情 +2、经验 +5";
   const play = button("玩毛线球", "play", {});
   const remaining = Math.max(0, care.last_play_at+600-(state.server_time ?? 0));
   play.disabled ||= !(state.inventory?.wool_ball) || remaining>0;
   if (remaining>0) play.textContent = `休息 ${Math.ceil(remaining/60)} 分钟后陪玩`;
-  actions.append(feed,feedFish,play);
+  actions.append(feed,play);
   el("rewardsSection").hidden=!state.connected || !state.rewards;
   const rewards=el("rewards");rewards.replaceChildren();
   for(const reward of state.rewards ?? []) {
@@ -189,7 +187,7 @@ function updateTimers() {
   }
 }
 el("browseForm").onsubmit = e => { e.preventDefault(); void send("browse", { search: input("browseInput").value.trim() }); };
-el("nameForm").onsubmit = e => { e.preventDefault(); if (state.me) void send("profile", { name: input("name").value.trim(), revision: state.me.revision, outfit: state.me.outfit }); };
+el("nameForm").onsubmit = e => { e.preventDefault(); if (state.me) void send("profile", { name: input("name").value.trim(), revision: state.me.revision }); };
 el("daily").onclick = () => { void send("daily"); };
 el("refresh").onclick = () => { void poll(); };
 async function poll() {

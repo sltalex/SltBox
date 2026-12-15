@@ -13,6 +13,7 @@ CREATE TABLE pet_events(id TEXT PRIMARY KEY,sender TEXT,recipient TEXT,kind TEXT
 $db->exec('CREATE TABLE pet_care(user_id TEXT PRIMARY KEY,experience INT DEFAULT 0,hunger INT DEFAULT 60,mood INT DEFAULT 70,updated_at INT,last_play_at INT DEFAULT 0,badge TEXT DEFAULT "",effect TEXT DEFAULT "",effects_json TEXT DEFAULT NULL,effect_counts_json TEXT DEFAULT NULL,effect_palettes_json TEXT DEFAULT NULL,impact TEXT DEFAULT "",cursor_effect TEXT DEFAULT "",pickup_next_at INT DEFAULT 0);
 CREATE TABLE pet_inventory(user_id TEXT,item_id TEXT,quantity INT,PRIMARY KEY(user_id,item_id));
 CREATE TABLE pet_presence(user_id TEXT PRIMARY KEY,last_seen_at INT);
+CREATE TABLE pet_party_members(user_id TEXT PRIMARY KEY,party_id TEXT,joined_at INT,settled_at INT);
 CREATE TABLE pet_input_activity(user_id TEXT PRIMARY KEY,home_id TEXT,epoch TEXT,seq BIGINT,typing INT,mouse INT,updated_at INT);');
 $db->exec('CREATE TABLE aquarium_profiles(user_id TEXT PRIMARY KEY,initialized INT DEFAULT 0,coins INT DEFAULT 0,scene_json TEXT,created_at TEXT,updated_at TEXT);
 CREATE TABLE aquarium_wallet_entries(user_id TEXT,operation_id TEXT,delta INT,balance INT,reason TEXT,item_id TEXT,created_at TEXT,PRIMARY KEY(user_id,operation_id));');
@@ -463,6 +464,38 @@ check($resetYuumi['me']['outfit']['cats'][0]['kuro']['faceShape']==='round','Ver
 $ignoredYuumi=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>6,'outfit'=>$yuumiOutfit]);
 check($ignoredYuumi['me']['outfit']['cats'][0]['kuro']['faceShape']==='round','Legacy clients cannot create an unsupported Yuumi contour');
 
+$classified=$yuumiOutfit;
+$classified['cats'][0]['plaza']['characterType']='animal';
+$classifiedState=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>8,'outfit'=>$classified]);
+check($classifiedState['capabilities']['kuro_character_type']===true &&
+    $classifiedState['me']['outfit']['cats'][0]['plaza']['characterType']==='animal','Version eight round-trips Plaza character type');
+$oldWriter=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>7,'outfit'=>$yuumiOutfit]);
+check($oldWriter['me']['outfit']['cats'][0]['plaza']['characterType']==='animal','Version seven preserves the stored character type');
+$invalidType=$classified;
+$invalidType['cats'][0]['plaza']['characterType']=['animal'];
+denied(fn()=>callPet('skinguest','profile',['revision'=>$revision,'appearance_version'=>8,'outfit'=>$invalidType]),400);
+$resetType=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>8,'outfit'=>$yuumiOutfit]);
+check(!isset($resetType['me']['outfit']['cats'][0]['plaza']['characterType']),'Version eight can remove the character type');
+
+$withAccessory=$classified;
+$withAccessory['desktop']=['renderMode'=>'3d','keyboardLayout'=>'87','mouseStyle'=>'critter','leftMouse'=>true];
+$withAccessory['cats'][0]['plaza']['customParts3D']=['head'=>['dataUrl'=>'data:image/png;base64,'.base64_encode(str_repeat('x',72000))]];
+$spare=$withAccessory['cats'][0]; $spare['id']='spare';
+$withAccessory['cats'][]=$spare;
+$largeState=callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>9,'outfit'=>$withAccessory]);
+check($largeState['capabilities']['outfit_desktop_v1'] && count($largeState['me']['outfit']['cats'])===2,'Extended profile stores the full wardrobe above the legacy TEXT limit');
+$guestView=array_column(callPet('skinhost','state')['visit_roster'],null,'user_id')['skinguest'];
+check($guestView['outfit']['desktop']===$withAccessory['desktop'] && count($guestView['outfit']['cats'])===1 &&
+    $guestView['outfit']['cats'][0]['plaza']===$withAccessory['cats'][0]['plaza'],'Active visit receives equipped accessories and desktop style without the spare outfit');
+$renamed=callPet('skinguest','profile',['revision'=>$revision,'appearance_version'=>9,'name'=>'Renamed guest']);
+check($renamed['me']['revision']===$revision && $renamed['me']['outfit']===$largeState['me']['outfit'],'Renaming preserves a large saved outfit');
+$withAccessory['cats'][0]['plaza']['customParts3D']['head']['dataUrl'].='abcd';
+$withAccessory['desktop']['keyboardLayout']='104';
+callPet('skinguest','profile',['revision'=>$revision++,'appearance_version'=>9,'outfit'=>$withAccessory]);
+$liveGuest=array_column(callPet('skinhost','state')['visit_roster'],null,'user_id')['skinguest'];
+check($liveGuest['outfit']['desktop']['keyboardLayout']==='104' &&
+    $liveGuest['outfit']['cats'][0]['plaza']===$withAccessory['cats'][0]['plaza'],'A guest can update their look during an active visit');
+
 // PixelFX purchases, independent equipment and live visit snapshots.
 foreach (['fxhost','fxguest'] as $id) {
     pets_query($db,'INSERT INTO auth_users(id,username) VALUES(?,?)',[$id,$id]); callPet($id,'state');
@@ -732,6 +765,43 @@ check(callPet('chestguest','state',[],$later+1)['desktop_pickups']['items']===[]
 $invite=auth_random_id();pets_query($db,'INSERT INTO pet_sessions(id,kind,sender,recipient,status,expires_at,duration_seconds,started_at) VALUES(?,?,?,?,?,?,?,?)',[$invite,'visit','chestguest','chesthost','invited',$later+100,600,0]);
 callPet('chestguest','session_end',['session'=>$invite],$later+2);
 check(callPet('chestguest','state',[],$later+2)['desktop_pickups']['items']===[],'Cancelled invitations grant no chest');
+// Gathering parties render the same roster on every member's desktop and settle care by the minute.
+foreach (['party_a','party_b','party_c','party_d','party_e'] as $user) {
+    pets_query($db,'INSERT INTO auth_users(id,username) VALUES(?,?)',[$user,$user]);
+}
+$partyTime=$later+20000;
+foreach (['party_a','party_b','party_c','party_d','party_e'] as $user) callPet($user,'state',[],$partyTime);
+$started=callPet('party_a','party_join',['target'=>'party_b'],$partyTime);
+$room=$started['party']['id'];
+check($room!=='' && count($started['party']['members'])===2 && $started['party']['members'][0]['user_id']!==$started['party']['members'][1]['user_id'],'Either participant starts a shared party room without invitation acceptance');
+$both=callPet('party_b','state',[],$partyTime);
+check($both['party']['id']===$room && count($both['party']['members'])===2,'Both desktops receive the same party roster');
+callPet('party_b','state',[],$partyTime+180);
+callPet('party_c','party_join',['target'=>'party_b'],$partyTime+180);
+$three=callPet('party_a','state',[],$partyTime+180);
+check(count($three['party']['members'])===3 && count(callPet('party_c','state',[],$partyTime+180)['party']['members'])===3,'A third cat joins an existing gathering and all participants see three cats');
+$careA=$three['me']['care'];
+check($careA['hunger']===57 && $careA['mood']===73,'Party settles one hunger per minute and raises mood one per minute');
+callPet('party_a','party_leave',['party'=>$room],$partyTime+900);
+$leftA=callPet('party_a','state',[],$partyTime+900);
+check($leftA['party']===null && count($leftA['desktop_pickups']['items'])===1,'Leaving after fifteen minutes grants a return chest');
+$stillTogether=callPet('party_b','state',[],$partyTime+900);
+check(count($stillTogether['party']['members'])===2,'One participant leaving does not end a larger gathering');
+callPet('party_b','party_leave',['party'=>$room],$partyTime+900);
+$last=callPet('party_c','state',[],$partyTime+900);
+check($last['party']===null && count($last['desktop_pickups']['items'])===0,'Last remaining member auto-returns and a sub-fifteen-minute guest earns no chest');
+foreach (['party_d','party_e'] as $user) callPet($user,'state',[],$partyTime+2000);
+pets_query($db,'UPDATE pet_care SET hunger=2,mood=50 WHERE user_id=?',['party_d']);
+pets_query($db,'UPDATE pet_care SET hunger=10,mood=50 WHERE user_id=?',['party_e']);
+$hungry=callPet('party_d','party_join',['target'=>'party_e'],$partyTime+2000);
+$hungryRoom=$hungry['party']['id'];
+$homeD=callPet('party_d','state',[],$partyTime+2120);
+$homeE=callPet('party_e','state',[],$partyTime+2120);
+check($homeD['party']===null && $homeE['party']===null,'Exhausted cat returns home and dissolves a room when only one member remains');
+check($homeD['me']['care']['hunger']===0 && $homeD['me']['care']['mood']===52,'Party auto-return settles the final hunger and mood ticks');
+check(pets_query($db,"SELECT COUNT(*) FROM pet_events WHERE sender='party_d' AND kind='party_hungry'")->fetchColumn()==1,'Automatic hunger return has a distinct event');
+check(pets_query($db,'SELECT COUNT(*) FROM pet_desktop_pickups WHERE user_id IN (?,?) AND kind=\'chest-open\' AND spawned_at BETWEEN ? AND ?', ['party_d','party_e',$partyTime+2000,$partyTime+2120])->fetchColumn()==0,'An early hunger return earns no fifteen-minute chest');
+
 // Occupied desktop queues chests instead of replacing existing treasure.
 foreach(range(0,11) as $slot)pets_query($db,'INSERT INTO pet_desktop_pickups(id,user_id,kind,slot,spawned_at,expires_at) VALUES(?,?,?,?,?,?)',[auth_random_id(),'chestguest','coin-spin',$slot,$later+3,$later+10803]);
 callPet('chesthost','state',[],$later+3);$visit=callPet('chestguest','visit',['target'=>'chesthost'],$later+3);

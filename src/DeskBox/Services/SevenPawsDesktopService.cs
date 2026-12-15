@@ -1,6 +1,8 @@
 ﻿using System.Diagnostics;
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Encodings.Web;
 using System.Security.Cryptography;
 using DeskBox.Contracts;
 using DeskBox.Core.Persistence;
@@ -10,6 +12,9 @@ namespace DeskBox.Services;
 
 internal sealed partial class SevenPawsDesktopService : IDisposable
 {
+    private const int ExtendedOutfitBytes = 8 * 1024 * 1024;
+    private const int ExtendedPlazaBytes = 4 * 1024 * 1024;
+    private static readonly string[] DesktopStyleKeys = ["renderMode", "keyboardLayout", "mouseStyle", "leftMouse"];
     private static readonly TimeSpan SocialSnapshotLifetime = TimeSpan.FromSeconds(20);
     internal event Action<CancellationToken>? SettingsRequested;
     private Process? _process;
@@ -28,6 +33,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     }
     internal string DataRoot { get; private set; } = Path.Combine(DeskBoxDataPathService.Current.RootPath, "seven-paws", "desktop");
     internal bool IsRunning => _process is { HasExited: false };
+    internal uint? DesktopProcessId => IsRunning ? (uint?)_process?.Id : null;
 
     internal async Task OpenAsync()
     {
@@ -211,10 +217,22 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         int ticks = 10;
         string? resultId = null;
         string? resultMessage = null;
+        var fishFeedingResults = new JsonObject();
+        void RecordResult(JsonObject command, string id, string outcome)
+        {
+            resultId = id;
+            resultMessage = outcome;
+            if (command["action"]?.GetValue<string>() != "feed_fish" || id.Length != 32) return;
+            fishFeedingResults.Remove(id);
+            fishFeedingResults[id] = outcome;
+            if (fishFeedingResults.Count > 32) fishFeedingResults.Remove(fishFeedingResults.First().Key);
+        }
         var effectApplications = new JsonObject();
         string directorySearch = "";
         string cachePath = Path.Combine(root, "cloud-baseline.json");
+        string pendingOutfitPath = Path.Combine(root, "cloud-outfit-pending.json");
         JsonObject? baseline = ReadObject(cachePath);
+        string? pendingOutfitHash = ReadObject(pendingOutfitPath)?["hash"]?.GetValue<string>();
         while (!token.IsCancellationRequested)
         {
             try
@@ -245,28 +263,60 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                     string localHash = OutfitHash(local);
                     int remoteRevision = me["revision"]!.GetValue<int>();
                     int knownRevision = baseline?["revision"]?.GetValue<int>() ?? -1;
-                    bool dirty = baseline is not null && baseline["hash"]?.GetValue<string>() != localHash;
+                    var cloudOutfit = me["outfit"]!.AsObject();
+                    int version = AppearanceVersion(snapshot);
+                    JsonObject uploadOutfit = OutfitForVersion(local, version);
+                    bool dirty = baseline is not null && baseline["hash"]?.GetValue<string>() != OutfitHash(uploadOutfit);
                     bool blocked = !CanSyncOutfit(local, snapshot);
-                    if (blocked) message = "外观已保存在本机；当前配置超过云端容量，或服务器尚未支持此类型。";
-                    else if ((baseline is null && remoteRevision == 0) || (dirty && knownRevision == remoteRevision))
+                    bool upload = !blocked && ShouldUploadOutfit(local, cloudOutfit, baseline, pendingOutfitHash, remoteRevision, version);
+                    if (blocked)
                     {
-                        snapshot = await RequestAsync(new JsonObject { ["action"] = "profile", ["appearance_version"] = AppearanceVersion(snapshot), ["operation_id"] = Guid.NewGuid().ToString("N"), ["revision"] = remoteRevision, ["outfit"] = local.DeepClone(), ["name"] = me["name"]!.DeepClone() }, account, token);
-                        snapshotReceived = DateTime.UtcNow;
-                        me = snapshot["me"]!.AsObject();
-                        // A local edit during the request must remain dirty for the next upload.
-                        baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = localHash };
+                        if (pendingOutfitHash != localHash)
+                        {
+                            AtomicWrite(pendingOutfitPath, new JsonObject { ["hash"] = localHash }.ToJsonString());
+                            pendingOutfitHash = localHash;
+                        }
+                        message = "外观已保存在本机，等待服务器支持或缩小装扮素材后自动同步。";
+                    }
+                    else if (upload)
+                    {
+                        try
+                        {
+                            if (version >= 9 && remoteRevision > 0 && knownRevision != remoteRevision)
+                            {
+                                string backupPath = Path.Combine(root, $"outfit-cloud-before-upload-{remoteRevision}.json");
+                                if (!File.Exists(backupPath)) AtomicWrite(backupPath, cloudOutfit.ToJsonString());
+                            }
+                            snapshot = await RequestAsync(new JsonObject { ["action"] = "profile", ["appearance_version"] = version, ["operation_id"] = Guid.NewGuid().ToString("N"), ["revision"] = remoteRevision, ["outfit"] = uploadOutfit }, account, token);
+                            snapshotReceived = DateTime.UtcNow;
+                            me = snapshot["me"]!.AsObject();
+                            // A local edit during the request must remain dirty for the next upload.
+                            baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = OutfitHash(uploadOutfit) };
+                        }
+                        catch (PetSocialException error)
+                        {
+                            message = $"外观已保存在本机，同步待重试：{error.Message}";
+                        }
                     }
                     else if (knownRevision != remoteRevision)
                     {
                         token.ThrowIfCancellationRequested();
                         if (_auth.CurrentUser?.Id != account) throw new OperationCanceledException(token);
-                        if (TryApplyOutfit(root, me["outfit"]!.AsObject(), localHash, dirty))
+                        if (TryApplyOutfit(root, cloudOutfit, localHash, dirty))
                         {
-                            baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = OutfitHash(me["outfit"]!.AsObject()) };
+                            baseline = new JsonObject { ["revision"] = me["revision"]!.DeepClone(), ["hash"] = OutfitHash(OutfitForVersion(ReadOutfit(root), version)) };
                             if (dirty) message = "另一台设备已更新外观；已同步云端版本，本机修改已保留备份。";
                         }
                     }
-                    if (baseline is not null && !blocked) AtomicWrite(cachePath, baseline.ToJsonString());
+                    if (baseline is not null && !blocked)
+                    {
+                        AtomicWrite(cachePath, baseline.ToJsonString());
+                        if (pendingOutfitHash is not null && baseline["hash"]?.GetValue<string>() == localHash)
+                        {
+                            SevenPawsFileStore.DeleteCommand(pendingOutfitPath);
+                            pendingOutfitHash = null;
+                        }
+                    }
                     foreach (string path in commands)
                     {
                         token.ThrowIfCancellationRequested();
@@ -275,26 +325,26 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         string id = command["operation_id"]?.GetValue<string>() ?? "";
                         if (DateTime.UtcNow - File.GetCreationTimeUtc(path) > TimeSpan.FromMinutes(2))
                         {
-                            resultId = id; resultMessage = "操作已过期，请刷新后重试。"; SevenPawsFileStore.DeleteCommand(path); continue;
+                            RecordResult(command, id, "操作已过期，请刷新后重试。");
+                            SevenPawsFileStore.DeleteCommand(path);
+                            continue;
                         }
                         try
                         {
                             if (command["action"]?.GetValue<string>() == "browse") directorySearch = command["search"]?.GetValue<string>() ?? "";
                             if (command["action"]?.GetValue<string>() == "water_nudge") command["owner"] = account;
                             if (command["search"] is null) command["search"] = directorySearch;
-                            JsonObject? submitted = null;
                             if (command["action"]?.GetValue<string>() == "profile")
                             {
-                                submitted = command["outfit"]?.DeepClone().AsObject() ?? ReadOutfit(root);
-                                bool canUpload = CanSyncOutfit(submitted, snapshot);
-                                command["outfit"] = canUpload ? submitted.DeepClone() : snapshot!["me"]!["outfit"]!.DeepClone();
-                                command["appearance_version"] = AppearanceVersion(snapshot);
-                                if (!canUpload) submitted = null;
+                                int commandVersion = AppearanceVersion(snapshot);
+                                command["appearance_version"] = commandVersion;
+                                if (commandVersion >= 9) command.Remove("outfit");
+                                else command["outfit"] = snapshot!["me"]!["outfit"]!.DeepClone();
                             }
                             AtomicWrite(path, command.ToJsonString());
                             snapshot = await RequestAsync(command, account, token);
                             snapshotReceived = DateTime.UtcNow;
-                            resultId = id; resultMessage = "操作成功";
+                            RecordResult(command, id, "操作成功");
                             if (command["action"]?.GetValue<string>() == "equip" &&
                                 command["slot"]?.GetValue<string>() == "effect" &&
                                 command["count"] is JsonValue count && count.TryGetValue<int>(out int quantity) &&
@@ -304,17 +354,12 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                                 if (quantity > 0) effectApplications[effect] = id;
                                 else effectApplications.Remove(effect);
                             }
-                            if (submitted is not null)
-                            {
-                                var updated = snapshot["me"]!.AsObject();
-                                baseline = new JsonObject { ["revision"] = updated["revision"]!.DeepClone(), ["hash"] = OutfitHash(submitted) };
-                                AtomicWrite(cachePath, baseline.ToJsonString());
-                            }
                             SevenPawsFileStore.DeleteCommand(path);
                         }
                         catch (PetSocialException error)
                         {
-                            resultId = id; resultMessage = error.Message; SevenPawsFileStore.DeleteCommand(path);
+                            RecordResult(command, id, error.Message);
+                            SevenPawsFileStore.DeleteCommand(path);
                         }
                     }
                     message = string.IsNullOrEmpty(message) ? "已同步" : message;
@@ -341,6 +386,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             // A locked local status file must not stop the worker or replay completed actions.
             if (pendingPublication is not null && DateTime.UtcNow - publicationReceived >= SocialSnapshotLifetime)
                 pendingPublication = null;
+            if (pendingPublication is not null && fishFeedingResults.Count > 0)
+                pendingPublication["fish_feeding_results"] = fishFeedingResults.DeepClone();
             if (pendingPublication is not null && !token.IsCancellationRequested && _auth.CurrentUser?.Id == account &&
                 TryPublishSocialSnapshot(snapshotPath, pendingPublication, ref publishBlocked))
                 pendingPublication = null;
@@ -364,6 +411,12 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
 
     internal static bool HasActiveVisit(JsonObject? snapshot, string account, double serverNow)
     {
+        if (snapshot?["me"]?["user_id"]?.GetValue<string>() == account &&
+            snapshot["party"]?["id"]?.GetValue<string>() is { Length: > 0 } &&
+            snapshot["party"]?["members"] is JsonArray members &&
+            members.OfType<JsonObject>().Any(member => member["user_id"]?.GetValue<string>() == account) &&
+            members.OfType<JsonObject>().Select(member => member["user_id"]?.GetValue<string>())
+                .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).Skip(1).Any()) return true;
         if (!double.IsFinite(serverNow) || snapshot?["me"]?["user_id"]?.GetValue<string>() != account || snapshot?["sessions"] is not JsonArray sessions) return false;
         return sessions.OfType<JsonObject>().Any(session => session["kind"]?.GetValue<string>() == "visit"
             && session["status"]?.GetValue<string>() == "active" && session["expires_at"]?.GetValue<double>() > serverNow
@@ -401,7 +454,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     private async Task<JsonObject> RequestAsync(JsonObject body, string account, CancellationToken token, string path = "../pets/social.php")
     {
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
-        using var response = await _api.SendAsync(HttpMethod.Post, path, Encoding.UTF8.GetBytes(body.ToJsonString()), null, token);
+        using var response = await _api.SendAsync(HttpMethod.Post, path, EncodeOutfitJson(body).WrittenSpan.ToArray(), null, token);
         string json = await response.Content.ReadAsStringAsync(token);
         token.ThrowIfCancellationRequested();
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
@@ -421,7 +474,12 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         JsonObject? settings = File.Exists(settingsPath) ? JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject() : null;
         string catsPath = Path.Combine(root, "cats.json");
         JsonArray cats = File.Exists(catsPath) ? JsonNode.Parse(File.ReadAllText(catsPath))!.AsArray() : [];
-        return new JsonObject { ["coat"] = settings?["coat"]?.GetValue<string>() ?? "tuxedo", ["cats"] = cats.DeepClone() };
+        var outfit = new JsonObject { ["coat"] = settings?["coat"]?.GetValue<string>() ?? "tuxedo", ["cats"] = cats.DeepClone() };
+        var desktop = new JsonObject();
+        foreach (string key in DesktopStyleKeys)
+            if (settings?[key] is JsonValue value) desktop[key] = value.DeepClone();
+        if (desktop.Count > 0) outfit["desktop"] = desktop;
+        return outfit;
         }
     }
 
@@ -432,12 +490,17 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         string settingsPath = Path.Combine(root, "settings.json");
         JsonObject settings = File.Exists(settingsPath) ? JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject() : new();
         settings["coat"] = outfit["coat"]!.DeepClone();
+        if (outfit["desktop"] is JsonObject desktop)
+            foreach (string key in DesktopStyleKeys)
+                if (desktop[key] is JsonValue value) settings[key] = value.DeepClone();
         AtomicWrite(Path.Combine(root, "cats.json"), outfit["cats"]!.ToJsonString());
         AtomicWrite(Path.Combine(root, "settings.json"), settings.ToJsonString());
         }
     }
 
     private static int AppearanceVersion(JsonObject? snapshot) =>
+        snapshot?["capabilities"]?["outfit_desktop_v1"]?.GetValue<bool>() == true ? 9 :
+        snapshot?["capabilities"]?["kuro_character_type"]?.GetValue<bool>() == true ? 8 :
         snapshot?["capabilities"]?["kuro_face_yuumi"]?.GetValue<bool>() == true ? 7 :
         snapshot?["capabilities"]?["kuro_plush_fur_config"]?.GetValue<bool>() == true ? 6 :
         snapshot?["capabilities"]?["kuro_plush_fur"]?.GetValue<bool>() == true ? 5 :
@@ -463,19 +526,53 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         return false;
                 }
                 if (cat?["plaza"] is not JsonObject plaza) continue;
+                if (version < 8 && plaza.ContainsKey("characterType")) return false;
                 bool hasParts = plaza.ContainsKey("customParts2D") || plaza.ContainsKey("customParts3D");
-                if (version < (hasParts ? 4 : 3) || Encoding.UTF8.GetByteCount(plaza.ToJsonString()) > 24 * 1024)
+                if (version < (hasParts ? 4 : 3) || EncodeOutfitJson(plaza).WrittenCount > (version >= 9 ? ExtendedPlazaBytes : 24 * 1024))
                     return false;
             }
-            if (cats.Any(cat => cat?["plaza"] is JsonObject) && Encoding.UTF8.GetByteCount(outfit.ToJsonString()) > 63000)
+            if (cats.Count > 16 || EncodeOutfitJson(OutfitForVersion(outfit, version)).WrittenCount > (version >= 9 ? ExtendedOutfitBytes : 63000))
                 return false;
         }
-        if (!HasKuroAppearance(outfit)) return true;
+        if (AppearanceVersion(snapshot) >= 9 || !HasKuroAppearance(outfit)) return true;
         JsonNode? capabilities = snapshot?["capabilities"];
         if (capabilities?["kuro_appearance_v1"]?.GetValue<bool>() != true) return false;
         return capabilities?["kuro_appearance_521"]?.GetValue<bool>() == true ||
             !outfit["cats"]!.AsArray().Any(cat => cat?["kuro"] is JsonObject kuro &&
                 (kuro.ContainsKey("character") || kuro.ContainsKey("eyeCatchlightStyle") || kuro.ContainsKey("tailStyle")));
+    }
+
+    private static ArrayBufferWriter<byte> EncodeOutfitJson(JsonNode value)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        value.WriteTo(writer);
+        writer.Flush();
+        return buffer;
+    }
+
+    private static JsonObject OutfitForVersion(JsonObject outfit, int version)
+    {
+        var result = outfit.DeepClone().AsObject();
+        if (version < 9) result.Remove("desktop");
+        return result;
+    }
+
+    internal static bool ShouldUploadOutfit(JsonObject local, JsonObject cloud, JsonObject? baseline,
+        string? pendingHash, int remoteRevision, int version)
+    {
+        string localHash = OutfitHash(OutfitForVersion(local, version));
+        if (localHash == OutfitHash(OutfitForVersion(cloud, version))) return false;
+        if (version >= 9 && pendingHash == localHash) return true;
+        if (baseline is not null && (version >= 9 || baseline["revision"]?.GetValue<int>() == remoteRevision))
+            return baseline["hash"]?.GetValue<string>() != localHash;
+
+        // Older clients never recorded a baseline when the server rejected Plaza assets.
+        // Recover those edits when there is only a default cloud outfit to replace.
+        return baseline is null && (remoteRevision == 0 ||
+            (version >= 9 && cloud["coat"]?.GetValue<string>() == "tuxedo" &&
+             cloud["cats"] is JsonArray { Count: 0 } && cloud["desktop"] is null &&
+             local["cats"] is JsonArray { Count: > 0 }));
     }
 
     internal static bool HasKuroAppearance(JsonObject outfit) => outfit["cats"] is JsonArray cats && cats.Any(cat => cat?["kuro"] is JsonObject);

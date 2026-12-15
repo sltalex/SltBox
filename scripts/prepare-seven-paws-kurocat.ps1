@@ -34,6 +34,14 @@ if (Test-Path -LiteralPath $snapshotSource -PathType Leaf) { Remove-Item -Litera
 & git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $capturePatch
 if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.3 capture patch could not be applied.' }
 
+$companionPatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.4-companion-box.patch'
+$lampSource = Join-Path $target 'src/nightLamp3d.ts'
+if (Test-Path -LiteralPath $lampSource -PathType Leaf) { Remove-Item -LiteralPath $lampSource }
+& git -C $repository apply --check --directory=modules/SevenPaws/vendor/kurocat $companionPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.4 companion patch does not match the adapted source.' }
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $companionPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.4 companion patch could not be applied.' }
+
 foreach ($file in @('LICENSE', 'NOTICE.md', 'BOX-UPSTREAM.json')) {
     Copy-Item -LiteralPath (Join-Path $repository "modules/SevenPaws/vendor/pixelfx/$file") -Destination (Join-Path $repository "src/DeskBox/Assets/SevenPaws/PixelFX-$file") -Force
 }

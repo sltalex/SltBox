@@ -110,7 +110,12 @@ export const waterHost = {
     try { return nextWaterReminder(signedIn ? loadCloudWaterLog() : readWaterLog(), Number(localStorage.getItem(waterReminderKey)) || 0, now); }
     catch { return null; }
   },
-  pet: { captureSnapshot },
+  pet: {
+    captureSnapshot,
+    async drink(entry: WaterEntry, met: boolean) {
+      if (native) await emitTo('main', 'water-desktop-drink', { id: entry.id, ml: entry.ml, met });
+    },
+  },
   image: {
     copyPng: (dataUrl: string) => exportAppearancePng(dataUrl, '', true),
     async savePng(dataUrl: string, filename: string) {

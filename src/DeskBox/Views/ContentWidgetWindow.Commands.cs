@@ -454,6 +454,16 @@ public sealed partial class ContentWidgetWindow
             beforeClick: flyout.Hide,
             widgetId: _config.Id));
 
+        if (_config.WidgetKind == WidgetKind.Aquarium)
+        {
+            var aquarium = new MenuFlyoutItem
+            {
+                Text = App.Current.LocalizationService.T("Aquarium.Settings.OpenDesktop"),
+                IsEnabled = App.Current.AquariumService.IsAvailable
+            };
+            aquarium.Click += (_, _) => App.Current.AquariumDesktopService?.Show();
+            flyout.Items.Add(aquarium);
+        }
         flyout.Items.Add(CreateAlwaysOnTopMenuItem());
 
         flyout.Items.Add(new MenuFlyoutSeparator());

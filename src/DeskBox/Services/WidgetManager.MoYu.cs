@@ -67,10 +67,30 @@ public sealed partial class WidgetManager
         WidgetPositioningService.CaptureAnchor(config, bounds, area);
     }
 
-    private async Task SetMoYuEnabledAsync(bool enabled, bool reveal)
+    private async Task SetMoYuEnabledAsync(bool enabled)
     {
-        await SetContentFeatureWidgetEnabledAsync(WidgetKind.MoYu, enabled, reveal);
+        if (enabled)
+        {
+            await CommitFeatureWidgetStateAsync(WidgetKind.MoYu, true);
+            await _settingsService.SaveAsync();
+        }
+        else
+        {
+            await SetContentFeatureWidgetEnabledAsync(WidgetKind.MoYu, false);
+        }
         await ApplyMoYuStateAsync(enabled);
+    }
+
+    internal async Task OpenMoYuGridAsync()
+    {
+        SemaphoreSlim gate = _featureWidgetUpdateLocks[WidgetKind.MoYu];
+        await gate.WaitAsync();
+        try
+        {
+            await CreateSingletonContentFeatureWidgetAsync(WidgetKind.MoYu);
+            await ApplyMoYuStateAsync(true);
+        }
+        finally { gate.Release(); }
     }
 
     internal async Task CloseMoYuGridAsync(string widgetId)

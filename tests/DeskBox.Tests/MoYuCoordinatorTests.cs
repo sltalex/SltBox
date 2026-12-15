@@ -10,6 +10,22 @@ namespace DeskBox.Tests;
 public sealed class MoYuCoordinatorTests
 {
     [Fact]
+    public async Task WallpaperDefaultsOnAndPreservesAnExplicitOffPreference()
+    {
+        using var root = new TestDirectory();
+        using (var pond = new MoYuCoordinator(new TestAuth(), new TestApi(), root.Path,
+                   CreatePond("seed"), canAccess: () => true))
+        {
+            Assert.True(pond.WallpaperEnabled);
+            await pond.SetWallpaperAsync(false);
+        }
+
+        using var reopened = new MoYuCoordinator(new TestAuth(), new TestApi(), root.Path,
+            CreatePond("seed"), canAccess: () => true);
+        Assert.False(reopened.WallpaperEnabled);
+    }
+
+    [Fact]
     public async Task DeniedAccountCannotSaveSyncOrStartWallpaperAndKeepsItsPond()
     {
         using var root = new TestDirectory();

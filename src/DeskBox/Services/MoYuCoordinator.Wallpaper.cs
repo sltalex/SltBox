@@ -12,7 +12,15 @@ internal sealed partial class MoYuCoordinator
     private readonly SemaphoreSlim _wallpaperGate = new(1);
     private WallpaperSession? _wallpaper;
     private bool _wallpaperPaused;
-    internal bool WallpaperEnabled { get { lock (_gate) return LocalSettings["wallpaperEnabled"]?.GetValue<bool>() == true; } }
+    internal bool WallpaperEnabled
+    {
+        get
+        {
+            lock (_gate)
+                return LocalSettings["wallpaperEnabled"] is not JsonValue value ||
+                    !value.TryGetValue<bool>(out bool enabled) || enabled;
+        }
+    }
 
     internal async Task SetWallpaperAsync(bool enabled)
     {

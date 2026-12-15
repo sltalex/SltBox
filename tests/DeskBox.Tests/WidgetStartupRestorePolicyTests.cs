@@ -6,6 +6,22 @@ namespace DeskBox.Tests;
 public sealed class WidgetStartupRestorePolicyTests
 {
     [Fact]
+    public void CloseMoYuGrids_PreventsStartupRestorationAndKeepsTheFeatureEnabled()
+    {
+        var pond = new WidgetConfig { Id = "pond", WidgetKind = WidgetKind.MoYu, IsVisible = true };
+        var todo = new WidgetConfig { Id = "todo", WidgetKind = WidgetKind.Todo, IsVisible = true };
+        var settings = new AppSettings { Widgets = [pond, todo] };
+        FeatureWidgetSettings.SetEnabled(settings, WidgetKind.MoYu, true);
+
+        Assert.True(WidgetStartupRestorePolicy.CloseMoYuGrids(settings, _ => false));
+        Assert.True(pond.IsDisabled);
+        Assert.False(pond.IsVisible);
+        Assert.True(FeatureWidgetSettings.IsEnabled(settings, WidgetKind.MoYu));
+        Assert.Same(todo, Assert.Single(WidgetStartupRestorePolicy.SelectEnabledWidgets(settings, _ => false)));
+        Assert.False(WidgetStartupRestorePolicy.CloseMoYuGrids(settings, _ => false));
+    }
+
+    [Fact]
     public void SelectEnabledWidgets_IncludesPreviouslyHiddenWidgets()
     {
         var hidden = new WidgetConfig

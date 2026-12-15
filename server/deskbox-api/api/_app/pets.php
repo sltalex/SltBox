@@ -3,8 +3,11 @@ declare(strict_types=1);
 if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 require_once __DIR__ . '/pet_care.php';
 require_once __DIR__ . '/pet_water.php';
+require_once __DIR__ . '/pet_parties.php';
 
 const PET_VISIT_CAPACITY = 5;
+const PET_OUTFIT_BYTES = 8 * 1024 * 1024;
+const PET_PLAZA_BYTES = 4 * 1024 * 1024;
 
 function pets_query(PDO $db, string $sql, array $args = []): PDOStatement {
     $stmt = $db->prepare($sql); $stmt->execute($args); return $stmt;
@@ -21,8 +24,12 @@ function pets_profile(PDO $db, string $id): array {
         [$id, strtoupper(bin2hex(random_bytes(5))), mb_substr((string)$name . '的小猫', 0, 40), '{"coat":"tuxedo","cats":[]}']);
     return pets_profile($db, $id);
 }
-function pets_public(array $row): array {
-    return ['user_id'=>$row['user_id'], 'name'=>$row['name'], 'outfit'=>json_decode($row['outfit_json'], true),
+function pets_public(array $row, bool $selectedOnly = false): array {
+    $outfit=json_decode($row['outfit_json'],true,512,JSON_THROW_ON_ERROR);
+    if ($selectedOnly) {
+        $outfit['cats']=array_values(array_filter($outfit['cats'],static fn(array $cat): bool => $cat['id']===$outfit['coat']));
+    }
+    return ['user_id'=>$row['user_id'], 'name'=>$row['name'], 'outfit'=>$outfit,
         'revision'=>(int)$row['revision']];
 }
 function pets_pair(string $a, string $b): string {
@@ -65,7 +72,7 @@ function pets_kuro(mixed $raw): array {
     }
     return $clean;
 }
-function pets_outfit(mixed $raw): array {
+function pets_outfit(mixed $raw, bool $extended = false): array {
     $o = is_object($raw) ? get_object_vars($raw) : $raw;
     if (!is_array($o) || !is_string($o['coat'] ?? null) || !preg_match('/\A[a-z0-9_-]{1,48}\z/', $o['coat'])) pets_error('猫咪外观无效。');
     $cats = $o['cats'] ?? [];
@@ -101,15 +108,32 @@ function pets_outfit(mixed $raw): array {
         if (isset($c['plaza'])) {
             $plaza=is_object($c['plaza'])?get_object_vars($c['plaza']):$c['plaza'];
             if (!is_array($plaza) || array_is_list($plaza) ||
-                array_diff(array_keys($plaza), ['sprite2d','procedural3d','glb3d','accessories','fur','customParts2D','customParts3D']) ||
-                strlen(json_encode($plaza,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))>24576) pets_error('广场外观数据无效或过大。');
+                array_diff(array_keys($plaza), ['sprite2d','procedural3d','glb3d','accessories','fur','customParts2D','customParts3D','characterType']) ||
+                strlen(json_encode($plaza,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))>($extended?PET_PLAZA_BYTES:24576)) pets_error('广场外观数据无效或过大。');
+            if (array_key_exists('characterType',$plaza) &&
+                !in_array($plaza['characterType'],['cat','animal','anime','mascot','meme'],true)) pets_error('广场角色分类无效。');
             $item['plaza']=$plaza;
         }
         $clean[]=$item;
     }
     $builtins=['tuxedo','orange','tabby','calico','siamese','black','white','blue','gray-white','orange-white','tortie','cream','silver'];
     if (!in_array($o['coat'],$builtins,true) && !in_array($o['coat'],$ids,true)) pets_error('找不到选中的猫咪。');
-    return ['coat'=>$o['coat'],'cats'=>$clean];
+    $outfit=['coat'=>$o['coat'],'cats'=>$clean];
+    if ($extended && array_key_exists('desktop',$o)) {
+        $desktop=(array)$o['desktop'];
+        foreach ($desktop as $key=>$value) {
+            $valid=match($key) {
+                'renderMode'=>in_array($value,['2d','3d'],true),
+                'keyboardLayout'=>in_array($value,['65','87','98','104'],true),
+                'mouseStyle'=>in_array($value,['classic','critter'],true),
+                'leftMouse'=>is_bool($value),
+                default=>false
+            };
+            if (!$valid) pets_error('猫咪桌面样式无效。');
+        }
+        if ($desktop) $outfit['desktop']=$desktop;
+    }
+    return $outfit;
 }
 function pets_expire(PDO $db, int $now): void {
     $rows=pets_query($db,"SELECT * FROM pet_sessions WHERE status IN ('invited','active') AND expires_at<=?",[$now])->fetchAll(PDO::FETCH_ASSOC);
@@ -142,7 +166,8 @@ function pets_input_activity(PDO $db, string $id, mixed $activity, int $now): vo
         || !is_int($activity['seq']??null) || $activity['seq']<0 || $activity['seq']>9007199254740991
         || !is_int($activity['typing']??null) || $activity['typing']<0 || $activity['typing']>8
         || !is_int($activity['mouse']??null) || $activity['mouse']<0 || $activity['mouse']>4) pets_error('动作信号无效。');
-    $members=pets_visit_members($db,$id,$now);
+    $party=pet_party_member($db,$id);
+    $members=$party ? array_column(pet_party_rows($db,$party['party_id']),'user_id') : pets_visit_members($db,$id,$now);
     if (!$members) return;
     $previous=pets_query($db,'SELECT epoch,seq FROM pet_input_activity WHERE user_id=?',[$id])->fetch(PDO::FETCH_ASSOC);
     if ($previous && $previous['epoch']===$activity['epoch'] && (int)$previous['seq']>=$activity['seq']) return;
@@ -155,8 +180,12 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
     $pickups=pet_pickups_state($db,$id,$myCare,$now);
     $search=mb_substr(trim($search),0,80);
     $pattern='%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%';
-    $rows=pets_query($db,"SELECT p.*,u.username FROM pet_profiles p JOIN auth_users u ON u.id=p.user_id WHERE p.user_id<>? AND u.status='active' AND (?='' OR p.name LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.friend_code=?) ORDER BY p.name,p.user_id LIMIT 51",[$id,$search,$pattern,$pattern,strtoupper($search)])->fetchAll(PDO::FETCH_ASSOC);
-    $online=[]; $busy=[]; $incoming=[]; $visiting=[];
+    $rows=pets_query($db,"SELECT p.user_id,p.name,p.revision,u.username FROM pet_profiles p JOIN auth_users u ON u.id=p.user_id WHERE p.user_id<>? AND u.status='active' AND (?='' OR p.name LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.friend_code=?) ORDER BY p.name,p.user_id LIMIT 51",[$id,$search,$pattern,$pattern,strtoupper($search)])->fetchAll(PDO::FETCH_ASSOC);
+    $online=[]; $busy=[]; $incoming=[]; $visiting=[]; $parties=[]; $partyCounts=[];
+    foreach (pets_query($db,'SELECT user_id,party_id FROM pet_party_members')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $parties[$row['user_id']]=$row['party_id'];
+        $partyCounts[$row['party_id']]=($partyCounts[$row['party_id']]??0)+1;
+    }
     foreach(pets_query($db,'SELECT user_id FROM pet_presence WHERE last_seen_at>=?',[$now-30])->fetchAll(PDO::FETCH_ASSOC) as $r) $online[$r['user_id']]=true;
     foreach(pets_query($db,"SELECT kind,sender,recipient FROM pet_sessions WHERE status='active' AND expires_at>?",[$now])->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $busy[$r['sender']]=true; $busy[$r['recipient']]=true;
@@ -164,20 +193,23 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
     }
     foreach (array_slice($rows,0,50) as $row) {
         $care=pets_query($db,'SELECT * FROM pet_care WHERE user_id=?',[$row['user_id']])->fetch(PDO::FETCH_ASSOC);
-        $directory[]=pets_public($row)+['username'=>$row['username'],'status'=>'accepted','incoming'=>false,
+        $directory[]=['user_id'=>$row['user_id'],'name'=>$row['name'],'revision'=>(int)$row['revision'],'username'=>$row['username'],'status'=>'accepted','incoming'=>false,
             'presence'=>isset($online[$row['user_id']])?(isset($busy[$row['user_id']])?'busy':'online'):'offline',
-            'care'=>$care?pet_care_view($care):null,'incoming_visitors'=>$incoming[$row['user_id']]??0,'visiting'=>isset($visiting[$row['user_id']])];
+            'care'=>$care?pet_care_view($care):null,'incoming_visitors'=>$incoming[$row['user_id']]??0,'visiting'=>isset($visiting[$row['user_id']]),
+            'party_id'=>$parties[$row['user_id']]??null,'party_size'=>$partyCounts[$parties[$row['user_id']]??'']??0];
     }
     $sessions=pets_query($db,"SELECT * FROM pet_sessions WHERE (sender=? OR recipient=?) AND status IN ('invited','active') ORDER BY expires_at",[$id,$id])->fetchAll(PDO::FETCH_ASSOC);
     foreach ($sessions as &$s) {
-        $other=$s['sender']===$id?$s['recipient']:$s['sender']; $s['other']=pets_public(pets_profile($db,$other));
+        $other=$s['sender']===$id?$s['recipient']:$s['sender']; $s['other']=pets_public(pets_profile($db,$other),true);
         $s['other']['care']=pet_care_view(pet_care_ensure($db,$other,$now));
         foreach (['expires_at','duration_seconds','started_at'] as $key) $s[$key]=(int)$s[$key];
     } unset($s);
     $events=pets_query($db,'SELECT e.*,p.name AS sender_name,q.name AS recipient_name FROM pet_events e LEFT JOIN pet_profiles p ON p.user_id=e.sender LEFT JOIN pet_profiles q ON q.user_id=e.recipient WHERE (e.sender=? OR e.recipient=?) AND e.created_at>=? ORDER BY e.created_at DESC,e.id DESC LIMIT 30',[$id,$id,$now-604800])->fetchAll(PDO::FETCH_ASSOC);
-    $members=pets_visit_members($db,$id,$now); $roster=[]; $activity=[];
+    $party=pet_party_member($db,$id);
+    $members=$party ? array_column(pet_party_rows($db,$party['party_id']),'user_id') : pets_visit_members($db,$id,$now);
+    $roster=[]; $activity=[];
     foreach ($members as $member) {
-        $roster[]=pets_public(pets_profile($db,$member))+['care'=>pet_care_view(pet_care_ensure($db,$member,$now))];
+        $roster[]=pets_public(pets_profile($db,$member),true)+['care'=>pet_care_view(pet_care_ensure($db,$member,$now))];
         $signal=pets_query($db,'SELECT user_id,epoch,seq,typing,mouse,updated_at FROM pet_input_activity WHERE user_id=? AND home_id=? AND updated_at>=? AND updated_at<=?',[$member,$members[0],$now-5,$now])->fetch(PDO::FETCH_ASSOC);
         if ($signal) { foreach (['seq','typing','mouse','updated_at'] as $field) $signal[$field]=(int)$signal[$field]; $activity[]=$signal; }
     }
@@ -185,7 +217,9 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
         'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
         'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,'water_nudges_available'=>pet_water_available($db),
-        'visit_roster'=>$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'kuro_appearance_521'=>true,'kuro_plaza'=>true,'kuro_plaza_parts'=>true,'kuro_plush_fur'=>true,'kuro_plush_fur_config'=>true,'kuro_face_yuumi'=>true,'desktop_pickups'=>true]];
+        'party'=>$party ? ['id'=>$party['party_id'],'joined_at'=>(int)$party['joined_at'],'members'=>$roster] : null,
+        'party_capacity'=>PET_PARTY_CAPACITY,
+        'visit_roster'=>$party?[]:$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['party'=>true,'feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'kuro_appearance_521'=>true,'kuro_plaza'=>true,'kuro_plaza_parts'=>true,'kuro_plush_fur'=>true,'kuro_plush_fur_config'=>true,'kuro_face_yuumi'=>true,'kuro_character_type'=>true,'outfit_desktop_v1'=>true,'desktop_pickups'=>true]];
 }
 function pets_request(PDO $db, string $id, array $body, int $now): array {
     $op=(string)($body['action']??'state');
@@ -193,6 +227,7 @@ function pets_request(PDO $db, string $id, array $body, int $now): array {
     try {
         pets_query($db,'SELECT id FROM pet_social_lock WHERE id=1' . ($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite'?'':' FOR UPDATE'))->fetchColumn();
         pets_profile($db,$id); pet_presence_touch($db,$id,$now); pets_expire($db,$now);
+        pet_party_tick($db,$id,$now);
         if (!in_array($op,['state','browse'],true)) {
             $key=$body['operation_id']??'';
             if (!is_string($key) || !preg_match('/\A[a-zA-Z0-9-]{16,64}\z/',$key)) pets_error('操作编号无效。');
@@ -213,19 +248,30 @@ function pets_request(PDO $db, string $id, array $body, int $now): array {
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
 }
 function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
+    if ($op==='party_leave') { pet_party_leave($db,$id,(string)($b['party']??''),$now); return; }
     if ($op==='collect_pickup') { pet_collect_pickup($db,$id,$b,$now); return; }
     if (pet_care_action($db,$id,$op,$b,$now)) return;
     if ($op==='profile') {
         $me=pets_profile($db,$id);
         if (!is_int($b['revision']??null) || (int)$me['revision']!==$b['revision']) throw new ApiError('pet_revision_conflict','外观已在另一台设备更新，请先同步。',409);
         $name=trim((string)($b['name']??$me['name'])); if ($name==='' || mb_strlen($name)>40) pets_error('猫咪名字需要 1–40 个字。');
-        $outfit=pets_outfit($b['outfit']??null);
         $appearanceVersion=$b['appearance_version']??0;
-        if ($appearanceVersion!==7) {
-            $previous=json_decode($me['outfit_json'],true,512,JSON_THROW_ON_ERROR);
+        $previous=json_decode($me['outfit_json'],true,512,JSON_THROW_ON_ERROR);
+        if (!array_key_exists('outfit',$b) && $appearanceVersion===9) {
+            pets_query($db,'UPDATE pet_profiles SET name=? WHERE user_id=?',[$name,$id]); return;
+        }
+        $outfit=pets_outfit($b['outfit']??null,$appearanceVersion===9);
+        if ($appearanceVersion!==9 && isset($previous['desktop'])) $outfit['desktop']=$previous['desktop'];
+        if (!in_array($appearanceVersion,[8,9],true)) {
             $previousCats=array_column($previous['cats']??[],null,'id');
             foreach ($outfit['cats'] as &$cat) {
                 $previousCat=$previousCats[$cat['id']]??[];
+                if (isset($cat['plaza'])) {
+                    unset($cat['plaza']['characterType']);
+                    if (isset($previousCat['plaza']['characterType'])) $cat['plaza']['characterType']=$previousCat['plaza']['characterType'];
+                    if (!$cat['plaza']) unset($cat['plaza']);
+                }
+                if ($appearanceVersion===7) continue;
                 $old=$previousCat['kuro']??null;
                 if (!in_array($appearanceVersion,[1,2,3,4,5,6],true) && $old && !isset($cat['kuro'])) $cat['kuro']=$old;
                 if (($old['faceShape']??null)==='yuumi') {
@@ -271,7 +317,7 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
             unset($cat);
         }
         $outfitJson=json_encode($outfit,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
-        if (strlen($outfitJson)>64000) pets_error('云端外观容量不足。',413);
+        if (strlen($outfitJson)>($appearanceVersion===9?PET_OUTFIT_BYTES:64000)) pets_error('云端外观容量不足。',413);
         pets_query($db,'UPDATE pet_profiles SET name=?,outfit_json=?,revision=revision+1 WHERE user_id=?',[$name,$outfitJson,$id]); return;
     }
     if ($op==='daily') {
@@ -307,6 +353,7 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
     if ($id===$target) pets_error('请选择另一只猫咪。');
     $targetExists=pets_query($db,"SELECT p.user_id FROM pet_profiles p JOIN auth_users u ON u.id=p.user_id WHERE p.user_id=? AND u.status='active'",[$target])->fetchColumn();
     if ($targetExists===false) pets_error('这只猫咪暂不可用。',404);
+    if ($op==='party_join') { pet_party_join($db,$id,$target,$now); return; }
     if ($op==='water_nudge') {
         if (($b['owner'] ?? null) !== $id) pets_error('Box 账号已变化，请重新发送。',403);
         pet_water_send_nudge($db,$id,$target,$now); return;
@@ -318,6 +365,7 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
         pets_query($db,'INSERT INTO pet_events VALUES(?,?,?,?,?)',[auth_random_id(),$id,$target,'gift',$now]); return;
     }
     if (in_array($op,['visit','focus'],true)) {
+        if ($op==='visit' && (pet_party_member($db,$id) || pet_party_member($db,$target))) pets_error('有小猫正在聚会，请先回家。',409);
         $seen=pets_query($db,'SELECT last_seen_at FROM pet_presence WHERE user_id=?',[$target])->fetchColumn();
         if ($seen===false || (int)$seen<$now-30) pets_error('对方的小猫还没上线，暂时不能串门或一起专注，可以先送鱼干。',409);
         pets_assert_session_available($db,$op,$id,$target,$now);
@@ -328,7 +376,9 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
     }
     if (in_array($op,['wave','highfive'],true)) {
         $active=pets_query($db,"SELECT COUNT(*) FROM pet_sessions WHERE status='active' AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))",[$id,$target,$target,$id])->fetchColumn();
-        if (!(int)$active) pets_error('串门或双人专注时才能使用共同动作。');
+        $party=pet_party_member($db,$id);
+        if (!(int)$active && (!$party || (pet_party_member($db,$target)['party_id']??null) !== $party['party_id']))
+            pets_error('聚会或双人专注时才能使用共同动作。');
         $recent=pets_query($db,"SELECT COUNT(*) FROM pet_events WHERE sender=? AND kind IN ('wave','highfive') AND created_at>?",[$id,$now-3])->fetchColumn();
         if ((int)$recent>0) pets_error('小猫正在做动作，稍等一下。',429);
         pets_query($db,'INSERT INTO pet_events VALUES(?,?,?,?,?)',[auth_random_id(),$id,$target,$op,$now]); return;

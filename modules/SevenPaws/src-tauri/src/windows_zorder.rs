@@ -17,8 +17,9 @@ use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PR
 #[cfg(not(debug_assertions))]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
-    IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+    EnumWindows, FindWindowExW, GetClassNameW, GetForegroundWindow, GetShellWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_HWNDPARENT, GWL_EXSTYLE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
@@ -56,6 +57,55 @@ fn hide_hwnd_from_taskbar(hwnd: HWND) {
 pub fn hide_from_taskbar(window: &WebviewWindow) {
     if let Ok(handle) = window.hwnd() {
         hide_hwnd_from_taskbar(handle.0 as HWND);
+    }
+}
+
+fn desktop_icon_view() -> HWND {
+    struct Search {
+        shell_pid: u32,
+        view: HWND,
+    }
+
+    unsafe extern "system" fn find_view(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = &mut *(lparam as *mut Search);
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != search.shell_pid {
+            return 1;
+        }
+        let class: Vec<u16> = "SHELLDLL_DefView\0".encode_utf16().collect();
+        search.view = FindWindowExW(hwnd, std::ptr::null_mut(), class.as_ptr(), std::ptr::null());
+        search.view.is_null() as BOOL
+    }
+
+    let mut search = Search { shell_pid: 0, view: std::ptr::null_mut() };
+    unsafe {
+        let shell = GetShellWindow();
+        if !shell.is_null() && GetWindowThreadProcessId(shell, &mut search.shell_pid) != 0 {
+            EnumWindows(Some(find_view), (&mut search as *mut Search) as LPARAM);
+        }
+    }
+    search.view
+}
+
+pub fn keep_visible_on_desktop(app: &AppHandle) {
+    if !crate::is_deskbox_managed() {
+        return;
+    }
+    let owner = desktop_icon_view();
+    if owner.is_null() {
+        return;
+    }
+    let guest = app.get_webview_window("guest").and_then(|window| window.hwnd().ok());
+    let guest = guest.map(|handle| handle.0 as HWND);
+    for hwnd in [presenter_hwnd(app), guest].into_iter().flatten() {
+        // An owner keeps a top-level pet with the desktop during Show Desktop.
+        // Child parenting would change its WebView, input and screen coordinates.
+        unsafe {
+            if GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT) != owner as isize {
+                SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
+            }
+        }
     }
 }
 
@@ -412,6 +462,8 @@ pub fn start_guard(app: AppHandle, settings: Arc<Mutex<AppSettings>>, dragging: 
             // Tauri may recreate extended styles after show/resize/topmost changes.
             if last_taskbar_check.elapsed() >= Duration::from_secs(1) {
                 repair_taskbar_styles(&app);
+                let owner = app.clone();
+                let _ = app.run_on_main_thread(move || keep_visible_on_desktop(&owner));
                 last_taskbar_check = Instant::now();
             }
 

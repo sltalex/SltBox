@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { importPlazaAppearance } from '../src/plazaImport.ts';
+import { isFelinePlaza } from '../src/plazaAppearance.ts';
 import { resolveAppearance } from '../src/pet/kuroAppearance.ts';
 import { resolveCatContour } from '../vendor/kurocat/src/catSkins.ts';
 
@@ -15,6 +16,24 @@ const pack = {
   },
   accessories: { headTop: 'beret' },
 };
+
+test('imported character types and translucent spots stay compatible with Box saves', async () => {
+  const { cat } = await importPlazaAppearance(JSON.stringify({
+    ...pack, characterType: ' Animal ', skin: {
+      ...pack.skin, spots: [
+        { ...pack.skin.spots[0], color: 'rgba(12, 34, 56, 0.35)' },
+        { ...pack.skin.spots[0], color: '#aabbcc80', opacity: .2 },
+      ],
+    },
+  }));
+  assert.equal(cat.plaza?.characterType, 'animal');
+  assert.equal(isFelinePlaza(cat.plaza), false);
+  assert.deepEqual(cat.spots.map(({ color, opacity }) => ({ color, opacity })), [
+    { color: '#0c2238', opacity: .35 }, { color: '#aabbcc', opacity: .2 },
+  ]);
+  assert.equal(isFelinePlaza({ characterType: 'cat' }), true);
+  assert.equal(isFelinePlaza(), true);
+});
 
 test('JSON and both export code versions make separate drafts with compatible appearance', async () => {
   const json = JSON.stringify(pack);

@@ -36,7 +36,7 @@ public sealed partial class MoYuSettingsSection : UserControl
             Render();
         };
         Unloaded += (_, _) => { if (_pond is { } pond) pond.Changed -= Render; _pond = null; };
-        open.Click += async (_, _) => { if (App.Current.WidgetManager is { } manager) await RunAsync(() => manager.SetFeatureWidgetEnabledAsync(WidgetKind.MoYu, true)); };
+        open.Click += async (_, _) => { if (App.Current.WidgetManager is { } manager) await RunAsync(manager.OpenMoYuGridAsync); };
         _wallpaper.Toggled += async (_, _) =>
         {
             if (_rendering || _pond is not { } pond) return;

@@ -16,11 +16,31 @@ test("away cats disappear locally while remaining members for input sharing", ()
   assert.equal(visitingAway({ ...away, visit_roster: [] }, 100), true);
 });
 
+test("every active gathering member displays every party cat including itself", () => {
+  const third = { ...guest, user_id: "third" };
+  const party = { id: "room", joined_at: 100, members: [host, guest, third] };
+  for (const me of [host, guest, third]) {
+    const state: SocialState = { connected: true, message: "", me, party };
+    assert.equal(visitingAway(state, 100), false);
+    assert.deepEqual(homeVisitRoster(state, 100), party.members);
+  }
+});
+
 test("the host alone displays the home roster including other visitors", () => {
   const other = { ...guest, user_id: "other" };
   const receiving = { ...away, me: host, visit_roster: [host, guest, other] };
   assert.equal(visitingAway(receiving, 100), false);
   assert.deepEqual(homeVisitRoster(receiving, 100), [host, guest, other]);
+});
+
+test("every party member displays the same shared roster, including its own cat", () => {
+  const other = { ...guest, user_id: "other" };
+  const party = { id: "party", joined_at: 100, members: [host, guest, other] };
+  for (const me of [host, guest, other]) {
+    const state: SocialState = { connected: true, message: "", me, party };
+    assert.equal(visitingAway(state, 100), false);
+    assert.deepEqual(homeVisitRoster(state, 100), party.members);
+  }
 });
 
 test("return, expiry, disconnect and account switch all restore the local cat", () => {

@@ -96,6 +96,8 @@ export class PixelPetEffects {
     this.schedule();
   }
 
+  setNightLamp(active: boolean) { this.critters.setNightLamp(active); }
+
   clearHits() { this.hits.length = 0; this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); }
   setFrameCap(cap: number) { this.frameCap = Math.max(10, Math.min(30, cap));this.critters.setFrameCap(cap); }
   mouseDown() {

@@ -7,6 +7,7 @@ import type { VisitPose } from "../visitMotion";
 import { onRuntime, onPetAction } from '../runtimeBridge';
 import { runtimePaused } from '../runtimePolicy';
 import type { PetCare } from '../socialBridge';
+import { isFelinePlaza } from '../plazaAppearance';
 
 type Region = [number, number, number, number];
 
@@ -122,7 +123,8 @@ export class SevenPawsPet {
 
     this.purrTimer = window.setInterval(() => {
       const state = this.api.state();
-      const target = document.hidden || this.runtimeSuspended || this.visitHidden || this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
+      const feline = isFelinePlaza(this.cats.find(cat => cat.id === this.settings.coat)?.plaza);
+      const target = !feline || document.hidden || this.runtimeSuspended || this.visitHidden || this.visitSuspended || this.visitPose ? 0 : state === "petting" && this.settings.purrPet
         ? 0.85
         : state === "sleeping" && this.settings.purrSleep
           ? 0.4
@@ -265,6 +267,13 @@ export class SevenPawsPet {
   canShowReminder() {
     return !this.runtimeSuspended && !this.visitHidden && !this.visitSuspended;
   }
+
+  setNightLamp(active: boolean) { if (this.api instanceof KuroCat) this.api.setNightLamp(active); }
+  canFeedFish() { return this.api instanceof KuroCat && this.canShowReminder() && !this.visitPose && this.api.canFeedFish(); }
+  startFishFeeding() { return this.api instanceof KuroCat && this.api.startFishFeeding(); }
+  fishFeedingProgress() { return this.api instanceof KuroCat ? this.api.fishFeedingProgress() : null; }
+  stopFishFeeding() { if (this.api instanceof KuroCat) this.api.stopFishFeeding(); }
+  drink() { if (this.api instanceof KuroCat) this.api.drink(); }
 
   captureWaterSnapshot() {
     return this.api instanceof KuroCat && !this.visitHidden && !this.visitSuspended ? this.api.capturePoseDataUrl() : '';

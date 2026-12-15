@@ -5,7 +5,21 @@ use tauri::{AppHandle, Manager};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn has_active_visit(data: &Value, age: f64) -> bool {
-    has_visit_role(data, age, false)
+    party_peer_count(data, age) > 0 || has_visit_role(data, age, false)
+}
+
+fn party_peer_count(data: &Value, age: f64) -> usize {
+    if data["connected"] != true || !(0.0..20.0).contains(&age)
+        || !data["party"]["id"].as_str().is_some_and(|id| !id.is_empty()) { return 0; }
+    let Some(me) = data["me"]["user_id"].as_str().filter(|id| !id.is_empty()) else { return 0; };
+    let members: std::collections::BTreeSet<_> = data["party"]["members"].as_array().into_iter().flatten()
+        .filter_map(|m| m["user_id"].as_str().filter(|id| !id.is_empty())).collect();
+    if members.contains(me) { members.len().saturating_sub(1).min(5) } else { 0 }
+}
+
+pub(crate) fn in_party() -> bool {
+    let age = snapshot_age().map(|age| age.as_secs_f64()).unwrap_or(20.0);
+    party_peer_count(&snapshot(), age) > 0
 }
 
 fn has_visit_role(data: &Value, age: f64, incoming_only: bool) -> bool {
@@ -43,7 +57,7 @@ pub fn set_social_activity(window: tauri::WebviewWindow, activity: Value) -> Res
     let data = snapshot();
     let age = snapshot_age().map(|age| age.as_secs_f64()).unwrap_or(20.0);
     if age >= 5.0 || data["capabilities"]["visit_input"] != true || !has_active_visit(&data, age) {
-        return Err("当前没有可同步的串门。".into());
+        return Err("当前没有可同步的聚会。".into());
     }
     let updated = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
     let record = serde_json::json!({"user_id":data["me"]["user_id"],"activity":activity,"updated_at":updated});
@@ -66,6 +80,8 @@ fn snapshot() -> Value {
 }
 
 fn incoming_visitor_count(data: &Value, snapshot_age_seconds: f64) -> usize {
+    let party = party_peer_count(data, snapshot_age_seconds);
+    if party > 0 { return party; }
     if !has_visit_role(data, snapshot_age_seconds, true) { return 0; }
     let me = data["me"]["user_id"].as_str().unwrap_or("");
     let mut peers = std::collections::BTreeSet::new();
@@ -88,6 +104,9 @@ fn incoming_visitor_count(data: &Value, snapshot_age_seconds: f64) -> usize {
 
 fn incoming_visit_key(data: &Value, snapshot_age_seconds: f64) -> String {
     if incoming_visitor_count(data, snapshot_age_seconds) == 0 { return String::new(); }
+    if party_peer_count(data, snapshot_age_seconds) > 0 {
+        return format!("{}:party:{}", data["me"]["user_id"].as_str().unwrap_or(""), data["party"]["id"].as_str().unwrap_or(""));
+    }
     format!("{}:visitors", data["me"]["user_id"].as_str().unwrap_or(""))
 }
 
@@ -205,7 +224,7 @@ pub fn start(app: AppHandle) {
                 if !id.is_empty() {
                     let s=app.state::<AppState>().settings.lock().unwrap().clone();
                     let built=tauri::WebviewWindowBuilder::new(&app,"guest",tauri::WebviewUrl::App("index.html?guest=1".into()))
-                        .title("小猫串门").inner_size(visit_width(visitor_count)*s.scale,480.0*s.scale)
+                        .title("小猫聚会").inner_size(visit_width(visitor_count)*s.scale,480.0*s.scale)
                         .decorations(false).transparent(true).shadow(false).resizable(false)
                         .focused(false).always_on_top(s.always_on_top).skip_taskbar(true)
                         .additional_browser_args(BROWSER_ARGS).visible(false).build();
@@ -213,7 +232,11 @@ pub fn start(app: AppHandle) {
                         let _=win.set_ignore_cursor_events(true);
                         position_visit(&app, &win, visitor_count);
                         #[cfg(windows)]
-                        crate::windows_zorder::hide_from_taskbar(&win);
+                        {
+                            crate::windows_zorder::hide_from_taskbar(&win);
+                            let owner = app.clone();
+                            let _ = app.run_on_main_thread(move || crate::windows_zorder::keep_visible_on_desktop(&owner));
+                        }
                         let _=win.show();
                         active=id;
                     }
@@ -233,6 +256,23 @@ mod tests {
         json!({"connected":true,"server_time":1000,"me":{"user_id":"host"},"sessions":[
             {"id":"visit-1","kind":"visit","status":"active","sender":"friend-1","recipient":"host","expires_at":1010}
         ]})
+    }
+
+    #[test]
+    fn party_window_is_shared_by_all_online_members_and_removed_at_snapshot_expiry() {
+        let mut data = json!({"connected":true,"me":{"user_id":"a"},"party":{
+            "id":"room-1","members":[{"user_id":"a"},{"user_id":"b"},{"user_id":"c"}]}});
+        assert_eq!(party_peer_count(&data,0.0),2);
+        assert_eq!(incoming_visit_key(&data,0.0),"a:party:room-1");
+        assert!(has_active_visit(&data,0.0));
+        data["me"]["user_id"]=json!("b");
+        assert_eq!(incoming_visit_key(&data,0.0),"b:party:room-1");
+        data["me"]["user_id"]=json!("outside");
+        assert_eq!(party_peer_count(&data,0.0),0);
+        data["me"]["user_id"]=json!("a");
+        assert_eq!(party_peer_count(&data,20.0),0);
+        data["connected"]=json!(false);
+        assert!(incoming_visit_key(&data,0.0).is_empty());
     }
 
     #[test]

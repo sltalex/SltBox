@@ -2,6 +2,7 @@ import type { AccessoryLoadout, CustomCatParts2D, Glb3DSpec, Procedural3DSpec, S
 import { normalizeCommunityAccessory } from './plazaAccessorySpec';
 
 export interface PlazaExtras {
+  characterType?: 'cat' | 'animal' | 'anime' | 'mascot' | 'meme';
   sprite2d?: Sprite2DSpec;
   procedural3d?: Procedural3DSpec;
   glb3d?: Glb3DSpec;
@@ -9,6 +10,11 @@ export interface PlazaExtras {
   customParts2D?: CustomCatParts2D;
   customParts3D?: CustomCatParts2D;
   fur?: Record<string, string | boolean>;
+}
+
+export function isFelinePlaza(extras?: PlazaExtras): boolean {
+  if (extras?.characterType) return extras.characterType === 'cat';
+  return !(extras?.sprite2d || extras?.procedural3d || extras?.glb3d);
 }
 
 export const plazaAppearanceLimit = 24 * 1024;
@@ -82,6 +88,9 @@ export function normalizePlazaExtras(value: unknown): PlazaExtras | undefined {
   const raw = asRecord(value);
   if (!raw) return;
   const out: PlazaExtras = {};
+  const characterType = typeof raw.characterType === 'string' ? raw.characterType.trim().toLowerCase() : '';
+  if (characterType === 'cat' || characterType === 'animal' || characterType === 'anime' ||
+      characterType === 'mascot' || characterType === 'meme') out.characterType = characterType;
   for (const key of ['customParts2D','customParts3D'] as const) {
     const parts = normalizeParts(raw[key]);
     if (parts) out[key] = parts;
