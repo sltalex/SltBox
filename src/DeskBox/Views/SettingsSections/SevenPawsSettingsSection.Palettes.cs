@@ -86,7 +86,7 @@ public sealed partial class SevenPawsSettingsSection
         var buttons = Actions();
         buttons.Children.Add(Action("保存颜色", () =>
         {
-            if (draft.Any(color => !TryPaletteColor(color, out _))) { _status.Text = "颜色需要使用 #RRGGBB 格式。"; return; }
+            if (draft.Any(color => !TryPaletteColor(color, out _))) { _showNotice("颜色需要使用 #RRGGBB 格式。"); return; }
             Send("configure_effect", new JsonObject { ["item"] = item,
                 ["palette"] = new JsonArray(draft.Select(color => (JsonNode?)JsonValue.Create(color.ToLowerInvariant())).ToArray()) }, session);
         }));

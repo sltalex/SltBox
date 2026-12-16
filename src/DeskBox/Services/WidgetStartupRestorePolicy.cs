@@ -13,7 +13,7 @@ internal static class WidgetStartupRestorePolicy
     public static bool CloseMoYuGrids(AppSettings settings, Func<string, bool> isDeleted)
     {
         bool changed = false;
-        foreach (WidgetConfig widget in settings.Widgets.Where(widget =>
+        foreach (WidgetConfig widget in settings.WidgetLayout.Widgets.Where(widget =>
                      widget.WidgetKind == WidgetKind.MoYu && !isDeleted(widget.Id)))
         {
             changed |= widget.IsVisible || !widget.IsDisabled;

@@ -3633,5 +3633,22 @@
   "Widget.DesktopMapping.Restore": "Restore to desktop",
   "MoYu.Title": "MoYu 锦鲤池塘",
   "WidgetContent.MoYu.StatusLabel": "MoYu 锦鲤池塘",
-  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步"
+  "WidgetContent.MoYu.StatusDescription": "四季锦鲤池塘，支持桌面动态壁纸和账号同步",
+  "Aquarium.Settings.OpenDesktop": "Open desktop aquarium",
+  "Aquarium.Desktop.Close": "Close aquarium",
+  "Aquarium.Desktop.Dock": "Dock to cat",
+  "Aquarium.Desktop.Top": "Always on top",
+  "Aquarium.Desktop.Names": "Show fish names",
+  "Aquarium.Desktop.Light": "Lighting",
+  "Aquarium.Desktop.Auto": "Automatic",
+  "Aquarium.Desktop.Daylight": "Daylight",
+  "Aquarium.Desktop.Sunset": "Sunset",
+  "Aquarium.Desktop.DeepSea": "Deep sea",
+  "Aquarium.Desktop.Orbit": "Auto orbit",
+  "Aquarium.Desktop.Reset": "Reset camera",
+  "Aquarium.Desktop.Controls": "Floating controls",
+  "Aquarium.Desktop.Hover": "Show on hover",
+  "Aquarium.Desktop.Always": "Always show",
+  "Aquarium.Desktop.Hidden": "Hidden",
+  "Aquarium.Desktop.Owned": "Owned: {0}"
 }

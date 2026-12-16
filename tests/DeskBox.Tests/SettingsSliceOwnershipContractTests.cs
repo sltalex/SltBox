@@ -39,7 +39,7 @@ public sealed class SettingsSliceOwnershipContractTests
     [Fact]
     public void EveryFacadeProperty_MapsToExactlyOneSliceProperty()
     {
-        Assert.Equal(259, FacadeProperties.Length);
+        Assert.Equal(258, FacadeProperties.Length);
 
         foreach (PropertyInfo facade in FacadeProperties)
         {
@@ -56,12 +56,28 @@ public sealed class SettingsSliceOwnershipContractTests
     public void EverySliceProperty_IsReachableThroughTheFacade()
     {
         var facadeNames = FacadeProperties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        // These preferences live exclusively in widget-layout.json.
+        string[] layoutOnly =
+        [
+            nameof(WidgetLayoutSettingsSlice.AquariumLight),
+            nameof(WidgetLayoutSettingsSlice.AquariumControls),
+            nameof(WidgetLayoutSettingsSlice.AquariumDockToCat),
+            nameof(WidgetLayoutSettingsSlice.AquariumAlwaysOnTop),
+            nameof(WidgetLayoutSettingsSlice.AquariumShowNames),
+            nameof(WidgetLayoutSettingsSlice.AquariumWindowWidth),
+            nameof(WidgetLayoutSettingsSlice.AquariumWindowHeight),
+            nameof(WidgetLayoutSettingsSlice.AquariumWindowX),
+            nameof(WidgetLayoutSettingsSlice.AquariumWindowY),
+        ];
         foreach (PropertyInfo slice in SliceProperties)
         {
             foreach (PropertyInfo prop in slice.PropertyType.GetProperties(
                          BindingFlags.Instance | BindingFlags.Public))
             {
-                Assert.Contains(prop.Name, facadeNames);
+                if (slice.PropertyType == typeof(WidgetLayoutSettingsSlice) && layoutOnly.Contains(prop.Name))
+                    Assert.DoesNotContain(prop.Name, facadeNames);
+                else
+                    Assert.Contains(prop.Name, facadeNames);
             }
         }
     }

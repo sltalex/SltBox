@@ -24,6 +24,7 @@ export function startSocialPresentation(scene: SevenPawsPet, notices: DesktopNot
   let departing = false, departed = false, transitionVersion = 0;
   const label = document.createElement("div"); label.className = "social-pet-label"; label.hidden = true; document.body.append(label);
   const seen = new Set<string>();
+  const seenSettingsNotices = new Map<string, number>();
   const adornmentHost = document.createElement("div"); adornmentHost.className = "home-pet-adornments"; document.body.append(adornmentHost);
   const adornments = new PetAdornments(adornmentHost);
   let accountKey = "";
@@ -53,6 +54,20 @@ export function startSocialPresentation(scene: SevenPawsPet, notices: DesktopNot
         accountKey=state.me.user_id; seen.clear(); firstSnapshot=true;needReminderAt=0;
         notices.removeWhere(item => item.source === 'social');
         try { for(const id of JSON.parse(localStorage.getItem(`pet-seen-${accountKey}`) ?? "[]")) seen.add(String(id)); } catch { /* Invalid local cache starts fresh. */ }
+      }
+      const now = Date.now();
+      for (const [id, expiresAt] of seenSettingsNotices)
+        if (expiresAt <= now) seenSettingsNotices.delete(id);
+      const settingsNotices = Array.isArray(state.settings_notices) ? state.settings_notices : [];
+      for (const notice of settingsNotices) {
+        if (!notice || !/^[0-9a-f]{32}$/i.test(notice.id) || typeof notice.text !== 'string' ||
+            !notice.text.trim() || !Number.isFinite(notice.expires_at) || notice.expires_at <= now ||
+            seenSettingsNotices.has(notice.id)) continue;
+        seenSettingsNotices.set(notice.id, notice.expires_at);
+        notices.push({
+          key: 'settings:' + notice.id, source: 'local', text: notice.text,
+          priority: 4, expiresAt: notice.expires_at,
+        });
       }
       const visitor = state.me;
       const care=visitor?.care;

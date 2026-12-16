@@ -1,6 +1,7 @@
 use crate::config::app_data_dir;
 use crate::{AppState, BROWSER_ARGS};
 use serde_json::Value;
+use std::io::Read;
 use tauri::{AppHandle, Manager};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -160,7 +161,23 @@ fn position_visit(app: &AppHandle, guest: &tauri::WebviewWindow, visitor_count: 
 }
 
 #[tauri::command]
-pub fn get_social() -> Value { snapshot() }
+pub fn get_social(window: tauri::WebviewWindow) -> Value {
+    let mut state = snapshot();
+    if window.label() == "main" && std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_some() {
+        let path = app_data_dir().join("settings-notices.json");
+        let mut bytes = Vec::new();
+        if let Ok(file) = std::fs::File::open(path) {
+            if file.take(32_769).read_to_end(&mut bytes).is_ok() && bytes.len() <= 32_768 {
+                if let Ok(mut data) = serde_json::from_slice::<Value>(&bytes) {
+                    if let (Some(state), Some(items)) = (state.as_object_mut(), data.get_mut("items")) {
+                        state.insert("settings_notices".to_owned(), items.take());
+                    }
+                }
+            }
+        }
+    }
+    state
+}
 
 pub(crate) fn update_guest_hit_test(app: &AppHandle) {
     let Some(win) = app.get_webview_window("guest") else { return; };

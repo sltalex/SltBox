@@ -8,6 +8,7 @@ import { FxLayer } from './pet/fxLayer';
 import { transitionEffects } from './pet/effectCatalog';
 import { onRuntime } from './runtimeBridge';
 import { runtimePaused } from './runtimePolicy';
+import { partyGuestLayout } from './visitMotion';
 
 interface Actor {
   id: string;
@@ -19,6 +20,7 @@ interface Actor {
   playback: ActivityPlayback;
   arrival: FxLayer;
 }
+
 
 /** Each participant uses the original keyboard pet without a separate visit pose. */
 export class VisitScene {
@@ -36,6 +38,7 @@ export class VisitScene {
   }
   update(profiles: PetProfile[], settings: AppSettings, cats: CustomCat[]) {
     const roster = profiles.slice(0, 6);
+    const partyGuest = this.localId === "";
     const ids = new Set(roster.map(profile => profile.user_id));
     for (const actor of this.actors.filter(actor => !ids.has(actor.id))) this.removeActor(actor);
     this.actors = this.actors.filter(actor => ids.has(actor.id));
@@ -90,9 +93,20 @@ export class VisitScene {
     this.actors = ordered;
     this.stage.dataset.visitCount = String(ordered.length);
     this.stage.style.setProperty("--visit-columns", String(ordered.length));
+    this.stage.classList.toggle("visit-party-guests", partyGuest);
     // Reparenting an existing canvas releases its active pointer capture.
     for (let index = 0; index < ordered.length; index++) {
       const layer = ordered[index].layer;
+      if (partyGuest) {
+        const layout = partyGuestLayout(ordered.length, index);
+        layer.style.left = `${layout.left * 100}%`;
+        layer.style.width = `${layout.width * 100}%`;
+        layer.style.gridColumn = "";
+      } else {
+        layer.style.left = "";
+        layer.style.width = "";
+        layer.style.gridColumn = "";
+      }
       if (this.stage.children[index] !== layer) this.stage.insertBefore(layer, this.stage.children[index] ?? null);
     }
     for (const actor of ordered) { actor.pet.setActorCount(ordered.length); actor.pet.refreshHitRegions(); }
@@ -146,6 +160,7 @@ export class VisitScene {
     this.stopRuntime();
     this.actors.forEach(actor => this.removeActor(actor)); this.actors = [];
     this.stage.classList.remove("visit-keyboard-stage");
+    this.stage.classList.remove("visit-party-guests");
     delete this.stage.dataset.visitCount;
     this.onRegions([]);
   }

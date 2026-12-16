@@ -12,6 +12,7 @@ namespace DeskBox.Views.SettingsSections;
 public sealed partial class SevenPawsSettingsSection : UserControl
 {
     private readonly SevenPawsSettingsController _editor;
+    private readonly Action<string> _showNotice;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly TextBlock _status = Text("");
     private readonly TextBox _name = new() { PlaceholderText = "给猫咪起个名字", MaxLength = 40, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -24,12 +25,12 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private bool _active;
     private int _shopCategory;
     private string _renderKey = "", _formSession = "", _identity = "";
-    private string? _error;
 
     public SevenPawsSettingsSection()
     {
         var service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
-        _editor = new(service.ReadSettingsSnapshot, service.SubmitSettingsCommand);
+        _showNotice = service.ShowSettingsNotice;
+        _editor = new(service.ReadSettingsSnapshot, service.SubmitSettingsCommand, _showNotice);
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Styles/SettingsOverviewResources.xaml") });
         AutomationProperties.SetName(_name, "猫咪名字"); AutomationProperties.SetName(_search, "搜索猫咪");
         _name.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) SaveName(); };
@@ -41,10 +42,9 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             {
                 var local = service.ReadLocalAppearance();
                 open(S(local, "session"));
-                _error = null;
             }
             catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
-            { _error = error.Message; _status.Text = error.Message; }
+            { _showNotice(error.Message); }
         }
         var localActions = Actions();
         var appearance = Action("猫咪外观设置", () => OpenLocalWindow(service.OpenAppearanceSettings));
@@ -56,7 +56,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = Star() });
         status.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _status.VerticalAlignment = VerticalAlignment.Center;
-        var refresh = Action("刷新", () => { _error = null; Refresh(); }); Grid.SetColumn(refresh, 1);
+        var refresh = Action("刷新", Refresh); Grid.SetColumn(refresh, 1);
         status.Children.Add(_status); status.Children.Add(refresh); root.Children.Add(status);
         var identity = new StackPanel { Spacing = 6 };
         identity.Children.Add(_account); identity.Children.Add(Form(_name, Action("保存名字", SaveName)));
@@ -201,14 +201,14 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private void SaveName()
     {
         if (_editor.State["me"] is not JsonObject me) return;
-        if (string.IsNullOrWhiteSpace(_name.Text)) { _status.Text = "请输入猫咪名字。"; return; }
+        if (string.IsNullOrWhiteSpace(_name.Text)) { _showNotice("请输入猫咪名字。"); return; }
         Send("profile", new JsonObject { ["name"] = _name.Text.Trim(), ["revision"] = me["revision"]?.DeepClone() }, _formSession);
     }
     private void Browse() => Send("browse", new JsonObject { ["search"] = _search.Text.Trim() }, _formSession);
     private void Send(string action, JsonObject? args, string session)
     {
-        try { _error = null; _editor.Send(action, args, session); }
-        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { _error = error.Message; }
+        try { _editor.Send(action, args, session); }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { _showNotice(error.Message); }
         Refresh();
     }
     private void Refresh()
@@ -218,12 +218,12 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         {
             _editor.Refresh();
             string identity = _editor.Session + ":" + S(_editor.State["me"], "user_id");
-            if (_identity != identity) { _identity = identity; _name.Text = ""; _search.Text = ""; _error = null; _paletteItem = ""; _paletteDrafts.Clear(); }
-            _formSession = _editor.Session; _status.Text = _error ?? _editor.Status;
+            if (_identity != identity) { _identity = identity; _name.Text = ""; _search.Text = ""; _paletteItem = ""; _paletteDrafts.Clear(); }
+            _formSession = _editor.Session; _status.Text = _editor.Status;
             _online.Visibility = _editor.Connected ? Visibility.Visible : Visibility.Collapsed;
             _onlineHost.IsEnabled = _editor.Pending is null;
             var content = _editor.State.DeepClone().AsObject();
-            foreach (string key in new[] { "server_time", "message", "result_id", "result_message", "input_activity", "visit_roster" }) content.Remove(key);
+            foreach (string key in new[] { "server_time", "message", "result_id", "result_message", "settings_result_id", "input_activity", "visit_roster" }) content.Remove(key);
             int playRest = (int)Math.Ceiling(Math.Max(0, N(_editor.State["me"]?["care"], "last_play_at") + 600 - _editor.ServerNow) / 60);
             string keyValue = content.ToJsonString() + ":" + playRest + ":" + (long)(_editor.ServerNow + 8 * 3600) / 86400;
             if (_renderKey != keyValue) { _renderKey = keyValue; Render(); }

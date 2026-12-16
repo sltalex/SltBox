@@ -25,6 +25,27 @@ export interface VisitFrame {
 export interface VisitGroupFrame extends Omit<VisitFrame, "actors"> { actors: VisitPose[] }
 export const MAX_VISITORS = 5;
 
+export interface PartyGuestLayout {
+  left: number;
+  width: number;
+}
+
+/** Keep the centered local cat's main window clear when the guest overlay renders peers. */
+export function partyGuestLayout(peerCount: number, peerIndex: number): PartyGuestLayout {
+  const peers = Number.isFinite(peerCount) ? Math.max(1, Math.min(5, Math.floor(peerCount))) : 1;
+  const index = Number.isFinite(peerIndex) ? Math.max(0, Math.min(peers - 1, Math.floor(peerIndex))) : 0;
+  const leftCount = Math.floor(peers / 2);
+  const rightCount = peers - leftCount;
+  const sideWidth = 0.29;
+  if (index < leftCount) {
+    const width = sideWidth / Math.max(1, leftCount);
+    return { left: index * width, width };
+  }
+  const rightIndex = index - leftCount;
+  const width = sideWidth / Math.max(1, rightCount);
+  return { left: 1 - sideWidth + rightIndex * width, width };
+}
+
 /** Use this as THREE camera.zoom and as the overlay projection's viewScale. */
 export function visitViewScale(actorCount: number, width = 1000, height = 480): number {
   const count = Number.isFinite(actorCount) ? Math.max(2, Math.min(6, Math.floor(actorCount))) : 2;

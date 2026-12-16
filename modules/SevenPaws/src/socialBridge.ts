@@ -12,6 +12,7 @@ export interface PetSession { id: string; kind: "visit" | "focus"; status: "invi
 export interface PetEvent { id: string; sender: string; recipient: string; sender_name?: string; recipient_name?: string; kind: "gift" | "wave" | "highfive" | "feed" | "feed_fish" | "play" | "focus_done" | "visit_start" | "focus_start" | "celebrate" | "reward_2" | "reward_3" | "reward_5"; created_at: number }
 export interface SocialState { desktop_pickups?: DesktopPickups; box_session?: string; capabilities?: { feed_fish?: boolean; visit_input?: boolean }; visit_roster?: PetProfile[]; input_activity?: VisitInputActivity[]; connected: boolean; message: string; me?: PetProfile; account_wallet?: { initialized: boolean; coins: number; currency: "account_coins" }; inventory?: Record<string,number>; shop?: ShopItem[]; rewards?: LevelReward[]; directory?: PetProfile[]; directory_more?: boolean; directory_search?: string; friends?: PetProfile[]; sessions?: PetSession[]; events?: PetEvent[]; server_time?: number; visit_capacity?: number; result_id?: string; result_message?: string }
 export interface SocialState {
+  settings_notices?: { id: string; text: string; expires_at: number }[];
   fish_feeding_results?: Record<string, string>;
   party?: { id: string; joined_at: number; members: PetProfile[] } | null;
   party_capacity?: number;

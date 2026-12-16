@@ -16,12 +16,15 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     private const int ExtendedPlazaBytes = 4 * 1024 * 1024;
     private static readonly string[] DesktopStyleKeys = ["renderMode", "keyboardLayout", "mouseStyle", "leftMouse"];
     private static readonly TimeSpan SocialSnapshotLifetime = TimeSpan.FromSeconds(20);
+    private const string SettingsCommandPrefix = "settings-";
+    private const string SettingsNoticesFile = "settings-notices.json";
     internal event Action<CancellationToken>? SettingsRequested;
     private Process? _process;
     private readonly IAuthSession _auth;
     private readonly IAuthenticatedAccountApi _api;
     private CancellationTokenSource? _lifetime;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _settingsNoticesGate = new();
     private bool _enabled;
     private string? _account;
     private bool _subscribed;
@@ -68,6 +71,12 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             string root = Path.Combine(DeskBoxDataPathService.Current.RootPath, "seven-paws");
             DataRoot = account is null ? Path.Combine(root, "desktop") : Path.Combine(root, "accounts", Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(account)))[..24]);
             Directory.CreateDirectory(DataRoot);
+            lock (_settingsNoticesGate)
+            {
+                try { SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, SettingsNoticesFile)); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { App.Log($"[SevenPawsDesktop] Clearing settings notices: {error.GetType().Name}"); }
+            }
             DeleteInputActivity(DataRoot);
             SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, "open-appearance-settings.request"));
             SevenPawsFileStore.DeleteCommand(Path.Combine(DataRoot, WaterReminderRequest));
@@ -199,7 +208,37 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         Directory.CreateDirectory(directory);
         if (Directory.GetFiles(directory, "*.json").Length >= 32)
             throw new InvalidOperationException("请等待之前的操作完成。");
-        AtomicWrite(Path.Combine(directory, id + ".json"), command.ToJsonString());
+        AtomicWrite(Path.Combine(directory, SettingsCommandPrefix + id + ".json"), command.ToJsonString());
+    }
+
+    internal void ShowSettingsNotice(string message)
+    {
+        if (_enabled && IsRunning && _account == _auth.CurrentUser?.Id)
+            WriteSettingsNotice(DataRoot, Guid.NewGuid().ToString("N"), message);
+    }
+
+    private void WriteSettingsNotice(string root, string id, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        string path = Path.Combine(root, SettingsNoticesFile);
+        lock (_settingsNoticesGate)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var list = new JsonArray();
+            if (ReadObject(path)?["items"] is JsonArray previous)
+            {
+                foreach (var item in previous.OfType<JsonObject>().TakeLast(7))
+                {
+                    if (item["expires_at"] is JsonValue expiry && expiry.TryGetValue<long>(out long expiresAt) && expiresAt > now)
+                        list.Add(item.DeepClone());
+                }
+            }
+            JsonNode notice = new JsonObject { ["id"] = id, ["text"] = message, ["expires_at"] = now + 30_000 };
+            list.Add(notice);
+            try { AtomicWrite(path, new JsonObject { ["items"] = list }.ToJsonString()); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { App.Log($"[SevenPawsDesktop] Writing settings notice: {error.GetType().Name}"); }
+        }
     }
 
     private async Task RunSocialAsync(string root, string? account, CancellationToken token)
@@ -217,11 +256,18 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         int ticks = 10;
         string? resultId = null;
         string? resultMessage = null;
+        string? settingsResultId = null;
         var fishFeedingResults = new JsonObject();
-        void RecordResult(JsonObject command, string id, string outcome)
+        void RecordResult(string path, JsonObject command, string id, string outcome)
         {
             resultId = id;
             resultMessage = outcome;
+            if (id.Length == 32 && Path.GetFileName(path) == SettingsCommandPrefix + id + ".json")
+            {
+                settingsResultId = id;
+                if (!token.IsCancellationRequested && _auth.CurrentUser?.Id == account)
+                    WriteSettingsNotice(root, id, outcome);
+            }
             if (command["action"]?.GetValue<string>() != "feed_fish" || id.Length != 32) return;
             fishFeedingResults.Remove(id);
             fishFeedingResults[id] = outcome;
@@ -325,7 +371,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         string id = command["operation_id"]?.GetValue<string>() ?? "";
                         if (DateTime.UtcNow - File.GetCreationTimeUtc(path) > TimeSpan.FromMinutes(2))
                         {
-                            RecordResult(command, id, "操作已过期，请刷新后重试。");
+                            RecordResult(path, command, id, "操作已过期，请刷新后重试。");
                             SevenPawsFileStore.DeleteCommand(path);
                             continue;
                         }
@@ -344,7 +390,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                             AtomicWrite(path, command.ToJsonString());
                             snapshot = await RequestAsync(command, account, token);
                             snapshotReceived = DateTime.UtcNow;
-                            RecordResult(command, id, "操作成功");
+                            RecordResult(path, command, id, "操作成功");
                             if (command["action"]?.GetValue<string>() == "equip" &&
                                 command["slot"]?.GetValue<string>() == "effect" &&
                                 command["count"] is JsonValue count && count.TryGetValue<int>(out int quantity) &&
@@ -358,7 +404,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         }
                         catch (PetSocialException error)
                         {
-                            RecordResult(command, id, error.Message);
+                            RecordResult(path, command, id, error.Message);
                             SevenPawsFileStore.DeleteCommand(path);
                         }
                     }
@@ -388,6 +434,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                 pendingPublication = null;
             if (pendingPublication is not null && fishFeedingResults.Count > 0)
                 pendingPublication["fish_feeding_results"] = fishFeedingResults.DeepClone();
+            if (pendingPublication is not null && settingsResultId is not null)
+                pendingPublication["settings_result_id"] = settingsResultId;
             if (pendingPublication is not null && !token.IsCancellationRequested && _auth.CurrentUser?.Id == account &&
                 TryPublishSocialSnapshot(snapshotPath, pendingPublication, ref publishBlocked))
                 pendingPublication = null;

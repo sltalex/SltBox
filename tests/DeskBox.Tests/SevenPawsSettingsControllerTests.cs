@@ -17,6 +17,7 @@ public sealed class SevenPawsSettingsControllerTests
     [InlineData("daily", "{}")]
     [InlineData("gift", "{\"target\":\"two\"}")]
     [InlineData("visit", "{\"target\":\"two\"}")]
+    [InlineData("party_join", "{\"target\":\"two\"}")]
     [InlineData("focus", "{\"target\":\"two\"}")]
     [InlineData("wave", "{\"target\":\"two\"}")]
     [InlineData("highfive", "{\"target\":\"two\"}")]
@@ -33,7 +34,7 @@ public sealed class SevenPawsSettingsControllerTests
     {
         JsonObject snapshot = Snapshot();
         var sent = new List<JsonObject>();
-        var editor = new SevenPawsSettingsController(() => snapshot, (command, session) => { Assert.Equal("a", session); sent.Add(command); });
+        var editor = new SevenPawsSettingsController(() => snapshot, (command, session) => { Assert.Equal("a", session); sent.Add(command); }, _ => { });
         editor.Refresh();
         var args = JsonNode.Parse(json)!.AsObject();
         editor.Send(action, args, "a");
@@ -43,9 +44,9 @@ public sealed class SevenPawsSettingsControllerTests
         foreach (var argument in args) Assert.True(JsonNode.DeepEquals(argument.Value, command[argument.Key]));
         Assert.False(args.ContainsKey("operation_id"));
         Assert.Throws<InvalidOperationException>(() => editor.Send(action, args, "a"));
-        snapshot["result_id"] = "unrelated"; editor.Refresh(); Assert.NotNull(editor.Pending);
-        snapshot["result_id"] = editor.Pending; snapshot["result_message"] = "已完成";
-        editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal("已完成", editor.Status);
+        snapshot["result_id"] = editor.Pending; editor.Refresh(); Assert.NotNull(editor.Pending);
+        snapshot["settings_result_id"] = editor.Pending; snapshot["result_message"] = "有小猫饿了，吃点东西再聚会吧。";
+        editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal("已同步", editor.Status);
         Assert.Single(sent);
     }
 
@@ -54,7 +55,7 @@ public sealed class SevenPawsSettingsControllerTests
     {
         JsonObject snapshot = Snapshot();
         int submitted = 0;
-        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++);
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++, _ => { });
         editor.Refresh(); editor.Send("gift", new JsonObject { ["target"] = "two" }, "a");
         snapshot = Snapshot("b", "two");
         Assert.Throws<InvalidOperationException>(() => editor.Send("gift", new JsonObject { ["target"] = "three" }, "a"));
@@ -66,9 +67,9 @@ public sealed class SevenPawsSettingsControllerTests
     public void DisconnectHidesOldSuccessAndRejectsWrites()
     {
         JsonObject snapshot = Snapshot();
-        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { });
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { }, _ => { });
         editor.Refresh(); editor.Send("daily", null, "a");
-        snapshot["result_id"] = editor.Pending; snapshot["result_message"] = "成功"; editor.Refresh();
+        snapshot["settings_result_id"] = editor.Pending; snapshot["result_message"] = "成功"; editor.Refresh();
         snapshot = new JsonObject { ["box_session"] = "a", ["connected"] = false, ["message"] = "网络已断开" };
         editor.Refresh(); Assert.False(editor.Connected); Assert.Null(editor.Pending);
         Assert.Equal("网络已断开", editor.Status);
@@ -80,11 +81,13 @@ public sealed class SevenPawsSettingsControllerTests
     {
         JsonObject snapshot = Snapshot();
         var now = DateTimeOffset.UtcNow; bool fail = true; int submitted = 0;
-        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { submitted++; if (fail) throw new IOException("写入失败"); }, () => now);
+        var notices = new List<string>();
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { submitted++; if (fail) throw new IOException("写入失败"); }, notices.Add, () => now);
         editor.Refresh(); Assert.Throws<IOException>(() => editor.Send("daily", null, "a")); Assert.Null(editor.Pending);
         fail = false; editor.Send("daily", null, "a");
         now += TimeSpan.FromSeconds(121); editor.Refresh();
-        Assert.Null(editor.Pending); Assert.Contains("超时", editor.Status); Assert.Equal(2, submitted);
+        Assert.Null(editor.Pending); Assert.Equal("已同步", editor.Status); Assert.Equal(2, submitted);
+        Assert.Contains("超时", Assert.Single(notices));
         Assert.Equal(1121, editor.ServerNow);
     }
 
@@ -92,7 +95,7 @@ public sealed class SevenPawsSettingsControllerTests
     public void RefreshDoesNotSubmitAndDoesNotMutateSharedSnapshot()
     {
         JsonObject snapshot = Snapshot(); int submitted = 0;
-        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++);
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++, _ => { });
         Assert.True(editor.Refresh()); Assert.False(editor.Refresh());
         editor.State["me"]!["user_id"] = "changed";
         Assert.Equal("one", snapshot["me"]!["user_id"]!.GetValue<string>());
@@ -103,12 +106,12 @@ public sealed class SevenPawsSettingsControllerTests
     public void TemporaryDisconnectKeepsPendingCommandUntilTheServerAcknowledgesIt()
     {
         JsonObject snapshot = Snapshot(); int submitted = 0;
-        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++);
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => submitted++, _ => { });
         editor.Refresh(); editor.Send("feed_fish", null, "a"); string? pending = editor.Pending;
         snapshot = new JsonObject { ["box_session"] = "a", ["connected"] = false, ["message"] = "断线" };
         editor.Refresh(); Assert.Equal(pending, editor.Pending);
         snapshot = Snapshot(); editor.Refresh();
         Assert.Throws<InvalidOperationException>(() => editor.Send("feed_fish", null, "a"));
-        snapshot["result_id"] = pending; editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal(1, submitted);
+        snapshot["settings_result_id"] = pending; editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal(1, submitted);
     }
 }

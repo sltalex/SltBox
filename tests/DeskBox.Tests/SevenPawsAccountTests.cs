@@ -118,6 +118,55 @@ public sealed class SevenPawsAccountTests
     }
 
     [Fact]
+    public async Task SettingsPartyErrorIsPublishedForTheDesktopCatEvenWithAnotherCommandInTheBatch()
+    {
+        const string account = "host";
+        const string settingsId = "0123456789abcdef0123456789abcdef";
+        const string otherId = "fedcba9876543210fedcba9876543210";
+        const string hungerMessage = "有小猫饿了，吃点东西再聚会吧。";
+        string root = Path.Combine(Path.GetTempPath(), "sevenpaws-settings-notice-" + Guid.NewGuid().ToString("N"));
+        string commands = Path.Combine(root, "social-commands");
+        string snapshotPath = Path.Combine(root, "social.json");
+        Directory.CreateDirectory(commands);
+        using var service = new SevenPawsDesktopService(new FixtureAuth(account), new FixtureSocialApi(account, hungerMessage));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        Task? worker = null;
+        try
+        {
+            string hash = SevenPawsDesktopService.OutfitHash(SevenPawsDesktopService.ReadOutfit(root));
+            File.WriteAllText(Path.Combine(root, "cloud-baseline.json"), new JsonObject { ["revision"] = 1, ["hash"] = hash }.ToJsonString());
+            string settingsCommand = Path.Combine(commands, "settings-" + settingsId + ".json");
+            File.WriteAllText(settingsCommand, new JsonObject { ["action"] = "party_join", ["operation_id"] = settingsId }.ToJsonString());
+            File.SetCreationTimeUtc(settingsCommand, DateTime.UtcNow.AddSeconds(-10));
+            File.WriteAllText(Path.Combine(commands, otherId + ".json"),
+                new JsonObject { ["action"] = "wave", ["operation_id"] = otherId }.ToJsonString());
+
+            var run = typeof(SevenPawsDesktopService).GetMethod("RunSocialAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            worker = (Task)run.Invoke(service, [root, account, stop.Token])!;
+            while (!File.Exists(snapshotPath)) await Task.Delay(25, stop.Token);
+
+            using var snapshot = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var state = JsonNode.Parse(snapshot)!;
+            Assert.True(state["connected"]!.GetValue<bool>());
+            Assert.Equal(otherId, state["result_id"]!.GetValue<string>());
+            Assert.Equal(settingsId, state["settings_result_id"]!.GetValue<string>());
+            Assert.Equal("已同步", state["message"]!.GetValue<string>());
+
+            var notices = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "settings-notices.json")))!["items"]!.AsArray();
+            var notice = Assert.Single(notices)!;
+            Assert.Equal(settingsId, notice["id"]!.GetValue<string>());
+            Assert.Equal(hungerMessage, notice["text"]!.GetValue<string>());
+            Assert.True(notice["expires_at"]!.GetValue<long>() > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { if (worker is not null) await worker; }
+            finally { Directory.Delete(root, recursive: true); }
+        }
+    }
+
+    [Fact]
     public void PartiallyWrittenCatsCannotUploadAnEmptyAppearance()
     {
         string root = Path.Combine(Path.GetTempPath(), "sevenpaws-test-" + Guid.NewGuid().ToString("N"));
@@ -221,7 +270,7 @@ public sealed class SevenPawsAccountTests
         public Task SignOutAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class FixtureSocialApi(string account) : IAuthenticatedAccountApi
+    private sealed class FixtureSocialApi(string account, string? partyError = null) : IAuthenticatedAccountApi
     {
         private int _stateCount;
         public int CommandCount { get; private set; }
@@ -230,11 +279,17 @@ public sealed class SevenPawsAccountTests
         public Task<HttpResponseMessage> SendAsync(HttpMethod method, string relativePath, byte[]? jsonBody,
             string? contentEncoding, CancellationToken cancellationToken = default)
         {
-            if (JsonNode.Parse(jsonBody!)!["action"]?.GetValue<string>() == "state")
+            string? action = JsonNode.Parse(jsonBody!)!["action"]?.GetValue<string>();
+            if (action == "state")
             {
                 if (++_stateCount == 2) SecondStateRequest.TrySetResult();
             }
             else CommandCount++;
+            if (action == "party_join" && partyError is not null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent(new JsonObject { ["message"] = partyError }.ToJsonString())
+                });
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

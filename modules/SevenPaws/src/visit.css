@@ -1,5 +1,7 @@
 body.social-visit .perm { display: none; }
 .visit-keyboard-stage { display: grid; grid-template-columns: repeat(var(--visit-columns, 2), minmax(0, 1fr)); }
+.visit-party-guests { position: relative; display: block; }
+.visit-party-guests .visit-keyboard-actor { position: absolute; top: 0; bottom: 0; }
 .visit-keyboard-actor { position: relative; min-width: 0; height: 100%; overflow: hidden; }
 .visit-keyboard-pet { position: absolute; inset: 0 0 26px; }
 .visit-keyboard-actor .pet-adornments { bottom: 26px; }
