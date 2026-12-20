@@ -12,10 +12,14 @@ import { recordVisitInput } from "./visitActivity";
 import { setActiveLocale } from '../vendor/kurocat/src/i18n';
 import { startWaterReminder } from './waterReminder';
 import { onRuntime } from './runtimeBridge';
+import { runtimePaused } from './runtimePolicy';
 import { createDesktopNotices } from './desktopNotices';
+import { TeaserWandController } from './teaserWandController';
+import type { TeaserWandMenuCommand } from './teaserWandTypes';
 import { startDesktopCompanion } from './desktopCompanion';
 import { bindDesktopFishFeeding } from './desktopFishFeeding';
 import { getSocial, submitSocial } from './socialBridge';
+import { createFreeWandTraining } from './freeWandTraining';
 
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
@@ -26,6 +30,8 @@ let settings: AppSettings = { ...defaultSettings };
 let customCats: CustomCat[] = [];
 let scene: SevenPawsPet;
 let win7Mode = false;
+let teaserWand: TeaserWandController | undefined;
+let partyDuoVisible = false;
 const reminder = new ReminderController();
 let lastReminderKey = "";
 
@@ -41,7 +47,7 @@ function bindPointer() {
   let lastOverHead: boolean | null = null;
 
   canvas.addEventListener("pointerdown", async (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || teaserWand?.isActive() || partyDuoVisible) return;
     if (scene.pickHead(e.clientX, e.clientY)) return;
 
     if (!isTauri) return;
@@ -164,24 +170,64 @@ async function boot() {
   listenGlobalKeysForDev();
   syncReminder();
   const canShow = () => scene.canShowReminder() && !document.hidden && !document.body.classList.contains('visit-away');
-  const notices = createDesktopNotices(canShow, () => scene.refreshHitRegions());
+  const notices = createDesktopNotices(canShow, () => scene.refreshHitRegions(), height => scene.bubblePlacement(height));
   const fishFeeding = bindDesktopFishFeeding(stage, scene, notices);
+  const updateDeskScene = (freeWand: boolean) => {
+    document.body.classList.toggle('wand-scene', freeWand);
+    scene.setDeskSceneActive(freeWand || partyDuoVisible);
+  };
+  const training = createFreeWandTraining(text => teaserWand?.setTrainingStatus(text));
   const waterReminder = startWaterReminder(canShow, notices);
-  startDesktopCompanion(scene);
+  const companion = startDesktopCompanion(scene);
   waterRegions = notices.hitRegions;
   const stopWaterRuntimeListener = onRuntime(waterReminder.check);
   window.addEventListener('pagehide', stopWaterRuntimeListener, { once: true });
 
   document.addEventListener("contextmenu", (event) => {
     event.preventDefault();
+    if (teaserWand?.isActive()) { teaserWand.stop('manual'); return; }
     fishFeeding.cancel();
-    if (isTauri) void invoke("open_pet_context_menu", { ownCat: scene.pickHead(event.clientX, event.clientY) !== null })
+    if (isTauri) void invoke("open_pet_context_menu", { ownCat: scene.partyCatZone(event.clientX, event.clientY) !== null ||
+      scene.pickHead(event.clientX, event.clientY) !== null })
       .catch(error => console.warn("[SevenPaws] 打开右键菜单失败", error));
     else window.open("settings.html", "_blank", "width=268,height=540");
   });
 
   if (isTauri) {
-    await listen('cat-feed-fish', () => void fishFeeding.arm(), { target: 'main' });
+    await listen('cat-feed-fish', () => {
+      teaserWand?.stop('switch_mode');
+      void fishFeeding.arm();
+    }, { target: 'main' });
+    await listen<TeaserWandMenuCommand>('cat-teaser-wand', event => {
+      const command = event.payload;
+      if (command.action === 'stop') {
+        teaserWand?.stop('manual');
+        return;
+      }
+      if (!scene.canShowReminder() || settings.privacyMode || settings.clickThroughLocked || win7Mode) return;
+      fishFeeding.cancel();
+      scene.clearInput();
+      if (!teaserWand) teaserWand = new TeaserWandController(true, {
+        onVisualsUpdate: visuals => scene.setTeaserWandVisuals(visuals),
+        onActiveChange: updateDeskScene,
+        onStart: training.start,
+        onAttempt: training.record,
+        onAutoExit: training.stop,
+        onWallBonk: () => scene.playWandWallBonk(),
+      }, stage);
+      void teaserWand.start();
+    }, { target:'main' });
+    window.addEventListener('pagehide', () => teaserWand?.stop('manual'), { once:true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) teaserWand?.stop('switch_mode');
+    });
+    const stopTeaserOnRuntime = onRuntime(status => {
+      if (runtimePaused(status)) teaserWand?.stop('switch_mode');
+    });
+    window.addEventListener('pagehide', stopTeaserOnRuntime, { once:true });
+    window.addEventListener('cat-party-state', event => {
+      if ((event as CustomEvent<boolean>).detail) teaserWand?.stop('switch_mode');
+    });
     await listen<{ id: string; ml: number; met: boolean }>('water-desktop-drink', event => {
       const drink = event.payload;
       if (!drink || !/^[a-f0-9]{32}$/.test(drink.id) || !Number.isInteger(drink.ml) ||
@@ -193,6 +239,7 @@ async function boot() {
         onShow: () => scene.drink(),
       });
     }, { target: 'main' });
+    await listen('cat-teaser-wand-escape', () => teaserWand?.stop('escape'), { target: 'main' });
     await listen<string>('water-cat-snapshot-request', event => {
       if (typeof event.payload !== 'string' || !/^\d{1,10}$/.test(event.payload)) return;
       let dataUrl = '';
@@ -201,6 +248,8 @@ async function boot() {
       void emitTo('water', 'water-cat-snapshot', { id: event.payload, dataUrl }).catch(() => undefined);
     }, { target: 'main' });
     await listen<CatInput>("cat-input", ({ payload }) => {
+      if (teaserWand?.isActive() || partyDuoVisible) return;
+      if (payload.kind === 'keyDown' && !payload.repeat && !settings.privacyMode) companion.recordKey();
       if (payload.kind === 'mouseUp' && payload.button.toLowerCase() === 'left') fishFeeding.release();
       scene.handleInput(payload);
       recordVisitInput(payload);
@@ -226,6 +275,7 @@ async function boot() {
     await listen<AppSettings>("cat-settings", (ev) => {
       settings = ev.payload;
       scene.applySettings(settings, customCats);
+      if (settings.privacyMode || settings.clickThroughLocked) teaserWand?.stop('privacy');
       syncReminder();
     });
     await listen<CustomCat[]>("cat-cats", (ev) => {
@@ -245,7 +295,18 @@ async function boot() {
   if (!isTauri) (window as unknown as { __pet: SevenPawsPet }).__pet = scene;
   scene.refreshHitRegions();
   if (isTauri && await invoke<boolean>("is_deskbox_managed").catch(() => false))
-    startSocialPresentation(scene, notices, fishFeeding.suppressFishNotice);
+    startSocialPresentation(scene, notices, fishFeeding.suppressFishNotice, state => {
+      if (state?.wand?.round?.mode === 'party' || state?.sessions?.some(session => session.kind === 'visit' && session.status === 'active')) {
+        teaserWand?.stop('switch_mode');
+      }
+      const result = training.update(state);
+      if (result) notices.push({ key: 'wand:' + state?.wand?.last_practice?.id, source: 'social', text: result });
+    }, active => {
+      partyDuoVisible = active;
+      document.body.classList.toggle('visit-duo-active', active);
+      if (active) fishFeeding.cancel();
+      updateDeskScene(teaserWand?.isActive() === true);
+    });
 }
 
 void boot();

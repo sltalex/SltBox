@@ -23,6 +23,13 @@ pub(crate) fn in_party() -> bool {
     party_peer_count(&snapshot(), age) > 0
 }
 
+pub(crate) fn can_practice_wand() -> bool {
+    let data = snapshot();
+    let age = snapshot_age().map(|age| age.as_secs_f64()).unwrap_or(20.0);
+    data["connected"] == true && data["wand"]["owned"] == true && data["wand"]["round"]["mode"] != "party"
+        && data["party"].is_null() && !has_visit_role(&data, age, false) && !has_visit_role(&data, age, true)
+}
+
 fn has_visit_role(data: &Value, age: f64, incoming_only: bool) -> bool {
     if data["connected"] != true || !(0.0..20.0).contains(&age) { return false; }
     let me = data["me"]["user_id"].as_str().unwrap_or("");
@@ -193,19 +200,78 @@ pub(crate) fn update_guest_hit_test(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn submit_social(command: Value) -> Result<(), String> {
+pub fn submit_social(window: tauri::WebviewWindow, command: Value) -> Result<(), String> {
+    if command["action"] == "party_interact" && (window.label() != "guest" || crate::runtime::paused()) {
+        return Err("聚会状态已变化，请重试。".into());
+    }
+    queue_social_command(command)
+}
+
+pub(crate) fn queue_social_command(command: Value) -> Result<(), String> {
     if std::env::var_os("DESKBOX_SEVENPAWS_HOME").is_none() { return Err("请从 Box 启动小猫。".into()); }
     let id = command["operation_id"].as_str().ok_or("操作编号无效。")?;
     if id.len()!=32 || !id.bytes().all(|c| c.is_ascii_hexdigit()) { return Err("操作编号无效。".into()); }
-    if !snapshot()["connected"].as_bool().unwrap_or(false) { return Err("请先登录并等待服务连接。".into()); }
+    let current = snapshot();
+    if current["connected"] != true { return Err("请先登录并等待服务连接。".into()); }
+    if command["action"] == "party_interact" && (current["capabilities"]["party_interactions"] != true
+        || command["party"].as_str().is_none() || current["party"]["id"] != command["party"]) {
+        return Err("聚会状态已变化，请重试。".into());
+    }
     let data = serde_json::to_vec(&command).map_err(|e|e.to_string())?;
     if data.len()>32768 { return Err("请求过大。".into()); }
     let dir = app_data_dir().join("social-commands");
     std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
-    if std::fs::read_dir(&dir).map_err(|e|e.to_string())?.count()>=32 { return Err("请等待之前的操作完成。".into()); }
-    let temp=dir.join(format!("{id}.tmp"));
-    std::fs::write(&temp,data).map_err(|e|e.to_string())?;
-    std::fs::rename(temp,dir.join(format!("{id}.json"))).map_err(|e|e.to_string())
+    let queued = std::fs::read_dir(&dir).map_err(|e|e.to_string())?.filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json")).count();
+    if queued >= 32 { return Err("请等待之前的操作完成。".into()); }
+    let prefix = match command["action"].as_str() {
+        Some("feed_fish") => "desktop-feed-",
+        Some("party_interact") => "desktop-party-",
+        _ => "",
+    };
+    let temp = dir.join(format!("{id}.tmp"));
+    std::fs::write(&temp, data).map_err(|e|e.to_string())?;
+    let result = std::fs::rename(&temp, dir.join(format!("{prefix}{id}.json")));
+    if result.is_err() { let _ = std::fs::remove_file(temp); }
+    result.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn submit_wand_pounce(window: tauri::WebviewWindow, command: Value) -> Result<Value, String> {
+    if !matches!(window.label(), "main" | "guest") || cfg!(feature = "win7") || !crate::is_deskbox_managed() || crate::runtime::paused() {
+        return Err("当前无法扑抓。".into());
+    }
+    let state = snapshot();
+    if window.label() == "guest" && state["wand"]["round"]["mode"] != "party" {
+        return Err("聚会逗猫棒尚未开始。".into());
+    }
+    if state["connected"] != true || state["wand"]["round"]["id"].as_str() != command["round"].as_str()
+        || command["round"].as_str().is_none() {
+        return Err("赛事状态已更新，请等待下一次机会。".into());
+    }
+    let data = command.to_string();
+    if data.len() > 512 { return Err("扑抓参数无效。".into()); }
+    let dir = app_data_dir().join("wand-pounces");
+    tauri::async_runtime::spawn_blocking(move || {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_nanos();
+        let base = format!("{now:032x}");
+        let request = dir.join(format!("{base}.request.json"));
+        let reply = dir.join(format!("{base}.reply.json"));
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        crate::config::atomic_json_write(&request, &data)?;
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            if let Ok(data) = std::fs::read(&reply) {
+                let _ = std::fs::remove_file(&reply);
+                let payload: Value = serde_json::from_slice(&data).map_err(|error| error.to_string())?;
+                if let Some(error) = payload["error"].as_str() { return Err(error.to_owned()); }
+                return Ok(payload);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = std::fs::remove_file(request);
+        Err("正在等待扑抓判定，请查看本局分数。".into())
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

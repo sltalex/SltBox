@@ -13,9 +13,12 @@ function pet_party_rows(PDO $db, string $room): array {
     return pets_query($db,'SELECT m.*,c.hunger,c.mood FROM pet_party_members m JOIN pet_care c ON c.user_id=m.user_id WHERE m.party_id=? ORDER BY m.user_id',[$room])->fetchAll(PDO::FETCH_ASSOC);
 }
 
-function pet_party_return(PDO $db, array $member, int $at, bool $hungry = false): void {
+function pet_party_return(PDO $db, array $member, int $atMs, bool $hungry = false): void {
+    $at=intdiv($atMs,1000);
     $id=$member['user_id'];
     if (!pets_query($db,'DELETE FROM pet_party_members WHERE user_id=? AND party_id=?',[$id,$member['party_id']])->rowCount()) return;
+    pet_party_interactions_leave($db,$member['party_id'],$atMs);
+    pet_wand_finish_party($db,$member['party_id'],$at);
     pets_query($db,'DELETE FROM pet_input_activity WHERE user_id=?',[$id]);
     pets_query($db,'UPDATE pet_care SET updated_at=? WHERE user_id=?',[$at,$id]);
     if ($at-(int)$member['joined_at']>=PET_PARTY_CHEST_SECONDS) pet_queue_return_chest($db,$id,$at);
@@ -29,7 +32,7 @@ function pet_party_tick(PDO $db, string $id, int $now): void {
     $room=$own['party_id'];
     $rows=pet_party_rows($db,$room);
     if (count($rows)<2) {
-        pet_party_return($db,$own,(int)$own['settled_at']);
+        pet_party_return($db,$own,(int)$own['settled_at']*1000);
         return;
     }
     $exhaustions=array_map(static fn(array $m): int => (int)$m['settled_at']+(int)$m['hunger']*60,$rows);
@@ -44,7 +47,7 @@ function pet_party_tick(PDO $db, string $id, int $now): void {
             pets_query($db,'UPDATE pet_care SET hunger=?,mood=? WHERE user_id=?',[$hunger,min(100,(int)$m['mood']+$minutes),$m['user_id']]);
             pets_query($db,'UPDATE pet_party_members SET settled_at=? WHERE user_id=?',[$last+$minutes*60,$m['user_id']]);
         }
-        if ($hunger===0 || $roomEnd<=$now) pet_party_return($db,$m,$end,$hunger===0);
+        if ($hunger===0 || $roomEnd<=$now) pet_party_return($db,$m,$end*1000,$hunger===0);
     }
 }
 
@@ -68,6 +71,7 @@ function pet_party_join(PDO $db, string $id, string $target, int $now): void {
         if ($member) continue;
         $cat=(string)$cat;
         if ((int)pet_care_ensure($db,$cat,$now)['hunger']<=0) pets_error('有小猫饿了，吃点东西再聚会吧。',409);
+        pet_wand_cancel_practice($db,$cat,$now);
         pets_query($db,'DELETE FROM pet_input_activity WHERE user_id=?',[$cat]);
         pets_query($db,'INSERT INTO pet_party_members(user_id,party_id,joined_at,settled_at) VALUES(?,?,?,?)',[$cat,$room,$now,$now]);
     }
@@ -75,10 +79,13 @@ function pet_party_join(PDO $db, string $id, string $target, int $now): void {
         pet_event($db,$id,$member['user_id'],'party_start',$now);
 }
 
-function pet_party_leave(PDO $db, string $id, string $room, int $now): void {
+function pet_party_leave(PDO $db, string $id, string $room, int $nowMs): void {
     $own=pet_party_member($db,$id);
     if (!$own || $own['party_id']!==$room) return;
-    pet_party_return($db,$own,$now);
+    $now=intdiv($nowMs,1000);
+    $starts=intdiv($now,3600)*3600;
+    if ($now<$starts+PET_WAND_PARTY_SECONDS && pet_wand_available($db)) pet_wand_enroll_party($db,$room,$starts);
+    pet_party_return($db,$own,$nowMs);
     $members=pet_party_rows($db,$room);
-    if (count($members)===1) pet_party_return($db,$members[0],$now);
+    if (count($members)===1) pet_party_return($db,$members[0],$nowMs);
 }

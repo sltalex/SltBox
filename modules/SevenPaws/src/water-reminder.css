@@ -19,6 +19,7 @@ body.social-headroom .desktop-notice-stack {
 }
 
 .water-reminder-bubble {
+  flex-shrink: 0;
   width: max-content;
   max-width: 100%;
   overflow-wrap: anywhere;

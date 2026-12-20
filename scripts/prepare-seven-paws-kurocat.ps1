@@ -42,6 +42,33 @@ if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.4 companion patch does not match t
 & git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $companionPatch
 if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.4 companion patch could not be applied.' }
 
+& node (Join-Path $PSScriptRoot 'adapt-seven-paws-teaser-wand.mjs') $target
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.6 teaser wand adaptation failed.' }
+
+$motionPatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.6-motion-box.patch'
+foreach ($file in @('duoSocialController.ts', 'duoSlapAudio.ts')) {
+    $generated = Join-Path $target "src/visit/$file"
+    if (Test-Path -LiteralPath $generated -PathType Leaf) { Remove-Item -LiteralPath $generated }
+}
+& git -C $repository apply --check --directory=modules/SevenPaws/vendor/kurocat $motionPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.6 motion patch does not match the adapted source.' }
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $motionPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.6 motion patch could not be applied.' }
+
+$deskScenesPatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.6-desk-scenes-box.patch'
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $deskScenesPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.6 desk scenes patch could not be applied.' }
+
+$wandMotionPatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.6-wand-3d-box.patch'
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $wandMotionPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat 5.2.6 3D wand motion patch could not be applied.' }
+
+$partyRenderPatch = Join-Path $PSScriptRoot 'patches/kurocat-5.2.6-party-interactions-box.patch'
+& git -C $repository apply --check --directory=modules/SevenPaws/vendor/kurocat $partyRenderPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat party renderer patch does not match the adapted source.' }
+& git -C $repository apply --directory=modules/SevenPaws/vendor/kurocat $partyRenderPatch
+if ($LASTEXITCODE -ne 0) { throw 'KuroCat party renderer patch could not be applied.' }
+
 foreach ($file in @('LICENSE', 'NOTICE.md', 'BOX-UPSTREAM.json')) {
     Copy-Item -LiteralPath (Join-Path $repository "modules/SevenPaws/vendor/pixelfx/$file") -Destination (Join-Path $repository "src/DeskBox/Assets/SevenPaws/PixelFX-$file") -Force
 }

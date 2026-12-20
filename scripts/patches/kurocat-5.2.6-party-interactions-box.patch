@@ -1,0 +1,112 @@
+diff --git a/src/catEngine.ts b/src/catEngine.ts
+index ac91384d..3068495b 100644
+--- a/src/catEngine.ts
++++ b/src/catEngine.ts
+@@ -355,6 +355,15 @@ export class KuroCatEngine {
+     this.boxPendingLandings.push({ x, y, at: this.elapsed + .08 });
+   }
+   public boxKeyLanding?: (x: number, y: number) => void;
++  public boxPartyPropPaint?: (ctx: CanvasRenderingContext2D, feetX: number, feetY: number) => void;
++
++  public boxPartyPawTarget(clientX: number, clientY: number) {
++    const point = this.clientToLogical(clientX, clientY);
++    if (!point) return null;
++    const head = this.spinePoint(.24, 0);
++    return { x: (point.x - head.x) / 68, y: 1.4 - (point.y - head.y) / 68, z: .8 };
++  }
++
+   private boxDuoPose: import('./catEngine3d').DuoChoreoPose | null = null;
+   public setDuoChoreoPose(pose: import('./catEngine3d').DuoChoreoPose | null): void {
+     if (pose && !this.boxDuoPose) { this.wakeCat(performance.now(), 'gentle'); this.idleAct = null; }
+@@ -638,12 +647,12 @@ export class KuroCatEngine {
+     this.wakeAction();
+   }
+ 
+-  public capturePoseDataUrl(): string {
++  public capturePoseDataUrl(crop = true): string {
+     const background = this.chromaKeyBg;
+     try {
+       this.chromaKeyBg = null;
+       this.render();
+-      return transparentPng(this.canvas);
++      return crop ? transparentPng(this.canvas) : this.canvas.toDataURL('image/png');
+     } finally {
+       this.chromaKeyBg = background;
+       this.render();
+@@ -6531,6 +6540,7 @@ export class KuroCatEngine {
+ 
+     const breath = Math.sin(this.breathPhase) * (1.0 + this.sleepAmount * 0.65);
+     const purrShift = this.squintAmount > 0.4 ? Math.sin(this.elapsed * 22) * 0.45 * this.squintAmount : 0;
++    this.boxPartyPropPaint?.(ctx, this.catCenterX, this.catBaseY);
+ 
+     if (this.isAnimeSprite2DBreed()) {
+       const anime = this.activeAnimeRenderer();
+diff --git a/src/catEngine3d.ts b/src/catEngine3d.ts
+index 328b88ae..0d8d60a9 100644
+--- a/src/catEngine3d.ts
++++ b/src/catEngine3d.ts
+@@ -19,7 +19,7 @@ import {
+ } from './catSkins';
+ import type { Character3DAdapter, Character3DFrameState } from './customCharacterTypes';
+ import type { PlazaCharacter3DInput } from './plazaCharacter3d';
+-import { formatBubbleForVk, type KeyboardLayoutId, type KeySpec } from './keyboardLayout';
++import { formatBubbleForVk, getKeyboardLayout, type KeyboardLayoutId, type KeySpec } from './keyboardLayout';
+ import type { PadPoint } from './trackpad';
+ import type { CatHitZone, PeekEdge } from './catEngine';
+ import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
+@@ -4032,7 +4032,7 @@ export class KuroCatEngine3D {
+     if (stageViewActive && !this.disposed) this.renderer.render(this.scene, this.camera);
+   }
+ 
+-  public capturePoseDataUrl(): string {
++  public capturePoseDataUrl(crop = true): string {
+     if (this.disposed || this.isContextLost()) return '';
+     const background = this.scene.background;
+     const shadow = this.catShadow.visible;
+@@ -4047,7 +4047,7 @@ export class KuroCatEngine3D {
+       this.renderer.setClearColor(0x000000, 0);
+       this.renderer.setPixelRatio(Math.min(960 / size.x, 960 / size.y));
+       this.renderer.render(this.scene, this.camera);
+-      return transparentPng(this.canvas);
++      return crop ? transparentPng(this.canvas) : this.canvas.toDataURL('image/png');
+     } finally {
+       this.scene.background = background;
+       this.catShadow.visible = shadow;
+@@ -6038,6 +6038,37 @@ export class KuroCatEngine3D {
+     this.wakeRendering();
+   }
+ 
++  public boxAttachPartyProp(prop: THREE.Object3D): void {
++    this.scene.add(prop);
++    this.wakeRendering();
++  }
++
++  public getKeyboardClientBounds(): DOMRect {
++    const rect = this.canvas.getBoundingClientRect();
++    const halfWidth = this.desk.getBoardWidth() / 2;
++    const halfDepth = .07 + getKeyboardLayout(this.desk.getLayoutId()).totalRows * .07;
++    const group = this.desk.boardGroup;
++    group.updateWorldMatrix(true, false);
++    const corners = [-halfWidth, halfWidth].flatMap(x => [-halfDepth, halfDepth].map(z =>
++      new THREE.Vector3(x, .17, z).applyMatrix4(group.matrixWorld).project(this.camera)));
++    const xs = corners.map(p => rect.left + (p.x + 1) * rect.width / 2);
++    const ys = corners.map(p => rect.top + (1 - p.y) * rect.height / 2);
++    const left = Math.min(...xs);
++    const top = Math.min(...ys);
++    return new DOMRect(left, top, Math.max(...xs) - left, Math.max(...ys) - top);
++  }
++
++  public boxPartyPawTarget(clientX: number, clientY: number): THREE.Vector3 | null {
++    const rect = this.canvas.getBoundingClientRect();
++    if (rect.width < 2 || rect.height < 2) return null;
++    const ndc = new THREE.Vector2((clientX - rect.left) * 2 / rect.width - 1, 1 - (clientY - rect.top) * 2 / rect.height);
++    this.raycaster.setFromCamera(ndc, this.camera);
++    const ray = this.raycaster.ray;
++    if (Math.abs(ray.direction.y) < 0.0001) return null;
++    const distance = (.17 - ray.origin.y) / ray.direction.y;
++    return distance > 0 ? ray.at(distance, new THREE.Vector3()) : null;
++  }
++
+   public kickDuoImpulse(squash = 0, pitch = 0, roll = 0, shift = 0): void {
+     if (squash) this.sSquash.kick(squash);
+     if (pitch) this.sPitch.kick(pitch);

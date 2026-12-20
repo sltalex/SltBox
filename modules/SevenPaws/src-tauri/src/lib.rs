@@ -8,6 +8,7 @@ mod desktop_pickups;
 mod config;
 mod input_hook;
 mod runtime;
+mod teaser_wand;
 mod keymap;
 #[cfg(target_os = "macos")]
 mod keymap_macos;
@@ -46,6 +47,8 @@ pub const SETTINGS_HEIGHT: f64 = 680.0;
 /// Safety cap for the server-side modal guard: even if the webview never
 /// reports the picker closing, outside clicks close the window again after this.
 const SETTINGS_MODAL_TIMEOUT_MS: u64 = 10 * 60 * 1000;
+static TEASER_WAND_ACTIVE: AtomicBool = AtomicBool::new(false);
+static TEASER_WAND_ORIGIN: Mutex<Option<PhysicalPosition<i32>>> = Mutex::new(None);
 const BROWSER_ARGS: &str = if cfg!(all(windows, feature = "win7")) {
     "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion"
 } else {
@@ -166,7 +169,9 @@ fn social_headroom() -> f64 {
 fn set_social_headroom(window: WebviewWindow, state: State<'_, AppState>, height: u32) -> u32 {
     if window.label() != "main" || social_headroom() == 0.0 { return 0; }
     let height = height.clamp(BASE_SOCIAL_HEADROOM, 360);
-    if state.dragging.load(Ordering::Relaxed) { return social_headroom() as u32; }
+    if state.dragging.load(Ordering::Relaxed) || TEASER_WAND_ACTIVE.load(Ordering::Acquire) {
+        return social_headroom() as u32;
+    }
     if SOCIAL_HEADROOM.swap(height, Ordering::Relaxed) != height {
         let settings = state.settings.lock().unwrap();
         resize_anchored_bottom_center(&window, &settings.keyboard_layout, settings.scale);
@@ -448,7 +453,7 @@ fn start_position_watcher(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
             let Some(_win) = app.get_webview_window("main") else {
                 continue;
             };
-            if !main_window_is_visible(&app) {
+            if !main_window_is_visible(&app) || TEASER_WAND_ACTIVE.load(Ordering::Acquire) {
                 continue;
             }
             let Some((x, mut y, _, _)) = main_window_rect(&app) else {
@@ -462,12 +467,10 @@ fn start_position_watcher(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
                 continue;
             }
             last = Some((x, y));
-            let persistent_y = y.saturating_add(((social_headroom() - BASE_SOCIAL_HEADROOM as f64)
-                .max(0.0) * _win.scale_factor().unwrap_or(1.0)).round() as i32);
             let mut s = settings.lock().unwrap();
-            if s.x != Some(x) || s.y != Some(persistent_y) {
+            if s.x != Some(x) || s.y != Some(y) {
                 s.x = Some(x);
-                s.y = Some(persistent_y);
+                s.y = Some(y);
                 save_settings(&s);
             }
         }
@@ -569,6 +572,66 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
     state.dragging.store(dragging, Ordering::Relaxed);
 }
 
+fn peek_snap_position(
+    cursor: (f64, f64),
+    position: PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    work_position: PhysicalPosition<i32>,
+    work_size: tauri::PhysicalSize<u32>,
+    scale: f64,
+) -> Option<(&'static str, PhysicalPosition<i32>)> {
+    let (cx, cy) = cursor;
+    let left = work_position.x;
+    let top = work_position.y;
+    let right = left + work_size.width as i32;
+    let bottom = top + work_size.height as i32;
+    let corner = 120.0 * scale;
+    if (cx - f64::from(left) < corner || f64::from(right) - cx < corner)
+        && (cy - f64::from(top) < corner || f64::from(bottom) - cy < corner)
+    {
+        return None;
+    }
+    let width = f64::from(size.width);
+    let left_push = f64::from(left - position.x);
+    let right_push = f64::from(position.x + size.width as i32 - right);
+    let edge_margin = 8.0 * scale;
+    let (edge, x) = if left_push >= width * 0.24
+        || (left_push >= width * 0.08 && cx <= f64::from(left) + edge_margin)
+    {
+        ("left", left)
+    } else if right_push >= width * 0.24
+        || (right_push >= width * 0.08 && cx >= f64::from(right) - edge_margin)
+    {
+        ("right", right - size.width as i32)
+    } else {
+        return None;
+    };
+    let y = position.y.clamp(top, (bottom - size.height as i32).max(top));
+    Some((edge, PhysicalPosition::new(x, y)))
+}
+
+#[tauri::command]
+fn snap_pet_peek_edge(window: WebviewWindow, state: State<'_, AppState>) -> Result<&'static str, String> {
+    if window.label() != "main" || cfg!(feature = "win7") || social::in_party()
+        || window.app_handle().get_webview_window("guest").is_some() || runtime::paused()
+        || state.settings.lock().unwrap().privacy_mode
+    {
+        return Ok("none");
+    }
+    let Some(cursor) = cursor_pos_for(&window) else { return Ok("none"); };
+    let Some(monitor) = window.monitor_from_point(cursor.0, cursor.1).map_err(|error| error.to_string())? else {
+        return Ok("none");
+    };
+    let work = monitor.work_area();
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?;
+    let Some((edge, snap_position)) = peek_snap_position(cursor, position, size, work.position, work.size, monitor.scale_factor()) else {
+        return Ok("none");
+    };
+    window.set_position(snap_position).map_err(|error| error.to_string())?;
+    Ok(edge)
+}
+
 #[tauri::command]
 fn move_pet_window(app: AppHandle, window: WebviewWindow, state: State<'_, AppState>, dx: f64, dy: f64) -> Result<(), String> {
     if !matches!(window.label(), "main" | "guest") || !state.dragging.load(Ordering::Relaxed)
@@ -586,6 +649,34 @@ fn move_pet_window(app: AppHandle, window: WebviewWindow, state: State<'_, AppSt
         guest.set_position(PhysicalPosition::new(p.x.saturating_add(offset_x), p.y.saturating_add(offset_y))).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_teaser_wand_active(window: WebviewWindow, state: State<'_, AppState>, active: bool) -> bool {
+    if window.label() != "main" { return false; }
+    let mut origin = TEASER_WAND_ORIGIN.lock().unwrap();
+    if active {
+        if !cfg!(all(windows, not(feature = "win7"))) || !is_deskbox_managed()
+            || !social::can_practice_wand() || runtime::paused() || state.dragging.load(Ordering::Relaxed)
+        { return false; }
+        let settings = state.settings.lock().unwrap();
+        if settings.privacy_mode || settings.click_through_locked { return false; }
+        if origin.is_none() {
+            let Ok(position) = window.outer_position() else { return false; };
+            *origin = Some(position);
+            TEASER_WAND_ACTIVE.store(true, Ordering::Release);
+            #[cfg(windows)]
+            teaser_wand::show_wand_overlay(true);
+        }
+    } else {
+        #[cfg(windows)]
+        teaser_wand::show_wand_overlay(false);
+        if let Some(position) = origin.take() {
+            let _ = window.set_position(position);
+        }
+        TEASER_WAND_ACTIVE.store(false, Ordering::Release);
+    }
+    true
 }
 
 fn place_settings_window(app: &AppHandle, win: &WebviewWindow) {
@@ -882,12 +973,21 @@ fn show_pet_context_menu(window: &WebviewWindow, own_cat: bool) -> tauri::Result
     let panel = MenuItem::with_id(app, "pet_context_box_panel", "BOX控制面板", true, None::<&str>)?;
     let water = MenuItem::with_id(app, "pet_context_water", "喝水", true, None::<&str>)?;
     let appearance = MenuItem::with_id(app, "pet_context_appearance", "猫咪外观", true, None::<&str>)?;
+    let teaser_label = if TEASER_WAND_ACTIVE.load(Ordering::Relaxed) { "停止自由逗猫" } else { "自由逗猫" };
+    let teaser = MenuItem::with_id(app, "pet_context_teaser_wand", teaser_label,
+        window.label() == "main" && cfg!(all(windows, not(feature = "win7"))) &&
+            (TEASER_WAND_ACTIVE.load(Ordering::Relaxed) || social::can_practice_wand()), None::<&str>)?;
     let menu = if own_cat && social::in_party() {
         let home = MenuItem::with_id(app, "pet_context_party_home", "回家", true, None::<&str>)?;
-        Menu::with_items(app, &[&home, &panel, &water, &appearance])?
+        if app.get_webview_window("guest").is_some() {
+            let interactions = MenuItem::with_id(app, "pet_context_party_interactions", "聚会互动", true, None::<&str>)?;
+            Menu::with_items(app, &[&interactions, &home, &panel, &water, &appearance])?
+        } else {
+            Menu::with_items(app, &[&home, &panel, &water, &appearance])?
+        }
     } else if window.label() == "main" && !cfg!(feature = "win7") {
         let fish = MenuItem::with_id(app, "pet_context_feed_fish", "喂鱼干", true, None::<&str>)?;
-        Menu::with_items(app, &[&panel, &water, &fish, &appearance])?
+        Menu::with_items(app, &[&panel, &water, &fish, &appearance, &teaser])?
     } else {
         Menu::with_items(app, &[&panel, &water, &appearance])?
     };
@@ -1462,8 +1562,13 @@ fn run_inner(_restarting: bool) {
             "pet_context_box_panel" => show_settings_window(app),
             "pet_context_water" => show_water_window(app),
             "pet_context_feed_fish" => { let _ = app.emit_to("main", "cat-feed-fish", ()); }
+            "pet_context_teaser_wand" => {
+                let action=if TEASER_WAND_ACTIVE.load(Ordering::Relaxed) { "stop" } else { "start" };
+                let _=app.emit_to("main", "cat-teaser-wand", serde_json::json!({"action":action}));
+            }
             "pet_context_appearance" => show_appearance_window(app),
             "pet_context_party_home" => { let _ = app.emit_to("main", "cat-party-home", ()); }
+            "pet_context_party_interactions" => { let _ = app.emit_to("guest", "cat-party-interactions", ()); }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
@@ -1476,6 +1581,7 @@ fn run_inner(_restarting: bool) {
             water_sync::set_water_ledger,
             open_water_reminder,
             social::submit_social,
+            social::submit_wand_pounce,
             social::set_social_activity,
             social::open_social,
             is_deskbox_managed,
@@ -1495,9 +1601,14 @@ fn run_inner(_restarting: bool) {
             open_project_page,
             open_release_page,
             set_dragging,
+            snap_pet_peek_edge,
             move_pet_window,
             set_hit_regions,
             set_social_headroom,
+            set_teaser_wand_active,
+            teaser_wand::set_party_wand_position,
+            teaser_wand::get_teaser_wand_screen_state,
+            teaser_wand::set_teaser_wand_window_pos,
             reset_position,
             get_app_version,
             is_win7_mode,
@@ -1520,6 +1631,28 @@ fn is_deskbox_managed() -> bool {
 mod tests {
     use super::{cursor_to_window_pixels, point_in_rect};
     use tauri::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn edge_peek_distinguishes_side_drags_from_parking_in_corners() {
+        let work_origin = PhysicalPosition::new(-1920, 0);
+        let work_size = PhysicalSize::new(1920, 1040);
+        let pet_size = PhysicalSize::new(420, 300);
+        let placement = |x, y, cursor_x, cursor_y| {
+            super::peek_snap_position(
+                (cursor_x, cursor_y),
+                PhysicalPosition::new(x, y),
+                pet_size,
+                work_origin,
+                work_size,
+                1.0,
+            )
+        };
+        assert_eq!(placement(-2030, 300, -1830.0, 500.0), Some(("left", PhysicalPosition::new(-1920, 300))));
+        assert_eq!(placement(-380, 300, -6.0, 500.0), Some(("right", PhysicalPosition::new(-420, 300))));
+        assert_eq!(placement(-2030, 30, -1850.0, 80.0), None);
+        assert_eq!(placement(-305, 800, -60.0, 980.0), None);
+        assert_eq!(placement(-1930, 300, -1700.0, 500.0), None);
+    }
 
     #[test]
     fn compact_keyboard_selection_survives_reload_and_uses_intermediate_width() {

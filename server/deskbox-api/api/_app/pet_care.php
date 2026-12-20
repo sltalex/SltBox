@@ -35,6 +35,7 @@ function pet_shop(): array {
     return [
         ['id'=>'fish_meal','name'=>'小鱼饭','price'=>20,'kind'=>'food','description'=>'喂食一次增加 25 饱食度、5 心情和 10 经验。'],
         ['id'=>'wool_ball','name'=>'毛线球','price'=>1500,'kind'=>'toy','description'=>'永久玩具，每 10 分钟可陪玩一次，增加 12 心情和 5 经验。'],
+        ['id'=>'teaser_wand','name'=>'逗猫棒','price'=>1500,'kind'=>'toy','description'=>'永久玩具。猫咪回家后可以练习扑抓，完成训练可获得加点。'],
         ['id'=>'star_glow','name'=>'星光特效','price'=>1000,'kind'=>'effect','description'=>'永久装饰，在桌面小猫周围显示星光。'],
         ['id'=>'hit_spark','name'=>'击中火花','price'=>1000,'kind'=>'impact','description'=>'永久击键特效，小猫击中键盘时迸出像素火花，可与环绕装饰同时装备。'],
         ['id'=>'bat','name'=>'蝙蝠','price'=>500,'kind'=>'effect','repeatable'=>true,'max_quantity'=>99,'description'=>'每只 500 金币，可购买多只并选择装备数量，在猫咪身后随机游动，串门随行。'],
@@ -144,6 +145,7 @@ function pet_care_action(PDO $db, string $id, string $op, array $body, int $now)
         $item=null;
         foreach(pet_shop() as $candidate) if($candidate['id']===($body['item']??'')) $item=$candidate;
         if (!$item) pets_error('商品不存在。',404);
+        if ($item['id']==='teaser_wand' && !pet_wand_available($db)) pets_error('逗猫棒赛事尚未开放。',409);
         if (!pet_purchase($db,$id,$item,$body,$now)) return true;
         $quantity=pet_quantity($db,$id,$item['id']);
         if ($quantity>0) pets_query($db,'UPDATE pet_inventory SET quantity=quantity+1 WHERE user_id=? AND item_id=?',[$id,$item['id']]);

@@ -4,6 +4,8 @@ if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 require_once __DIR__ . '/pet_care.php';
 require_once __DIR__ . '/pet_water.php';
 require_once __DIR__ . '/pet_parties.php';
+require_once __DIR__ . '/pet_wand.php';
+require_once __DIR__ . '/pet_party_interactions.php';
 
 const PET_VISIT_CAPACITY = 5;
 const PET_OUTFIT_BYTES = 8 * 1024 * 1024;
@@ -174,7 +176,7 @@ function pets_input_activity(PDO $db, string $id, mixed $activity, int $now): vo
     if ($previous) pets_query($db,'UPDATE pet_input_activity SET home_id=?,epoch=?,seq=?,typing=?,mouse=?,updated_at=? WHERE user_id=?',[$members[0],$activity['epoch'],$activity['seq'],$activity['typing'],$activity['mouse'],$now,$id]);
     else pets_query($db,'INSERT INTO pet_input_activity(user_id,home_id,epoch,seq,typing,mouse,updated_at) VALUES(?,?,?,?,?,?,?)',[$id,$members[0],$activity['epoch'],$activity['seq'],$activity['typing'],$activity['mouse'],$now]);
 }
-function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): array {
+function pets_snapshot(PDO $db, string $id, int $now, string $search = '', ?int $nowMs = null): array {
     $me=pets_profile($db,$id); $directory=[];
     $myCare=pet_care_view(pet_care_ensure($db,$id,$now));
     $pickups=pet_pickups_state($db,$id,$myCare,$now);
@@ -206,23 +208,35 @@ function pets_snapshot(PDO $db, string $id, int $now, string $search = ''): arra
     } unset($s);
     $events=pets_query($db,'SELECT e.*,p.name AS sender_name,q.name AS recipient_name FROM pet_events e LEFT JOIN pet_profiles p ON p.user_id=e.sender LEFT JOIN pet_profiles q ON q.user_id=e.recipient WHERE (e.sender=? OR e.recipient=?) AND e.created_at>=? ORDER BY e.created_at DESC,e.id DESC LIMIT 30',[$id,$id,$now-604800])->fetchAll(PDO::FETCH_ASSOC);
     $party=pet_party_member($db,$id);
-    $members=$party ? array_column(pet_party_rows($db,$party['party_id']),'user_id') : pets_visit_members($db,$id,$now);
+    $nowMs ??= $now * 1000;
+    $wandAvailable=pet_wand_available($db);
+    $wand=$wandAvailable?pet_wand_snapshot($db,$id,$party,$nowMs):null;
+    $partyMembers=$party ? pet_party_rows($db,$party['party_id']) : [];
+    $members=$party ? array_column($partyMembers,'user_id') : pets_visit_members($db,$id,$now);
     $roster=[]; $activity=[];
     foreach ($members as $member) {
         $roster[]=pets_public(pets_profile($db,$member),true)+['care'=>pet_care_view(pet_care_ensure($db,$member,$now))];
         $signal=pets_query($db,'SELECT user_id,epoch,seq,typing,mouse,updated_at FROM pet_input_activity WHERE user_id=? AND home_id=? AND updated_at>=? AND updated_at<=?',[$member,$members[0],$now-5,$now])->fetch(PDO::FETCH_ASSOC);
         if ($signal) { foreach (['seq','typing','mouse','updated_at'] as $field) $signal[$field]=(int)$signal[$field]; $activity[]=$signal; }
     }
+    $partyInteractions=pet_party_interactions_available($db);
+    $partyView=$party ? ['id'=>$party['party_id'],'joined_at'=>(int)$party['joined_at'],'members'=>$roster] : null;
+    if ($partyView && $partyInteractions) {
+        $partyView['interactions']=pet_party_interactions_view($db,$id,$party['party_id'],$partyMembers,$nowMs,$wandAvailable);
+    }
     return ['me'=>pets_public($me)+['friend_code'=>$me['friend_code'],'coins'=>(int)$me['coins'],'reward_day'=>$me['reward_day'],
-        'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),'shop'=>pet_shop(),'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
+        'care'=>$myCare,'incoming_visitors'=>$incoming[$id]??0,'visiting'=>isset($visiting[$id])], 'inventory'=>(object)pet_inventory($db,$id),
+        'shop'=>array_values(array_filter(pet_shop(),static fn(array $item): bool=>$item['id']!=='teaser_wand' || $wand!==null)),
+        'rewards'=>pet_rewards(),'account_wallet'=>pet_account_wallet($db,$id),
         'directory'=>$directory,'directory_more'=>count($rows)>50,'directory_search'=>$search,
         'friends'=>$directory,'sessions'=>$sessions,'events'=>$events,'server_time'=>$now,'visit_capacity'=>PET_VISIT_CAPACITY,'water_nudges_available'=>pet_water_available($db),
-        'party'=>$party ? ['id'=>$party['party_id'],'joined_at'=>(int)$party['joined_at'],'members'=>$roster] : null,
-        'party_capacity'=>PET_PARTY_CAPACITY,
-        'visit_roster'=>$party?[]:$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['party'=>true,'feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'kuro_appearance_521'=>true,'kuro_plaza'=>true,'kuro_plaza_parts'=>true,'kuro_plush_fur'=>true,'kuro_plush_fur_config'=>true,'kuro_face_yuumi'=>true,'kuro_character_type'=>true,'outfit_desktop_v1'=>true,'desktop_pickups'=>true]];
+        'party'=>$partyView,
+        'party_capacity'=>PET_PARTY_CAPACITY,'wand'=>$wand,
+        'visit_roster'=>$party?[]:$roster,'input_activity'=>$activity,'desktop_pickups'=>$pickups,'capabilities'=>['party'=>true,'party_interactions'=>$partyInteractions,'feed_fish'=>true,'visit_input'=>true,'kuro_appearance_v1'=>true,'kuro_appearance_521'=>true,'kuro_plaza'=>true,'kuro_plaza_parts'=>true,'kuro_plush_fur'=>true,'kuro_plush_fur_config'=>true,'kuro_face_yuumi'=>true,'kuro_character_type'=>true,'outfit_desktop_v1'=>true,'desktop_pickups'=>true]];
 }
-function pets_request(PDO $db, string $id, array $body, int $now): array {
+function pets_request(PDO $db, string $id, array $body, int $now, ?int $nowMs = null): array {
     $op=(string)($body['action']??'state');
+    $nowMs ??= $now * 1000;
     $db->beginTransaction();
     try {
         pets_query($db,'SELECT id FROM pet_social_lock WHERE id=1' . ($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite'?'':' FOR UPDATE'))->fetchColumn();
@@ -231,12 +245,15 @@ function pets_request(PDO $db, string $id, array $body, int $now): array {
         if (!in_array($op,['state','browse'],true)) {
             $key=$body['operation_id']??'';
             if (!is_string($key) || !preg_match('/\A[a-zA-Z0-9-]{16,64}\z/',$key)) pets_error('操作编号无效。');
-            $hash=hash('sha256',json_encode($body,JSON_THROW_ON_ERROR));
+            $operationBody=$body;
+            if ($op==='party_interact') unset($operationBody['search']);
+            $hash=hash('sha256',json_encode($operationBody,JSON_THROW_ON_ERROR));
             $old=pets_query($db,'SELECT body_hash FROM pet_operations WHERE user_id=? AND operation_id=?',[$id,$key])->fetchColumn();
             if ($old!==false) {
                 if ($old!==$hash) pets_error('操作编号已被其他请求使用。',409);
             } else {
-                pets_apply($db,$id,$op,$body,$now);
+                if ($op==='party_interact') pet_party_interact($db,$id,$body,$nowMs);
+                elseif (!pet_wand_action($db,$id,$op,$body,$nowMs)) pets_apply($db,$id,$op,$body,$now,$nowMs);
                 pets_query($db,'INSERT INTO pet_operations VALUES(?,?,?,?)',[$id,$key,$hash,$now]);
             }
         }
@@ -244,11 +261,11 @@ function pets_request(PDO $db, string $id, array $body, int $now): array {
             if ($op!=='state') pets_error('动作信号只能随状态同步。');
             pets_input_activity($db,$id,$body['activity'],$now);
         }
-        $result=pets_snapshot($db,$id,$now,(string)($body['search']??'')); $db->commit(); return $result;
+        $result=pets_snapshot($db,$id,$now,(string)($body['search']??''),$nowMs); $db->commit(); return $result;
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
 }
-function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
-    if ($op==='party_leave') { pet_party_leave($db,$id,(string)($b['party']??''),$now); return; }
+function pets_apply(PDO $db, string $id, string $op, array $b, int $now, int $nowMs): void {
+    if ($op==='party_leave') { pet_party_leave($db,$id,(string)($b['party']??''),$nowMs); return; }
     if ($op==='collect_pickup') { pet_collect_pickup($db,$id,$b,$now); return; }
     if (pet_care_action($db,$id,$op,$b,$now)) return;
     if ($op==='profile') {
@@ -364,12 +381,30 @@ function pets_apply(PDO $db, string $id, string $op, array $b, int $now): void {
         pets_query($db,'UPDATE pet_profiles SET coins=coins+3 WHERE user_id=?',[$target]);
         pets_query($db,'INSERT INTO pet_events VALUES(?,?,?,?,?)',[auth_random_id(),$id,$target,'gift',$now]); return;
     }
+    if ($op==='feed_friend_fish') {
+        $giver=pets_profile($db,$id);
+        if ((int)$giver['coins']<3) pets_error('鱼干不足，需要 3 条鱼干才能喂食。',409);
+        $giverCare=pet_care_ensure($db,$id,$now);
+        $targetCare=pet_care_ensure($db,$target,$now);
+        if ((int)$targetCare['hunger']>=100) pets_error('对方的小猫已经吃饱啦。',409);
+        $spent=pets_query($db,'UPDATE pet_profiles SET coins=coins-3 WHERE user_id=? AND coins>=3',[$id]);
+        if ($spent->rowCount()!==1) pets_error('鱼干不足，需要 3 条鱼干才能喂食。',409);
+        pets_query($db,'UPDATE pet_care SET mood=?,updated_at=? WHERE user_id=?',[
+            min(100,(int)$giverCare['mood']+1),$now,$id]);
+        pets_query($db,'UPDATE pet_care SET hunger=?,updated_at=? WHERE user_id=?',[
+            min(100,(int)$targetCare['hunger']+10),$now,$target]);
+        pet_event($db,$id,$target,'feed_friend_fish',$now); return;
+    }
     if (in_array($op,['visit','focus'],true)) {
         if ($op==='visit' && (pet_party_member($db,$id) || pet_party_member($db,$target))) pets_error('有小猫正在聚会，请先回家。',409);
         $seen=pets_query($db,'SELECT last_seen_at FROM pet_presence WHERE user_id=?',[$target])->fetchColumn();
         if ($seen===false || (int)$seen<$now-30) pets_error('对方的小猫还没上线，暂时不能串门或一起专注，可以先送鱼干。',409);
         pets_assert_session_available($db,$op,$id,$target,$now);
         $duration=$op==='visit'?600:1500;
+        if ($op==='visit') {
+            pet_wand_cancel_practice($db,$id,$now);
+            pet_wand_cancel_practice($db,$target,$now);
+        }
         pets_query($db,'INSERT INTO pet_sessions(id,kind,sender,recipient,status,expires_at,duration_seconds,started_at) VALUES(?,?,?,?,?,?,?,?)',
             [auth_random_id(),$op,$id,$target,'active',$now+$duration,$duration,$now]);
         pet_event($db,$id,$target,$op==='visit'?'visit_start':'focus_start',$now); return;

@@ -190,6 +190,45 @@ public sealed class AuthSessionTests
     }
 
     [Fact]
+    public async Task AccountBoundPounce_DoesNotWaitForStatePollingOrUseAnotherAccountsToken()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var http = new HttpClient(new Handler(async (request, token) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/login.php", StringComparison.Ordinal))
+                return Json(HttpStatusCode.OK, SessionJson("user-1", "Simon", "access-1", "refresh-1"));
+            Assert.Equal("access-1", request.Headers.Authorization?.Parameter);
+            if (path.EndsWith("/social.php", StringComparison.Ordinal))
+            {
+                started.SetResult();
+                await release.Task.WaitAsync(token);
+            }
+            return Json(HttpStatusCode.OK, "{}");
+        })) { BaseAddress = new Uri(DeskBoxAuthSession.DefaultApiBaseUrl) };
+        var session = new DeskBoxAuthSession(new MemoryCredentialStore(), http);
+        await session.SignInAsync("Simon", "secret1", timeout.Token);
+        IAuthenticatedAccountApi api = session;
+        Task<HttpResponseMessage> state = api.SendAsync(HttpMethod.Post, "../pets/social.php", [], null, timeout.Token);
+        try
+        {
+            await started.Task.WaitAsync(timeout.Token);
+            using var pounce = await api.SendForAccountAsync(HttpMethod.Post, "../pets/wand.php", [], "user-1", timeout.Token);
+            Assert.Equal(HttpStatusCode.OK, pounce.StatusCode);
+            Assert.False(state.IsCompleted);
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                api.SendForAccountAsync(HttpMethod.Post, "../pets/wand.php", [], "user-2", timeout.Token));
+        }
+        finally
+        {
+            release.TrySetResult();
+            using var response = await state;
+        }
+    }
+
+    [Fact]
     public async Task AuthenticatedApi_SecondUnauthorizedClearsSessionWithoutLooping()
     {
         var credentials = new MemoryCredentialStore();
@@ -329,12 +368,13 @@ public sealed class AuthSessionTests
     };
 
     private static HttpClient Client(Func<HttpRequestMessage, CancellationToken, HttpResponseMessage> handler) =>
-        new(new Handler(handler)) { BaseAddress = new Uri(DeskBoxAuthSession.DefaultApiBaseUrl) };
+        new(new Handler((request, token) => Task.FromResult(handler(request, token))))
+        { BaseAddress = new Uri(DeskBoxAuthSession.DefaultApiBaseUrl) };
 
-    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, HttpResponseMessage> callback) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> callback) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(callback(request, cancellationToken));
+            callback(request, cancellationToken);
     }
 
     private sealed class MemoryCredentialStore : ICredentialStore

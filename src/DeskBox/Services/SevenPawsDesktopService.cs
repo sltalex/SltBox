@@ -94,6 +94,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             }
             foreach (string command in Directory.Exists(Path.Combine(DataRoot, "social-commands")) ? Directory.GetFiles(Path.Combine(DataRoot, "social-commands"), "*.json") : [])
                 SevenPawsFileStore.DeleteCommand(command);
+            ClearWandBridge(DataRoot);
             bool publishBlocked = false;
             TryPublishSocialSnapshot(Path.Combine(DataRoot, "social.json"), new JsonObject
             {
@@ -104,7 +105,11 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             _lifetime = new CancellationTokenSource();
             _ = WatchSettingsRequestsAsync(DataRoot, _lifetime.Token);
             _ = RunSocialAsync(DataRoot, account, _lifetime.Token);
-            if (account is not null) _ = RunWaterSyncAsync(DataRoot, account, _lifetime.Token);
+            if (account is not null)
+            {
+                _ = RunWaterSyncAsync(DataRoot, account, _lifetime.Token);
+                _ = RunWandPouncesAsync(DataRoot, account, _lifetime.Token);
+            }
         }
         finally { _gate.Release(); }
     }
@@ -244,6 +249,40 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     private async Task RunSocialAsync(string root, string? account, CancellationToken token)
     {
         if (account is null) return;
+        string commandsRoot = Path.Combine(root, "social-commands");
+        const string desktopFeedPrefix = "desktop-feed-";
+        const string desktopPartyPrefix = "desktop-party-";
+        var feedWake = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        using var feedWatcher = WatchDesktopCommands();
+
+        FileSystemWatcher? WatchDesktopCommands()
+        {
+            FileSystemWatcher? watcher = null;
+            try
+            {
+                Directory.CreateDirectory(commandsRoot);
+                watcher = new FileSystemWatcher(commandsRoot, "*.json")
+                {
+                    NotifyFilter = NotifyFilters.FileName
+                };
+                void WakeForDesktopCommand(object _, FileSystemEventArgs args)
+                {
+                    if (args.Name is string name && (name.StartsWith(desktopFeedPrefix, StringComparison.Ordinal) ||
+                        name.StartsWith(desktopPartyPrefix, StringComparison.Ordinal))) feedWake.Writer.TryWrite(true);
+                }
+                watcher.Created += WakeForDesktopCommand;
+                watcher.Renamed += WakeForDesktopCommand;
+                watcher.EnableRaisingEvents = true;
+                return watcher;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                watcher?.Dispose();
+                App.Log($"[SevenPawsDesktop] Using polling for desktop commands: {error.GetType().Name}");
+                return null;
+            }
+        }
+
         JsonObject? snapshot = null;
         JsonObject? pendingPublication = null;
         DateTime publicationReceived = DateTime.MinValue;
@@ -258,6 +297,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         string? resultMessage = null;
         string? settingsResultId = null;
         var fishFeedingResults = new JsonObject();
+        var partyInteractionResults = new JsonObject();
         void RecordResult(string path, JsonObject command, string id, string outcome)
         {
             resultId = id;
@@ -268,10 +308,17 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                 if (!token.IsCancellationRequested && _auth.CurrentUser?.Id == account)
                     WriteSettingsNotice(root, id, outcome);
             }
-            if (command["action"]?.GetValue<string>() != "feed_fish" || id.Length != 32) return;
-            fishFeedingResults.Remove(id);
-            fishFeedingResults[id] = outcome;
-            if (fishFeedingResults.Count > 32) fishFeedingResults.Remove(fishFeedingResults.First().Key);
+            if (id.Length != 32) return;
+            var results = command["action"]?.GetValue<string>() switch
+            {
+                "feed_fish" => fishFeedingResults,
+                "party_interact" => partyInteractionResults,
+                _ => null,
+            };
+            if (results is null) return;
+            results.Remove(id);
+            results[id] = outcome;
+            if (results.Count > 32) results.Remove(results.First().Key);
         }
         var effectApplications = new JsonObject();
         string directorySearch = "";
@@ -283,12 +330,12 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         {
             try
             {
-                string commandsRoot = Path.Combine(root, "social-commands");
+                feedWake.Reader.TryRead(out _);
                 string[] commands = Directory.Exists(commandsRoot) ? Directory.GetFiles(commandsRoot, "*.json").OrderBy(File.GetCreationTimeUtc).Take(32).ToArray() : [];
                 double serverNow = (snapshot?["server_time"]?.GetValue<long>() ?? 0) + Math.Max(0, (DateTime.UtcNow - snapshotReceived).TotalSeconds);
                 bool visiting = HasActiveVisit(snapshot, account, serverNow);
                 if (!visiting) DeleteInputActivity(root);
-                if (++ticks >= (visiting ? 1 : 5) || commands.Length > 0)
+                if (++ticks >= (visiting || snapshot?["wand"]?["round"] is JsonObject ? 1 : 5) || commands.Length > 0)
                 {
                     ticks = 0;
                     var stateRequest = new JsonObject { ["action"] = "state", ["search"] = directorySearch };
@@ -369,7 +416,9 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         JsonObject? command = ReadObject(path);
                         if (command is null) continue;
                         string id = command["operation_id"]?.GetValue<string>() ?? "";
-                        if (DateTime.UtcNow - File.GetCreationTimeUtc(path) > TimeSpan.FromMinutes(2))
+                        string? operation = command["action"]?.GetValue<string>();
+                        TimeSpan lifetime = operation == "party_interact" ? TimeSpan.FromSeconds(5) : TimeSpan.FromMinutes(2);
+                        if (DateTime.UtcNow - File.GetCreationTimeUtc(path) > lifetime)
                         {
                             RecordResult(path, command, id, "操作已过期，请刷新后重试。");
                             SevenPawsFileStore.DeleteCommand(path);
@@ -387,7 +436,11 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                                 if (commandVersion >= 9) command.Remove("outfit");
                                 else command["outfit"] = snapshot!["me"]!["outfit"]!.DeepClone();
                             }
-                            AtomicWrite(path, command.ToJsonString());
+                            string filename = Path.GetFileName(path);
+                            // Keep the creation time of short-lived desktop requests across retries.
+                            if (!(operation == "feed_fish" && filename == desktopFeedPrefix + id + ".json") &&
+                                !(operation == "party_interact" && filename == desktopPartyPrefix + id + ".json"))
+                                AtomicWrite(path, command.ToJsonString());
                             snapshot = await RequestAsync(command, account, token);
                             snapshotReceived = DateTime.UtcNow;
                             RecordResult(path, command, id, "操作成功");
@@ -414,6 +467,11 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                     if (effectApplications.Count > 0 && snapshot["me"]?["care"] is JsonObject care)
                         care["effect_applications"] = effectApplications.DeepClone();
                     pendingPublication = snapshot;
+                    long receivedMilliseconds = new DateTimeOffset(snapshotReceived).ToUnixTimeMilliseconds();
+                    if (snapshot["wand"] is JsonObject wand)
+                        wand["received_ms"] = receivedMilliseconds;
+                    if (snapshot["party"]?["interactions"] is JsonObject interactions)
+                        interactions["received_ms"] = receivedMilliseconds;
                     publicationReceived = snapshotReceived;
                     message = "";
                 }
@@ -434,12 +492,18 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                 pendingPublication = null;
             if (pendingPublication is not null && fishFeedingResults.Count > 0)
                 pendingPublication["fish_feeding_results"] = fishFeedingResults.DeepClone();
+            if (pendingPublication is not null && partyInteractionResults.Count > 0)
+                pendingPublication["party_interaction_results"] = partyInteractionResults.DeepClone();
             if (pendingPublication is not null && settingsResultId is not null)
                 pendingPublication["settings_result_id"] = settingsResultId;
             if (pendingPublication is not null && !token.IsCancellationRequested && _auth.CurrentUser?.Id == account &&
                 TryPublishSocialSnapshot(snapshotPath, pendingPublication, ref publishBlocked))
                 pendingPublication = null;
-            try { await Task.Delay(1000, token); } catch (OperationCanceledException) { break; }
+            using var wakeDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            wakeDeadline.CancelAfter(TimeSpan.FromSeconds(1));
+            try { await feedWake.Reader.WaitToReadAsync(wakeDeadline.Token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) when (wakeDeadline.IsCancellationRequested) { }
         }
     }
 
@@ -499,10 +563,13 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    private async Task<JsonObject> RequestAsync(JsonObject body, string account, CancellationToken token, string path = "../pets/social.php")
+    private async Task<JsonObject> RequestAsync(JsonObject body, string account, CancellationToken token, string path = "../pets/social.php", bool timeSensitive = false)
     {
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
-        using var response = await _api.SendAsync(HttpMethod.Post, path, EncodeOutfitJson(body).WrittenSpan.ToArray(), null, token);
+        byte[] jsonBody = EncodeOutfitJson(body).WrittenSpan.ToArray();
+        using var response = timeSensitive
+            ? await _api.SendForAccountAsync(HttpMethod.Post, path, jsonBody, account, token)
+            : await _api.SendAsync(HttpMethod.Post, path, jsonBody, null, token);
         string json = await response.Content.ReadAsStringAsync(token);
         token.ThrowIfCancellationRequested();
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);

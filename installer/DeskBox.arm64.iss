@@ -5,8 +5,8 @@
 ; ISCC /DDeskBoxNativeAot=1 /DDeskBoxBundledRuntime=0 /DMyAppReleaseDir=<publish 目录> DeskBox.arm64.iss
 
 #define MyAppName "SltBox"
-#define MyAppVersion "2026121601"
-#define MyAppVersionInfo "2026.12.16.1"
+#define MyAppVersion "2026122001"
+#define MyAppVersionInfo "2026.12.20.1"
 #define MyAppPublisher "sltalex"
 #define MyAppExeName "DeskBox.exe"
 #define MyAppOutputBaseName "SltBox_Setup"

@@ -1,0 +1,23 @@
+.party-yarn-ball {
+  position: absolute;
+  z-index: 26;
+  left: 0;
+  top: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #fb7185, #dc2626 62%, #7f1d1d);
+  box-shadow: 0 6px 14px #dc26267a, inset 0 2px 4px #ffffff59;
+  font-size: 15px;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.party-yarn-ball[hidden] { display: none; }
+.party-yarn-ball:disabled { pointer-events: none; }
+.party-yarn-ball:focus-visible { outline: 2px solid #fff0cc; outline-offset: 2px; }

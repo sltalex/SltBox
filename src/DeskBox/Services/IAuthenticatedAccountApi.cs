@@ -15,6 +15,11 @@ internal interface IAuthenticatedAccountApi
         string? contentEncoding,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Sends a time-sensitive JSON request for the specified account.</summary>
+    Task<HttpResponseMessage> SendForAccountAsync(
+        HttpMethod method, string relativePath, byte[] jsonBody, string accountId, CancellationToken cancellationToken) =>
+        SendAsync(method, relativePath, jsonBody, null, cancellationToken);
+
     /// <summary>Uploads an arbitrary binary body while keeping bearer-token refresh inside the session.</summary>
     async Task<HttpResponseMessage> SendBinaryAsync(
         HttpMethod method,

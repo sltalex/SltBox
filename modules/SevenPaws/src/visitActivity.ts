@@ -40,9 +40,10 @@ export function recordVisitInput(input: CatInput) {
   }
 }
 
-export function replayVisitActivity(pet: SevenPawsPet, playback: ActivityPlayback, activity: VisitInputActivity | undefined, now: number) {
+export function replayVisitActivity(pet: SevenPawsPet, playback: ActivityPlayback, activity: VisitInputActivity | undefined, now: number,
+  play?: (signal: VisitInputActivity) => void) {
   if (!activity || now - activity.updated_at > 5 || now < activity.updated_at || !Number.isFinite(activity.updated_at)) {
-    playback.timers.forEach(clearTimeout); playback.timers.clear(); pet.clearInput(); return;
+    playback.timers.forEach(clearTimeout); playback.timers.clear(); if (!play) pet.clearInput(); return;
   }
   if (!/^[a-f0-9]{32}$/i.test(activity.epoch) || !Number.isSafeInteger(activity.seq) || activity.seq < 0
     || !Number.isInteger(activity.typing) || activity.typing < 0 || activity.typing > 8
@@ -54,6 +55,7 @@ export function replayVisitActivity(pet: SevenPawsPet, playback: ActivityPlaybac
   playback.updatedAt = activity.updated_at;
   playback.key = key;
   playback.timers.forEach(clearTimeout); playback.timers.clear();
+  if (play) { play(activity); return; }
   const schedule = (run: () => void, delay: number) => {
     const timer = setTimeout(() => { playback.timers.delete(timer); run(); }, delay);
     playback.timers.add(timer);

@@ -3,7 +3,7 @@ use crate::keymap;
 #[cfg(target_os = "macos")]
 use crate::keymap_macos;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -58,13 +58,25 @@ enum RawHookMsg {
     },
     MouseDown(&'static str),
     MouseUp(&'static str),
-    MouseMoved { x: i32, y: i32 },
+    MouseMoved,
     MouseWheel { delta: i32 },
     PickupCollect(String),
 }
 
 static HOOK_TX: OnceLock<mpsc::Sender<RawHookMsg>> = OnceLock::new();
 static ALT_HELD: AtomicBool = AtomicBool::new(false);
+static MOUSE_POSITION: AtomicU64 = AtomicU64::new(0);
+static MOUSE_MOVE_QUEUED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static RAW_MOUSE_READY: AtomicBool = AtomicBool::new(false);
+
+fn enqueue_mouse_move(tx: &mpsc::Sender<RawHookMsg>, x: i32, y: i32) {
+    MOUSE_POSITION.store((u64::from(x as u32) << 32) | u64::from(y as u32), Ordering::Release);
+    if MOUSE_MOVE_QUEUED.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+        && tx.send(RawHookMsg::MouseMoved).is_err() {
+        MOUSE_MOVE_QUEUED.store(false, Ordering::Release);
+    }
+}
 
 fn is_alt_vk(vk: u32) -> bool {
     #[cfg(windows)]
@@ -121,18 +133,29 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
     std::thread::spawn(move || {
         let mut pressed = [false; 1024];
         let mut pressed_at: [Instant; 1024] = [Instant::now(); 1024];
-        let mut last_mouse_emit = Instant::now() - Duration::from_secs(1);
         let mut last_wheel_emit = Instant::now() - Duration::from_secs(1);
         #[cfg(windows)]
         let mut last_mouse_xy: Option<(i32, i32)> = None;
 
         while let Ok(msg) = rx.recv() {
+            if matches!(msg, RawHookMsg::MouseMoved) {
+                MOUSE_MOVE_QUEUED.store(false, Ordering::Release);
+            }
             // Keep Alt unlock tracking alive while suppressing all animation/social input.
             if let RawHookMsg::KeyDown { vk, .. } | RawHookMsg::KeyUp { vk, .. } = &msg {
                 if is_alt_vk(*vk) { ALT_HELD.store(matches!(&msg, RawHookMsg::KeyDown { .. }), Ordering::Relaxed); }
             }
             if crate::runtime::paused() {
                 pressed.fill(false);
+                continue;
+            }
+            if crate::TEASER_WAND_ACTIVE.load(Ordering::Acquire) && !matches!(&msg, RawHookMsg::PickupCollect(_)) {
+                pressed.fill(false);
+                if let RawHookMsg::KeyDown { vk, scan, extended } = msg {
+                    if code_for_raw(vk, scan, extended) == "Escape" {
+                        let _ = app.emit_to("main", "cat-teaser-wand-escape", ());
+                    }
+                }
                 continue;
             }
             match msg {
@@ -226,7 +249,9 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
                         },
                     );
                 }
-                RawHookMsg::MouseMoved { x, y } => {
+                RawHookMsg::MouseMoved => {
+                    let position = MOUSE_POSITION.load(Ordering::Acquire);
+                    let (x, y) = ((position >> 32) as i32, position as i32);
                     // Windows/macOS sensor jitter otherwise wakes a resting cat and keeps it at full FPS.
                     // macOS reports 0,0 here, so the filter only applies where the point is real.
                     #[cfg(windows)]
@@ -235,17 +260,10 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
                             continue;
                         }
                     }
-                    let now = Instant::now();
-                    // 30 Hz is enough for the eye and paw springs; it halves the IPC of high-polling mice.
-                    if now.duration_since(last_mouse_emit) >= Duration::from_millis(33) {
-                        last_mouse_emit = now;
-                        #[cfg(windows)]
-                        {
-                            last_mouse_xy = Some((x, y));
-                        }
-                        let (nx, ny) = normalize_window_point(&app, x, y);
-                        let _ = app.emit("cat-input", CatInput::MouseMoved { nx, ny });
-                    }
+                    #[cfg(windows)]
+                    { last_mouse_xy = Some((x, y)); }
+                    let (nx, ny) = normalize_window_point(&app, x, y);
+                    let _ = app.emit("cat-input", CatInput::MouseMoved { nx, ny });
                 }
                 RawHookMsg::MouseWheel { delta } => {
                     let now = Instant::now();
@@ -259,7 +277,11 @@ pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
     });
 
     #[cfg(windows)]
-    std::thread::spawn(run_windows_hook_loop);
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WH_KEYBOARD_LL, WH_MOUSE_LL};
+        std::thread::spawn(|| run_windows_hook_loop(WH_KEYBOARD_LL, Some(keyboard_hook_proc)));
+        std::thread::spawn(|| run_windows_hook_loop(WH_MOUSE_LL, Some(mouse_hook_proc)));
+    }
     #[cfg(target_os = "macos")]
     std::thread::spawn(move || run_macos_hook_loop(mac_app));
 }
@@ -351,6 +373,12 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: usize, lparam: isiz
         let ms = &*(lparam as *const MSLLHOOKSTRUCT);
         let msg = wparam as u32;
         if let Some(tx) = HOOK_TX.get() {
+            if msg == WM_MOUSEMOVE {
+                if !RAW_MOUSE_READY.load(Ordering::Relaxed) && sample_mouse_now() {
+                    enqueue_mouse_move(tx, ms.pt.x, ms.pt.y);
+                }
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
             let (consumed,pickup)=crate::desktop_pickups::mouse_input(msg,ms.pt.x,ms.pt.y);
             if let Some(id)=pickup {let _=tx.send(RawHookMsg::PickupCollect(id));}
             if consumed {
@@ -358,20 +386,6 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: usize, lparam: isiz
                 return 1;
             }
             match msg {
-                WM_MOUSEMOVE => {
-                    // Bound high-polling mice before allocating/enqueuing IPC work.
-                    static CLOCK: OnceLock<Instant> = OnceLock::new();
-                    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                    let now = CLOCK.get_or_init(Instant::now).elapsed().as_millis() as u64 + 33;
-                    if crate::runtime::paused() || LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
-                        |last| (now.saturating_sub(last) >= 33).then_some(now)).is_err() {
-                        return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
-                    }
-                    let _ = tx.send(RawHookMsg::MouseMoved {
-                        x: ms.pt.x,
-                        y: ms.pt.y,
-                    });
-                }
                 WM_LBUTTONDOWN => {
                     let _ = tx.send(RawHookMsg::MouseDown("left"));
                 }
@@ -404,25 +418,54 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: usize, lparam: isiz
 }
 
 #[cfg(windows)]
-fn run_windows_hook_loop() {
+fn sample_mouse_now() -> bool {
+    static CLOCK: OnceLock<Instant> = OnceLock::new();
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = CLOCK.get_or_init(Instant::now).elapsed().as_millis() as u64 + 16;
+    !crate::runtime::paused() && LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+        |last| (now.saturating_sub(last) >= 16).then_some(now)).is_ok()
+}
+
+#[cfg(windows)]
+fn run_windows_hook_loop(kind: i32, callback: windows_sys::Win32::UI::WindowsAndMessaging::HOOKPROC) {
+    use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_INPUTSINK};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL,
+        CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, SetWindowsHookExW,
+        UnhookWindowsHookEx, HWND_MESSAGE, MSG, WH_MOUSE_LL, WM_INPUT,
     };
 
     unsafe {
         let hmod = GetModuleHandleW(std::ptr::null());
-        let kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), hmod, 0);
-        let ms_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hmod, 0);
+        let hook = SetWindowsHookExW(kind, callback, hmod, 0);
+        let mut sink = std::ptr::null_mut();
+        if kind == WH_MOUSE_LL {
+            let class = [83u16, 84, 65, 84, 73, 67, 0]; // STATIC
+            sink = CreateWindowExW(0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0,
+                HWND_MESSAGE, std::ptr::null_mut(), hmod, std::ptr::null());
+            if !sink.is_null() {
+                // Keep clicks and wheel on the existing hook, including desktop treasure hit tests.
+                let mouse = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink };
+                RAW_MOUSE_READY.store(RegisterRawInputDevices(&mouse, 1,
+                    std::mem::size_of::<RAWINPUTDEVICE>() as u32) != 0, Ordering::Relaxed);
+            }
+        }
 
         let mut msg: MSG = std::mem::zeroed();
-        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {}
-
-        if !kb_hook.is_null() {
-            UnhookWindowsHookEx(kb_hook);
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            if msg.message == WM_INPUT && sample_mouse_now() {
+                if let (Some(tx), Some((x, y))) = (HOOK_TX.get(), crate::cursor_pos()) {
+                    enqueue_mouse_move(tx, x, y);
+                }
+            }
+            DispatchMessageW(&msg);
         }
-        if !ms_hook.is_null() {
-            UnhookWindowsHookEx(ms_hook);
+        if !hook.is_null() {
+            UnhookWindowsHookEx(hook);
+        }
+        if !sink.is_null() {
+            RAW_MOUSE_READY.store(false, Ordering::Relaxed);
+            DestroyWindow(sink);
         }
     }
 }
@@ -546,7 +589,7 @@ fn forward_macos_event(
         | CGEventType::LeftMouseDragged
         | CGEventType::RightMouseDragged
         | CGEventType::OtherMouseDragged => {
-            let _ = tx.send(RawHookMsg::MouseMoved { x: 0, y: 0 });
+            enqueue_mouse_move(tx, 0, 0);
         }
         CGEventType::LeftMouseDown => {
             let _ = tx.send(RawHookMsg::MouseDown("left"));

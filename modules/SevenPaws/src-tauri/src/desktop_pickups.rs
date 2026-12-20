@@ -527,7 +527,7 @@ mod windows {
             "pickup": item.id,
             "operation_id": operation,
         });
-        if let Err(error) = crate::social::submit_social(command) {
+        if let Err(error) = crate::social::queue_social_command(command) {
             let mut scene = STATE.lock().unwrap();
             scene.pending.retain(|pending| pending.id != item.id);
             eprintln!("[DesktopPickups] Could not queue collection: {error}");

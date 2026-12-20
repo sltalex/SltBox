@@ -28,7 +28,7 @@
        this.treatGoalY = this.treatGoalY * 0.42 + (mouth.y + 6) * 0.58;
  
 -      this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
-+      const eatRate = this.boxEatingFish ? 0.8 : 0.235;
++      const eatRate = this.boxEatingFish ? 1.2 : 0.235;
 +      this.treatAmount = Math.max(0, this.treatAmount - dt * eatRate);
        this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
        const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
@@ -450,7 +450,7 @@
        this.treatGoalPos.z = feedZ;
  
 -      this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
-+      const eatRate = this.boxEatingFish ? 0.8 : 0.235;
++      const eatRate = this.boxEatingFish ? 1.2 : 0.235;
 +      this.treatAmount = Math.max(0, this.treatAmount - dt * eatRate);
        this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
        const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));

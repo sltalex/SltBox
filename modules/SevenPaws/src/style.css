@@ -35,9 +35,15 @@ body {
 }
 
 body.social-headroom #stage { top: var(--social-headroom, 84px); }
+body.wand-scene #stage { bottom: 84px; }
+body.social-headroom.wand-scene #stage { top: max(0px, calc(var(--social-headroom, 84px) - 84px)); }
+body.wand-scene .desktop-notice-stack { visibility: hidden; }
+body.visit-duo-active .pet-badge, body.visit-duo-active .social-pet-label,
+body.visit-duo-active .pet-toast, body.visit-duo-active .desktop-notice-stack { visibility: hidden; }
 
 body.visit-away .social-pet-label, body.visit-away .pet-toast,
-body.visit-away .home-pet-adornments, body.visit-away .perm { visibility: hidden; }\nbody.visit-party .social-pet-label { visibility: hidden; }
+body.visit-away .home-pet-adornments, body.visit-away .perm { visibility: hidden; }
+body.visit-party .social-pet-label { visibility: hidden; }
 #stage canvas {
   display: block;
   width: 100%;

@@ -1,0 +1,104 @@
+diff --git a/src/catEngine.ts b/src/catEngine.ts
+--- a/src/catEngine.ts
++++ b/src/catEngine.ts
+@@ -854,5 +854,5 @@
+ 
+-      const eatRate = this.boxEatingFish ? 1.2 : 0.235;
++      const eatRate = this.boxEatingFish ? 6 : 0.235;
+       this.treatAmount = Math.max(0, this.treatAmount - dt * eatRate);
+       this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
+       const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
+@@ -3076,6 +3076,7 @@
+   }
+ 
+   public setDeskPeripheralsHidden(hidden: boolean): void {
++    if (this.deskPeripheralsHidden === hidden) return;
+     this.deskPeripheralsHidden = hidden;
+     if (hidden) {
+       this.petEnergy = 0;
+@@ -3085,6 +3086,7 @@
+       this.annoy = 0;
+       this.idleAct = null;
+     }
++    this.wakeAction();
+   }
+ 
+   public setTeaserWandVisuals(state: {
+@@ -5618,5 +5620,5 @@
+       targetLean = tailDir * 0.14 * this.catTail.reach;
+     }
+-    if (this.boxCursor && !this.privacyMode && !this.asleep && !this.treatActive && !peekWanted) targetLean += this.boxCursor.lean * 1.4;
++    if (this.boxCursor && !this.teaserWandVisualActive && !this.privacyMode && !this.asleep && !this.treatActive && !peekWanted) targetLean += this.boxCursor.lean * 1.4;
+     const sip = (performance.now() - this.boxSipAt) / 1350;
+     if (!this.privacyMode && sip < 1) targetLean += 0.58 * Math.sin(Math.PI * sip);
+@@ -6049,7 +6051,7 @@
+       targetGazeY = -this.teaserWandGazeYUp;
+     }
+-    if (this.boxCursor && !this.privacyMode && !this.asleep && !this.treatActive && scruffClamped < .1 && !peekWanted) {
++    if (this.boxCursor && !this.teaserWandVisualActive && !this.privacyMode && !this.asleep && !this.treatActive && scruffClamped < .1 && !peekWanted) {
+       targetGazeX = this.boxCursor.gazeX; targetGazeY = this.boxCursor.gazeY;
+     }
+     targetGazeX = this.boxDuoPose?.gazeX ?? targetGazeX;
+     targetGazeY = this.boxDuoPose?.gazeY === undefined ? targetGazeY : -this.boxDuoPose.gazeY;
+@@ -6626,7 +6628,7 @@
+       ctx.restore();
+ 
+       // Layer 2: Mini mouse & mechanical keyboard (slide & fade cleanly away in Edge Peek Mode)
+-      if (peekP < 0.78) {
++      if (!this.deskPeripheralsHidden && peekP < 0.78) {
+         ctx.save();
+         if (peekP > 0.01) {
+           ctx.globalAlpha = Math.max(0, 1 - peekP * 1.35);
+@@ -6789,7 +6791,7 @@
+       ctx.restore();
+ 
+       // Layer 2: KuroCat's real 2D mechanical keyboard, mouse/tablet or gamepad
+-      if (peekP < 0.78 && this.plazaSprite2d.shouldShowKeyboard()) {
++      if (!this.deskPeripheralsHidden && peekP < 0.78 && this.plazaSprite2d.shouldShowKeyboard()) {
+         if (this.gamepadActive) {
+           this.drawGamepad2D(ctx, peekP);
+         } else {
+@@ -6879,7 +6881,7 @@
+         },
+       };
+       this.fishing2dHook.drawBackground(fishingRc);
+-    } else if (peekP < 0.78) {
++    } else if (!this.deskPeripheralsHidden && peekP < 0.78) {
+       if (this.gamepadActive) {
+         this.drawGamepad2D(ctx, peekP);
+       } else {
+diff --git a/src/catEngine3d.ts b/src/catEngine3d.ts
+--- a/src/catEngine3d.ts
++++ b/src/catEngine3d.ts
+@@ -7904,5 +7904,5 @@
+ 
+-      const eatRate = this.boxEatingFish ? 1.2 : 0.235;
++      const eatRate = this.boxEatingFish ? 6 : 0.235;
+       this.treatAmount = Math.max(0, this.treatAmount - dt * eatRate);
+       this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
+       const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
+@@ -8868,4 +8868,4 @@
+     }
+-    this.desk.deskGroup.visible = peek < 0.85;
++    this.desk.deskGroup.visible = !this.deskPeripheralsHidden && peek < 0.85;
+     this.catShadow.visible = !isNaiwaStanding && this.chromaKeyBg === null && peek < 0.35;
+ 
+diff --git a/src/visit/duoSocialController.ts b/src/visit/duoSocialController.ts
+--- a/src/visit/duoSocialController.ts
++++ b/src/visit/duoSocialController.ts
+@@ -40,6 +40,7 @@
+   clearBubbles: () => void;
+   /** Emits per-frame choreography offsets (pixels) so host can compose cleanly with stacked head-riding! */
+   setSocialOffsets?: (hostX: number, hostY: number, guestX: number, guestY: number) => void;
+   onPhaseChange?: (phase: DuoSocialPhase) => void;
++  showComicText?: boolean;
+ }
+ 
+@@ -534,6 +535,7 @@
+   }
+ 
+   private spawnComicPop(x: number, y: number, text: string, color: string, size = 20, dur = 0.38): void {
++    if (this.bridge.showComicText === false) return;
+     this.comicPops.push({
+       x,
+       y,

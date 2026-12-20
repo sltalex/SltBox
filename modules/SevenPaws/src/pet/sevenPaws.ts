@@ -8,6 +8,9 @@ import { onRuntime, onPetAction } from '../runtimeBridge';
 import { runtimePaused } from '../runtimePolicy';
 import type { PetCare } from '../socialBridge';
 import { isFelinePlaza } from '../plazaAppearance';
+import type { TeaserWandVisualState } from '../teaserWandTypes';
+import type { PartyProp, PartyTouch } from '../partyInteractions';
+import type { PartyKeyboardSide } from './partySharedKeyboard';
 
 type Region = [number, number, number, number];
 
@@ -35,6 +38,8 @@ export interface RefCatApi {
   setLayout(layout: string): void;
   setAfterRender(callback: (() => void) | null): void;
   captureFrame(opacity: number): ImageData | null;
+  setTeaserWandVisuals?(visuals: TeaserWandVisualState): void;
+  bubblePlacement?(noticesHeight: number): { bottom: number; headroom: number };
   destroy(): void;
 }
 
@@ -71,6 +76,7 @@ export class SevenPawsPet {
   private debugErrorLogged = false;
   private visitHidden = false;
   private visitSuspended = false;
+  private deskSceneActive = false;
   private visitPose: VisitPose | null = null;
   private runtimeSuspended = false;
   private destroyed = false;
@@ -137,7 +143,7 @@ export class SevenPawsPet {
   }
 
   handleInput(ev: CatInput) {
-    if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose) return;
+    if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose || this.deskSceneActive) return;
     switch (ev.kind) {
       case "keyDown":
         if (ev.repeat) return;
@@ -198,6 +204,40 @@ export class SevenPawsPet {
         this.api.tap(ev.side);
         break;
     }
+  }
+
+  setTeaserWandVisuals(visuals: TeaserWandVisualState) {
+    this.api.setTeaserWandVisuals?.(visuals);
+  }
+
+  playWandWallBonk() {
+    if (this.api instanceof KuroCat) this.api.playWandWallBonk();
+  }
+
+  setDeskSceneActive(active: boolean) {
+    if (active === this.deskSceneActive) return;
+    this.deskSceneActive = active;
+    this.clearInput();
+    if (this.api instanceof KuroCat) this.api.setDeskSceneActive(active);
+    this.refreshHitRegions();
+  }
+
+  setPartyWandFrame(position: { x: number; y: number }, visuals: TeaserWandVisualState) {
+    if (this.api instanceof KuroCat && this.canShowReminder() && !document.hidden) this.api.setPartyWandFrame(position, visuals);
+  }
+
+  clearPartyWandFrame() {
+    if (this.api instanceof KuroCat) this.api.clearPartyWandFrame();
+  }
+
+  performCompanionAction(action: 'wave' | 'cheer') {
+    if (!this.deskSceneActive && this.canShowReminder() && this.api instanceof KuroCat) this.api.performCompanionAction(action);
+  }
+
+  getDuoEngine() { return this.api instanceof KuroCat ? this.api.getDuoEngine() : null; }
+
+  bubblePlacement(noticesHeight: number) {
+    return this.api.bubblePlacement?.(noticesHeight) ?? { bottom: 475, headroom: 84 };
   }
 
   pickHead(clientX: number, clientY: number): PawSide | null {
@@ -279,6 +319,30 @@ export class SevenPawsPet {
     return this.api instanceof KuroCat && !this.visitHidden && !this.visitSuspended ? this.api.capturePoseDataUrl() : '';
   }
 
+  private partyRenderer() {
+    return this.api instanceof KuroCat && !this.runtimeSuspended && !this.visitHidden && !this.visitSuspended &&
+      !document.hidden ? this.api : null;
+  }
+
+  partyCatZone(x: number, y: number) { return this.partyRenderer()?.partyCatZone(x, y) ?? null; }
+  playPartyTouch(gesture: PartyTouch, petX?: number) { this.partyRenderer()?.playPartyTouch(gesture, petX); }
+  playPartyYarn(direction: -1 | 1) { this.partyRenderer()?.playPartyYarn(direction); }
+  fullPartyFrame() { return this.partyRenderer()?.capturePoseDataUrl(false) ?? ''; }
+
+  setPartyProp(prop: PartyProp) {
+    if (this.api instanceof KuroCat && this.api.setPartyProp(prop)) this.refreshHitRegions();
+  }
+
+  pulsePartyProp() { this.partyRenderer()?.pulsePartyProp(); }
+
+  setPartySharedKeyboard(role: PartyKeyboardSide | null, centerX?: number, owner?: SevenPawsPet) {
+    if (this.api instanceof KuroCat && this.api.setPartySharedKeyboard(role, centerX, owner?.partyRenderer() ?? undefined)) {
+      this.refreshHitRegions();
+    }
+  }
+
+  partySharedKey(side: PartyKeyboardSide) { this.partyRenderer()?.partySharedKey(side); }
+
   private syncEnabled() {
     this.clearInput();
     this.api.setInputEnabled(!this.runtimeSuspended && !document.hidden && !this.visitHidden && !this.visitSuspended);
@@ -286,7 +350,7 @@ export class SevenPawsPet {
   }
 
   performSocial(kind: string, elapsed = 0, side = -1) {
-    if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose) return;
+    if (this.runtimeSuspended || document.hidden || this.visitHidden || this.visitSuspended || this.visitPose || this.deskSceneActive) return;
     this.api.performSocial(kind, elapsed, side);
   }
 

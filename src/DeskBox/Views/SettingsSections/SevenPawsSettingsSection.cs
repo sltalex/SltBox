@@ -12,6 +12,7 @@ namespace DeskBox.Views.SettingsSections;
 public sealed partial class SevenPawsSettingsSection : UserControl
 {
     private readonly SevenPawsSettingsController _editor;
+    private readonly SevenPawsDesktopService _service;
     private readonly Action<string> _showNotice;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly TextBlock _status = Text("");
@@ -21,6 +22,10 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         _directory = new() { Spacing = 6 }, _shop = new() { Spacing = 6 }, _rewards = new() { Spacing = 6 },
         _sessions = new() { Spacing = 6 }, _events = new() { Spacing = 6 }, _online = new() { Spacing = 10 };
     private readonly List<(TextBlock Text, double Deadline)> _countdowns = [];
+    private string? _heldFeedTarget;
+    private Microsoft.UI.Xaml.Input.PointerRoutedEventArgs? _heldFeedEvent;
+    private bool _feedingContinuously;
+    private bool _suppressFeedClick;
     private readonly ContentControl _onlineHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private bool _active;
     private int _shopCategory;
@@ -28,7 +33,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
 
     public SevenPawsSettingsSection()
     {
-        var service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
+        var service = _service = App.Current.Services.GetRequiredService<SevenPawsDesktopService>();
         _showNotice = service.ShowSettingsNotice;
         _editor = new(service.ReadSettingsSnapshot, service.SubmitSettingsCommand, _showNotice);
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Styles/SettingsOverviewResources.xaml") });
@@ -71,7 +76,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         var tabs = CreateTabs("小猫功能");
         foreach (var (title, body) in new[]
         {
-            ("大家的小猫", browse), ("金币商店", _shop), ("成长礼物", _rewards), ("最近互动", _events)
+            ("大家的小猫", browse), ("金币商店", _shop), ("成长礼物", _rewards), ("最近互动", _events), ("逗猫棒", _wand)
         })
         {
             tabs.TabItems.Add(new TabViewItem
@@ -86,7 +91,10 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         _onlineHost.Content = _online; root.Children.Add(_onlineHost); Content = root;
         _timer.Tick += (_, _) => Refresh();
         Loaded += (_, _) => { if (_active) { Refresh(); _timer.Start(); } };
-        Unloaded += (_, _) => _timer.Stop();
+        AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(PanelPointerReleased), true);
+        AddHandler(UIElement.PointerCanceledEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(PanelPointerCanceled), true);
+        AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(PanelPointerCanceled), true);
+        Unloaded += (_, _) => { StopContinuousFeed(); _timer.Stop(); };
     }
 
     private static TabView CreateTabs(string name)
@@ -116,7 +124,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     {
         _active = active;
         if (active) { Refresh(); _timer.Start(); }
-        else _timer.Stop();
+        else { StopContinuousFeed(); _timer.Stop(); }
     }
 
     private static TextBlock Text(string value) => new() { Text = value, FontSize = 13, TextWrapping = TextWrapping.Wrap };
@@ -198,6 +206,111 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         if (!string.IsNullOrEmpty(hint)) ToolTipService.SetToolTip(button, hint);
         return button;
     }
+    private Button FeedFishCommand(JsonObject args, bool enabled, string hint)
+    {
+        string target = S(args, "target");
+        string session = _editor.Session;
+        var button = Action("喂鱼干", () => Send("feed_friend_fish", args, session));
+        button.IsEnabled = enabled;
+        ToolTipService.SetToolTip(button, hint);
+        button.MinWidth = 78;
+        button.Tag = target;
+        button.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(FeedFishPointerPressed), true);
+        button.Click += (_, _) =>
+        {
+            if (_suppressFeedClick) { _suppressFeedClick = false; return; }
+            if (button.Tag is string target) Send("feed_friend_fish", new JsonObject { ["target"] = target }, _formSession);
+        };
+        return button;
+    }
+
+    private void FeedFishPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (e.Pointer.PointerDeviceType.ToString() != "Mouse" ||
+            !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
+            sender is not Button button || button.Tag is not string target)
+            return;
+
+        e.Handled = true;
+        if (_heldFeedEvent is not null) return;
+        if (_editor.FeedFriendFishStopReason(target) is { } reason)
+        {
+            _showNotice(reason);
+            return;
+        }
+
+        if (!CapturePointer(e.Pointer)) return;
+        _suppressFeedClick = true;
+        _heldFeedEvent = e;
+        _heldFeedTarget = target;
+        _ = FeedFishWhileHeldAsync(target, _formSession);
+    }
+
+    private async Task FeedFishWhileHeldAsync(string target, string session)
+    {
+        if (_feedingContinuously) return;
+        _feedingContinuously = true;
+        try
+        {
+            while (_heldFeedTarget == target && _active && _formSession == session)
+            {
+                if (_editor.FeedFriendFishStopReason(target) is { } reason)
+                {
+                    StopContinuousFeed();
+                    if (reason != "请等待上一条鱼干喂食结果。") _showNotice(reason);
+                    return;
+                }
+
+                Send("feed_friend_fish", new JsonObject { ["target"] = target }, session);
+                string? operation = _editor.Pending;
+                if (operation is null)
+                {
+                    StopContinuousFeed();
+                    return;
+                }
+
+                DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(2);
+                while (_heldFeedTarget == target && _editor.Pending == operation && DateTimeOffset.UtcNow < deadline)
+                {
+                    await Task.Delay(100);
+                    Refresh();
+                }
+
+                if (_heldFeedTarget != target) return;
+                Refresh();
+                if (_editor.Pending is not null || !_editor.WasSettingsCommandSuccessful(operation))
+                {
+                    StopContinuousFeed();
+                    return;
+                }
+                await Task.Delay(120);
+            }
+        }
+        finally { _feedingContinuously = false; }
+    }
+
+    private void PanelPointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_heldFeedEvent?.Pointer.PointerId != e.Pointer.PointerId) return;
+        e.Handled = true;
+        StopContinuousFeed();
+        DispatcherQueue.TryEnqueue(() => _suppressFeedClick = false);
+    }
+
+    private void PanelPointerCanceled(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_heldFeedEvent?.Pointer.PointerId != e.Pointer.PointerId) return;
+        StopContinuousFeed();
+        _suppressFeedClick = false;
+    }
+
+    private void StopContinuousFeed()
+    {
+        var pointer = _heldFeedEvent?.Pointer;
+        _heldFeedEvent = null;
+        _heldFeedTarget = null;
+        if (pointer is not null) ReleasePointerCapture(pointer);
+    }
     private void SaveName()
     {
         if (_editor.State["me"] is not JsonObject me) return;
@@ -218,12 +331,17 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         {
             _editor.Refresh();
             string identity = _editor.Session + ":" + S(_editor.State["me"], "user_id");
-            if (_identity != identity) { _identity = identity; _name.Text = ""; _search.Text = ""; _paletteItem = ""; _paletteDrafts.Clear(); }
+            if (_identity != identity) { StopContinuousFeed(); _identity = identity; _name.Text = ""; _search.Text = ""; _paletteItem = ""; _paletteDrafts.Clear(); ResetWandHistory(); }
             _formSession = _editor.Session; _status.Text = _editor.Status;
             _online.Visibility = _editor.Connected ? Visibility.Visible : Visibility.Collapsed;
-            _onlineHost.IsEnabled = _editor.Pending is null;
+            _onlineHost.IsEnabled = _editor.Pending is null || _heldFeedEvent is not null;
             var content = _editor.State.DeepClone().AsObject();
             foreach (string key in new[] { "server_time", "message", "result_id", "result_message", "settings_result_id", "input_activity", "visit_roster" }) content.Remove(key);
+            if (content["wand"] is JsonObject wand)
+            {
+                wand.Remove("server_ms"); wand.Remove("received_ms");
+                (wand["round"] as JsonObject)?.Remove("beats");
+            }
             int playRest = (int)Math.Ceiling(Math.Max(0, N(_editor.State["me"]?["care"], "last_play_at") + 600 - _editor.ServerNow) / 60);
             string keyValue = content.ToJsonString() + ":" + playRest + ":" + (long)(_editor.ServerNow + 8 * 3600) / 86400;
             if (_renderKey != keyValue) { _renderKey = keyValue; Render(); }
@@ -232,6 +350,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
                 int seconds = (int)Math.Clamp(Math.Ceiling(item.Deadline - _editor.ServerNow), 0, 86400);
                 item.Text.Text = $"剩余 {seconds / 60:00}:{seconds % 60:00}";
             }
+            UpdateWandCountdown();
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { _status.Text = error.Message; _onlineHost.IsEnabled = false; }
@@ -249,6 +368,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         var local = Text("外观随账号同步；位置、大小和键盘弹字保留本机设置。"); local.FontSize = 12; local.Opacity = .7; _account.Children.Add(local);
         RenderCare(state, me); RenderDirectory(state, me); RenderShop(state, me);
         RenderRewards(state, me); RenderSessions(state, me); RenderEvents(state, me);
+        RenderWand(state);
     }
     private void RenderCare(JsonObject state, JsonObject me)
     {
@@ -277,7 +397,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             ? $"聚会中 · {members.Length}/{capacity} 只猫咪。每分钟饱食 −1、心情 +1。"
             : "选择在线猫咪开始或加入聚会。每只猫咪聚满 15 分钟，回家可获得宝箱。"));
         JsonNode[] cats = Rows(state["directory"]).ToArray();
-        var table = Table(_directory, ("猫咪 / 账号", Star(1.3)), ("等级", new GridLength(46)), ("状态", Star()), ("操作", Star(2.5)));
+        var table = Table(_directory, ("猫咪 / 账号", Star(.8)), ("等级", new GridLength(42)), ("饱食", new GridLength(58)), ("状态", Star(.6)), ("操作", Star(5.8)));
         if (cats.Length == 0) EmptyRow(table, "暂时没有找到小猫。对方在 Box 开启小猫并登录后会出现在这里。");
         foreach (var cat in cats)
         {
@@ -289,13 +409,18 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             string reason = !supported ? "等待聚会服务更新" : presence == "offline" ? "对方尚未上线" : together ? "已在同一聚会"
                 : party.Length > 0 && otherParty.Length > 0 ? "请先回家，再加入另一场聚会"
                 : Math.Max(members.Length, N(cat, "party_size")) >= capacity ? "聚会已满" : "";
-            var actions = Actions(); actions.Children.Add(Command("送 3 鱼干", "gift", args));
+            int hunger = N(cat["care"], "hunger");
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            var feedFish = FeedFishCommand(args, N(me, "coins") >= 3 && hunger < 100,
+                hunger >= 100 ? "对方的小猫已经吃饱啦" : "按住连续喂食，每条消耗 3 条鱼干；对方饱食 +10，自己的心情 +1");
+            feedFish.Tag = target;
+            actions.Children.Add(feedFish);
             if (B(state, "water_nudges_available")) actions.Children.Add(Command("提醒喝水", "water_nudge", args));
             actions.Children.Add(Command("聚会", "party_join", args, reason == "", reason));
             actions.Children.Add(Command("一起专注", "focus", args, presence != "offline" && !active.Any(s => S(s, "kind") == "focus")));
             if (together || active.Any(s => S(s["other"], "user_id") == target))
             { actions.Children.Add(Command("挥爪", "wave", args)); actions.Children.Add(Command("击掌", "highfive", args)); }
-            TableRow(table, Details(S(cat, "name"), S(cat, "username", "Box 账号")), Text($"Lv.{N(cat["care"], "level")}"), Text(status), actions);
+            TableRow(table, Details(S(cat, "name"), S(cat, "username", "Box 账号")), Text($"Lv.{N(cat["care"], "level")}"), Text($"{hunger}/100"), Text(status), actions);
         }
         if (B(state, "directory_more")) _directory.Children.Add(Text("显示前 50 只小猫，可输入账号或名字查找更多。"));
     }
@@ -303,7 +428,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     {
         var wallet = state["account_wallet"];
         _shop.Children.Add(Text(B(wallet, "initialized") ? $"账户金币余额：{N(wallet, "coins")}" : "请先在 Box 水族箱中初始化账户金币钱包。"));
-        var hint = Text("与水族箱、树装饰共用金币；动物可购买多只，设置装备数量后应用，0 为卸下。"); hint.FontSize = 12; hint.Opacity = .7; _shop.Children.Add(hint);
+        var hint = Text("与水族箱、树装饰共用金币。动物可装备多只，数量设为 0 即卸下。"); hint.FontSize = 12; hint.Opacity = .7; _shop.Children.Add(hint);
         var categories = CreateTabs("金币商店分类");
         foreach (var (title, category) in new[] { ("食品", "food"), ("玩具", "toy"), ("特效", "effect") })
         {
@@ -333,7 +458,17 @@ public sealed partial class SevenPawsSettingsSection : UserControl
                     actions.Children.Add(Command("卸下", "equip", new JsonObject { ["slot"] = "effect", ["item"] = id, ["count"] = 0 }, equipped));
                 }
                 else if (category == "effect" && owned > 0) actions.Children.Add(Equip(me, S(item, "kind"), id));
-                TableRow(table, Text(S(item, "name")), Text(S(item, "description")), Text(price.ToString()), Text(owned.ToString()), actions);
+                string description = id switch
+                {
+                    "star_glow" => "星光环绕小猫",
+                    "hit_spark" => "敲键时迸出火花",
+                    "bat" or "bird" or "butterfly" or "jellyfish" => "在小猫身后活动",
+                    "slime" => "在小猫身旁弹跳",
+                    "ground_slam" => "点击鼠标时震击",
+                    "fireflies" => "在小猫周围飞舞发光",
+                    _ => S(item, "description")
+                };
+                TableRow(table, Text(S(item, "name")), Text(description), Text(price.ToString()), Text(owned.ToString()), actions);
                 if (owned > 0 && _paletteItem == id) AddPaletteEditor(table, id);
             }
             if (table.RowDefinitions.Count == 1) EmptyRow(table, $"暂无{title}商品。");
@@ -397,7 +532,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             string name = sender == recipient ? S(me, "name") : S(other, "name", S(item, sender == S(me, "user_id") ? "recipient_name" : "sender_name", "另一只小猫"));
             string description = kind switch
             {
-                "gift" => recipient == S(me, "user_id") ? "送来 3 鱼干" : "收到你的 3 鱼干", "wave" => "一起挥爪", "highfive" => "一起击掌",
+                "gift" => recipient == S(me, "user_id") ? "送来 3 鱼干" : "收到你的 3 鱼干", "feed_friend_fish" => "喂了一条鱼干 · +10 饱食，喂食者心情 +1", "wave" => "一起挥爪", "highfive" => "一起击掌",
                 "water_nudge" => recipient == S(me, "user_id") ? "提醒你喝水" : "收到你的喝水提醒",
                 "water_reply" => recipient == S(me, "user_id") ? "回复已喝水" : "收到你的喝水回执",
                 "water_clink" => recipient == S(me, "user_id") ? "和你碰了杯" : "收到你的碰杯",

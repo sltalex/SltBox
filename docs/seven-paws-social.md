@@ -1,5 +1,15 @@
 # 桌面小猫账号玩法（第一版）
 
+## 整点逗猫棒赛
+
+- 每个聚会独立开赛。北京时间每小时第 59 分钟开始倒计时，整点开赛，5 分钟后结算。服务器每 6 秒给出一次扑抓机会，每只在场的猫可出手一次，多只猫可以在同一次机会中得分。半途加入从下一次机会开始，离场保留已得分数。
+- 金币商店的逗猫棒售价 1500 Box 账户金币。购买后在家右击桌面猫咪打开「自由逗猫」即可练习。练满 60 秒、出手至少 8 次且扑中至少 3 次可获得 1 点，每个北京时间自然日最多 3 点。提前退出或进入聚会、串门会取消当次练习。
+- 扑抓范围扩大左右容错，起扑时机提前打开窗口，专注延长收尾窗口，追踪增加羽毛移动时落点偏后的容错。四项均可持续加点，比赛加成随等级增加而递减，下局生效。Box 猫咪设置的「逗猫棒」页显示训练点数、本局名次和历史对局。
+- 上线先执行数据库迁移，再部署 `api/_app/` 下的 `pet_wand.php`、`pet_parties.php`、`pet_care.php`、`pets.php` 和 `api/v1/pets/` 下的 `social.php`、`wand.php`，最后发布新版客户端。[075 数据库迁移](../server/deskbox-api/database/075_seven_paws_wand.sql)
+- 扑抓和历史分页通过 Bearer 认证的 `POST /api/v1/pets/wand.php` 提供。`pounce` 接收 `round`、`beat`、`aim` 和 `at_ms`，同账号同一轮同一次机会重试返回原判定。`history` 接受上页的 `next_before` 作为 `before`。[接口入口](../server/deskbox-api/api/v1/pets/wand.php)
+- 正式服已执行 075 迁移并部署赛事接口，8 个文件的 FTP 回读 SHA-256 与部署文件一致。两名临时账号通过 HTTPS 验证了钱包扣款、练习开始和取消、同时扑中、重复请求及并列历史，临时账号与测试记录已清理。客户端发布和双机桌面验收待完成。[线上 API 文档](https://sltbox.2leaves.cn/api/docs/seven-paws-wand.md)
+- 自由逗猫训练和新增属性依赖 076 迁移。上线时先执行该迁移，再同步新版 `api/_app/pet_wand.php` 和接口文档。[076 数据库迁移](../server/deskbox-api/database/076_seven_paws_free_wand_training.sql)
+
 ## 2026-12-04 PixelFX 特效商品
 
 - 金币商店“特效”分类增加“击中火花”（impacts/hit-spark）和“萤火虫”（weather/fireflies）。星光、击中火花、萤火虫统一为各 1000 Box 账户金币，永久拥有。火花使用独立 impact 槽，萤火虫使用原 effect 槽，两者可同时装备；原有星光、爱心和名牌继续兼容。

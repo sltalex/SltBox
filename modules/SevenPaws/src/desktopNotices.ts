@@ -1,4 +1,35 @@
 import { invoke } from '@tauri-apps/api/core';
+import { computeAgentBubbleAnchor, type AgentBubbleHeadwearTier } from './bubbleAnchor';
+
+const TOP_NOTICE_MARGIN = 28;
+
+export function desktopBubblePlacement(input: {
+  peekEdge?: 'none' | 'left' | 'right';
+  stageHeight: number;
+  noticesHeight: number;
+  renderMode: '2d' | '3d';
+  keyboardLayout: string;
+  breed: string;
+  headphonesOn: boolean;
+  plaza3d: boolean;
+  plazaSprite2d: boolean;
+  headwear: AgentBubbleHeadwearTier;
+}) {
+  const anchor = computeAgentBubbleAnchor({
+    stageHeight: input.stageHeight,
+    peekEdge: input.peekEdge ?? 'none',
+    is3D: input.renderMode === '3d',
+    keyboardLayout: input.keyboardLayout,
+    catBreed: input.breed,
+    headphonesOn: input.headphonesOn,
+    headwear: input.headwear,
+    skinProfile: input.plaza3d ? 'plaza_3d' : input.plazaSprite2d ? 'plaza_sprite_2d' : 'cat',
+  });
+  return {
+    bottom: anchor.desiredBottomPx,
+    headroom: Math.min(360, Math.max(84, Math.ceil(anchor.desiredBottomPx - input.stageHeight + input.noticesHeight + TOP_NOTICE_MARGIN))),
+  };
+}
 
 export type Notice = {
   key: string;
@@ -11,7 +42,8 @@ export type Notice = {
   expiresAt?: number;
 };
 
-export function createDesktopNotices(canShow: () => boolean, refreshRegions: () => void) {
+export function createDesktopNotices(canShow: () => boolean, refreshRegions: () => void,
+  bubblePlacement: (noticesHeight: number) => { bottom: number; headroom: number } = () => ({ bottom: 475, headroom: 84 })) {
   const stack = document.createElement('div');
   stack.className = 'desktop-notice-stack';
   stack.setAttribute('aria-live', 'polite');
@@ -21,10 +53,15 @@ export function createDesktopNotices(canShow: () => boolean, refreshRegions: () 
   let appliedHeight = 84;
   let resizing = false;
   let closed = false;
+  let muted = false;
 
   function measure() {
     if (closed || resizing || !document.body.classList.contains('social-headroom')) return;
-    const requested = Math.min(360, Math.max(84, Math.ceil(stack.scrollHeight) + 33));
+    const placement = active.length ? bubblePlacement(stack.scrollHeight) : { bottom: 0, headroom: 84 };
+    const bottom = Math.min(placement.bottom, Math.max(0, window.innerHeight - TOP_NOTICE_MARGIN - 24));
+    stack.style.bottom = `${bottom}px`;
+    stack.style.maxHeight = `${Math.max(0, window.innerHeight - bottom - TOP_NOTICE_MARGIN)}px`;
+    const requested = placement.headroom;
     if (requested === appliedHeight) return;
     resizing = true;
     void invoke<number>('set_social_headroom', { height: requested }).then(height => {
@@ -78,7 +115,16 @@ export function createDesktopNotices(canShow: () => boolean, refreshRegions: () 
   observer.observe(stack);
   window.addEventListener('pagehide', () => { closed = true; clearInterval(timer); observer.disconnect(); stack.remove(); }, { once: true });
   return {
+    setMuted(next: boolean) {
+      if (muted === next) return;
+      muted = next;
+      if (!muted) return;
+      pending.length = 0;
+      while (active.length) remove(active.length - 1);
+      measure();
+    },
     push(item: Notice) {
+      if (muted) return;
       if (active.some(entry => entry.notice.key === item.key) || pending.some(entry => entry.key === item.key)) return;
       pending.push(item);
       pending.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));

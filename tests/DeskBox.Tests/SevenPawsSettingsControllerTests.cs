@@ -114,4 +114,46 @@ public sealed class SevenPawsSettingsControllerTests
         Assert.Throws<InvalidOperationException>(() => editor.Send("feed_fish", null, "a"));
         snapshot["settings_result_id"] = pending; editor.Refresh(); Assert.Null(editor.Pending); Assert.Equal(1, submitted);
     }
+
+    [Fact]
+    public void HeldFriendFeedingContinuesOnlyAfterSuccessWhileFoodAndHungerAllowIt()
+    {
+        JsonObject snapshot = Snapshot();
+        snapshot["me"]!["coins"] = 9;
+        snapshot["directory"] = new JsonArray(new JsonObject
+        {
+            ["user_id"] = "two", ["care"] = new JsonObject { ["hunger"] = 20 }
+        });
+        var editor = new SevenPawsSettingsController(() => snapshot, (_, _) => { }, _ => { });
+        editor.Refresh();
+
+        Assert.Null(editor.FeedFriendFishStopReason("two"));
+        editor.Send("feed_friend_fish", new JsonObject { ["target"] = "two" }, "a");
+        string id = editor.Pending!;
+        Assert.Equal("请等待上一条鱼干喂食结果。", editor.FeedFriendFishStopReason("two"));
+
+        snapshot["settings_result_id"] = id;
+        snapshot["settings_result_message"] = "网络异常";
+        editor.Refresh();
+        Assert.False(editor.WasSettingsCommandSuccessful(id));
+        Assert.Null(editor.FeedFriendFishStopReason("two"));
+
+        editor.Send("feed_friend_fish", new JsonObject { ["target"] = "two" }, "a");
+        id = editor.Pending!;
+        snapshot["settings_result_id"] = id;
+        snapshot["settings_result_message"] = "操作成功";
+        snapshot["me"]!["coins"] = 6;
+        snapshot["directory"]![0]!["care"]!["hunger"] = 30;
+        editor.Refresh();
+        Assert.True(editor.WasSettingsCommandSuccessful(id));
+        Assert.Null(editor.FeedFriendFishStopReason("two"));
+
+        snapshot["me"]!["coins"] = 0;
+        editor.Refresh();
+        Assert.Equal("鱼干不足，连续投喂已停止。", editor.FeedFriendFishStopReason("two"));
+        snapshot["me"]!["coins"] = 6;
+        snapshot["directory"]![0]!["care"]!["hunger"] = 100;
+        editor.Refresh();
+        Assert.Equal("对方的小猫已经吃饱啦", editor.FeedFriendFishStopReason("two"));
+    }
 }

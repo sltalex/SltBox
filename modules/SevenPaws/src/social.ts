@@ -71,7 +71,10 @@ function render(force = false) {
       if (reason) { visit.disabled = true; visit.title = reason; visit.textContent = reason; }
       if (active.some(s => s.kind === "focus")) { focus.disabled = true; focus.title = "请先结束当前双人专注"; }
     }
-    actions.append(button("送 3 鱼干", "gift", args),visit,focus);
+    const feedFish = button("喂鱼鱼干", "feed_friend_fish", args);
+    feedFish.disabled ||= (state.me.coins ?? 0) < 3 || (f.care?.hunger ?? 0) >= 100;
+    feedFish.title = (f.care?.hunger ?? 0) >= 100 ? "对方的小猫已经吃饱啦" : "消耗 3 条自己的鱼干，对方饱食 +10，自己的心情 +1";
+    actions.append(feedFish,visit,focus);
     if (state.sessions?.some(s => s.status === "active" && s.other.user_id === f.user_id)) actions.append(button("挥爪", "wave", args), button("击掌", "highfive", args));
     r.append(actions); directory.append(r);
   }
@@ -90,7 +93,7 @@ function render(force = false) {
   for (const e of state.events ?? []) {
     const otherId = e.sender === state.me?.user_id ? e.recipient : e.sender;
     const other = state.directory?.find(f => f.user_id === otherId) ?? state.sessions?.find(s => s.other.user_id === otherId)?.other;
-    const descriptions: Record<string,string> = { wave:"一起挥爪", highfive:"一起击掌", feed:"吃了一份小鱼饭 · +10 经验", feed_fish:"吃了一条鱼干 · +5 经验", play:"玩毛线球 · +5 经验", focus_done:"专注完成 · +10 鱼干 / +15 经验", visit_start:"开始串门", party_start:"开始聚会", party_home:"聚会后回家", party_hungry:"肚子饿了，自动回家", focus_start:"开始双人专注", celebrate:"表演开心转圈", reward_2:"Lv.2 解锁开心转圈", reward_3:"Lv.3 获得贴心伙伴称号", reward_5:"Lv.5 获得爱心环绕特效" };
+    const descriptions: Record<string,string> = { feed_friend_fish:"喂了一条鱼干 · +10 饱食，喂食者心情 +1", wave:"一起挥爪", highfive:"一起击掌", feed:"吃了一份小鱼饭 · +10 经验", feed_fish:"吃了一条鱼干 · +5 经验", play:"玩毛线球 · +5 经验", focus_done:"专注完成 · +10 鱼干 / +15 经验", visit_start:"开始串门", party_start:"开始聚会", party_home:"聚会后回家", party_hungry:"肚子饿了，自动回家", focus_start:"开始双人专注", celebrate:"表演开心转圈", reward_2:"Lv.2 解锁开心转圈", reward_3:"Lv.3 获得贴心伙伴称号", reward_5:"Lv.5 获得爱心环绕特效" };
     const text = e.kind === "gift" ? (e.recipient === state.me.user_id ? "送来 3 鱼干" : "收到你的 3 鱼干") : descriptions[e.kind] ?? e.kind;
     const name = e.sender === e.recipient ? state.me.name : other?.name ?? (e.sender === state.me.user_id ? e.recipient_name : e.sender_name) ?? "另一只小猫";
     const date = new Date(Number(e.created_at)*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});

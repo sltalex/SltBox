@@ -2,6 +2,11 @@ body.social-visit .perm { display: none; }
 .visit-keyboard-stage { display: grid; grid-template-columns: repeat(var(--visit-columns, 2), minmax(0, 1fr)); }
 .visit-party-guests { position: relative; display: block; }
 .visit-party-guests .visit-keyboard-actor { position: absolute; top: 0; bottom: 0; }
+.visit-keyboard-actor.visit-duo-participant { z-index: 3; overflow: visible; }
+.visit-duo-effects { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+.visit-duo-active .visit-cat-name, .visit-duo-active .pet-badge { display: none; }
+.visit-party-wand-playing .visit-keyboard-actor { overflow: visible; }
+.visit-party-wand-playing .visit-cat-name, .visit-party-wand-playing .pet-adornments { visibility: hidden; }
 .visit-keyboard-actor { position: relative; min-width: 0; height: 100%; overflow: hidden; }
 .visit-keyboard-pet { position: absolute; inset: 0 0 26px; }
 .visit-keyboard-actor .pet-adornments { bottom: 26px; }
@@ -9,3 +14,37 @@ body.social-visit .perm { display: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; padding: 3px 10px;
   border-radius: 10px; color: #473722; background: rgba(252,248,238,.94); font: 12px/18px "Microsoft YaHei UI",sans-serif;
   box-shadow: 0 1px 4px #0002; z-index: 2; }
+
+.party-interaction-menu {
+  position: absolute;
+  z-index: 27;
+  width: min(182px, calc(100% - 8px));
+  max-height: calc(100% - 8px);
+  overflow: auto;
+  padding: 9px;
+  border: 1px solid #e3d4bb;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #473722;
+  box-shadow: 0 8px 24px #211a203b;
+  font: 12px/1.4 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+.party-interaction-menu strong { display: block; margin: 1px 22px 7px 2px; overflow-wrap: anywhere; }
+.party-interaction-menu button {
+  display: block;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.party-interaction-menu button:hover:not(:disabled) { background: #f4e4ca; }
+.party-interaction-menu button:disabled { opacity: .5; cursor: default; }
+.party-interaction-menu button:focus-visible { outline: 2px solid #ae6727; outline-offset: -2px; }
+.party-interaction-menu .party-interaction-close { position: absolute; top: 4px; right: 4px; width: auto; }
+.party-interaction-menu output { display: block; margin: 5px 2px 0; color: #785b32; overflow-wrap: anywhere; }
+.party-interaction-menu output:empty { display: none; }

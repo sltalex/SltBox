@@ -99,7 +99,7 @@ export function bindDesktopFishFeeding(stage: HTMLElement, scene: SevenPawsPet, 
           if (hold === active) startFish(active, food);
           return;
         }
-        await new Promise(resolve => window.setTimeout(resolve, 500));
+        await new Promise(resolve => window.setTimeout(resolve, 65));
       }
       if (!closed) endFeeding('暂未确认喂食结果，请在 Box 中查看鱼干余额。');
     } catch (error) {

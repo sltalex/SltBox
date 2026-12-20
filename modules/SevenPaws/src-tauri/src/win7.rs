@@ -548,7 +548,7 @@ unsafe extern "system" fn window_proc(
                 let handle = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     if let Some(window) = handle.get_webview_window("main") {
-                        if let Err(error) = crate::show_pet_context_menu(&window) {
+                        if let Err(error) = crate::show_pet_context_menu(&window, false) {
                             eprintln!("failed to open pet context menu: {error}");
                         }
                     }

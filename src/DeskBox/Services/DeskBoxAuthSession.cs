@@ -196,6 +196,30 @@ internal sealed class DeskBoxAuthSession : IAuthSession, IAuthenticatedAccountAp
         }
     }
 
+    async Task<HttpResponseMessage> IAuthenticatedAccountApi.SendForAccountAsync(
+        HttpMethod method, string relativePath, byte[] jsonBody, string accountId, CancellationToken cancellationToken)
+    {
+        StoredAuthSession? session = Volatile.Read(ref _session);
+        if (session?.User.Id != accountId) throw new OperationCanceledException(cancellationToken);
+
+        HttpResponseMessage response = await SendAuthenticatedAsync(
+            method, relativePath, jsonBody, null, session.AccessToken, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.Unauthorized) return response;
+        response.Dispose();
+
+        await _operationGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_session?.User.Id != accountId) throw new OperationCanceledException(cancellationToken);
+            if (_session.AccessToken == session.AccessToken) await RefreshCoreAsync(cancellationToken);
+            if (_session?.User.Id != accountId) throw new OperationCanceledException(cancellationToken);
+            session = _session;
+        }
+        finally { _operationGate.Release(); }
+
+        return await SendAuthenticatedAsync(method, relativePath, jsonBody, null, session.AccessToken, cancellationToken);
+    }
+
     async Task<HttpResponseMessage> IAuthenticatedAccountApi.SendBinaryAsync(
         HttpMethod method,
         string relativePath,

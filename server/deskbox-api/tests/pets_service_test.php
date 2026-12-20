@@ -38,6 +38,29 @@ $r=pets_request($db,'a',$gift,$now); $again=pets_request($db,'a',$gift,$now);
 check($r['me']['coins']===17 && $again['me']['coins']===17,'Idempotent gift debit');
 check(callPet('b','state')['me']['coins']===23,'Atomic gift credit');
 denied(fn()=>pets_request($db,'a',array_replace($gift,['action'=>'wave']),$now),409);
+$beforeHelpA=callPet('a','state');
+$beforeHelpB=callPet('b','state');
+pets_query($db,'UPDATE pet_profiles SET coins=10 WHERE user_id=?',['a']);
+pets_query($db,'UPDATE pet_care SET hunger=40,mood=50 WHERE user_id=?',['a']);
+pets_query($db,'UPDATE pet_care SET hunger=45,mood=60 WHERE user_id=?',['b']);
+$helpFish=['action'=>'feed_friend_fish','operation_id'=>str_repeat('2',32),'target'=>'b'];
+$helped=pets_request($db,'a',$helpFish,$now);
+$helpRetry=pets_request($db,'a',$helpFish,$now);
+$helpedTarget=callPet('b','state');
+check($helped['me']['coins']===7 && $helpRetry['me']['coins']===7,'Helping another cat costs three fish once');
+check($helped['me']['care']['mood']===51 && $helpedTarget['me']['care']['hunger']===55,'Helping feeds ten hunger and raises feeder mood by one');
+check(pets_query($db,"SELECT COUNT(*) FROM pet_events WHERE sender='a' AND recipient='b' AND kind='feed_friend_fish'")->fetchColumn()==1,'Helping another cat records one feed event');
+pets_query($db,'UPDATE pet_profiles SET coins=2 WHERE user_id=?',['a']);
+$shortBefore=callPet('a','state');
+denied(fn()=>callPet('a','feed_friend_fish',['target'=>'b']),409);
+check(callPet('a','state')['me']['coins']===$shortBefore['me']['coins'],'Insufficient helper fish are not charged');
+pets_query($db,'UPDATE pet_profiles SET coins=10 WHERE user_id=?',['a']);
+pets_query($db,'UPDATE pet_care SET hunger=100 WHERE user_id=?',['b']);
+$fullBefore=callPet('a','state');
+denied(fn()=>callPet('a','feed_friend_fish',['target'=>'b']),409);
+check(callPet('a','state')['me']['coins']===$fullBefore['me']['coins'],'Feeding a full cat does not charge fish');
+pets_query($db,'UPDATE pet_care SET hunger=45 WHERE user_id=?',['b']);
+pets_query($db,'UPDATE pet_profiles SET coins=20 WHERE user_id=?',['a']);
 $daily=callPet('a','daily'); check(callPet('a','daily')['me']['coins']===$daily['me']['coins'],'Daily reward once per day');
 $v=callPet('a','visit',['target'=>'b']); $session=$v['sessions'][0]['id'];
 check($v['sessions'][0]['status']==='active','Visit starts immediately without consent');
@@ -87,7 +110,7 @@ pets_query($db,'UPDATE aquarium_profiles SET initialized=1,coins=0 WHERE user_id
 denied(fn()=>callPet('a','buy',['item'=>'fish_meal','currency'=>'fish']),409);
 denied(fn()=>pets_request($db,'a',['action'=>'buy','item'=>'fish_meal','operation_id'=>str_repeat('0',32)],$now),409);
 $before=callPet('a','state');
-$buy=['action'=>'buy','item'=>'fish_meal','currency'=>'account_coins','operation_id'=>str_repeat('2',32)];
+$buy=['action'=>'buy','item'=>'fish_meal','currency'=>'account_coins','operation_id'=>str_repeat('6',32)];
 $bought=pets_request($db,'a',$buy,$now);$retry=pets_request($db,'a',$buy,$now);
 check($bought['account_wallet']['coins']===9980 && $retry['account_wallet']['coins']===9980 && $retry['inventory']->fish_meal===1,'Purchase atomic and idempotent');
 check($bought['me']['coins']===$before['me']['coins'],'Shop does not spend fish');
@@ -811,4 +834,8 @@ pets_query($db,"DELETE FROM pet_desktop_pickups WHERE user_id='chestguest' AND s
 $ready=callPet('chestguest','state',[],$later+604)['desktop_pickups']['items'];
 check(count($ready)===1 && $ready[0]['kind']==='chest-open' && $ready[0]['slot']===3,'Queued chest claims the first available desktop space');
 
+require __DIR__.'/fixtures/pet_wand_checks.php';
+require __DIR__.'/fixtures/pet_party_interaction_checks.php';
+
 echo "PASS $checks pet social checks\n";
+
