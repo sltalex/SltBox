@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026122001",
-  "releaseDate": "2026-12-20",
+  "version": "2026122101",
+  "releaseDate": "2026-12-21",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026122001/SltBox_Setup_2026122001_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026122001_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026122101/SltBox_Setup_2026122101_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026122101_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "e54d6e9997a1c16a64e1c36a0f96e68ede145a930ebf86681faa908c6003a2b9",
-  "size": 200450540,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026122001",
+  "sha256": "a342984fbfdcd84131ece04e5945731d10d400c5e84a6423f84b3f68b9c77488",
+  "size": 201586373,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026122101",
   "summary": {
-    "zh-CN": "喵咪加入逗猫棒赛事和新互动，改善喂鱼干与桌面提示。",
-    "en-US": "Adds teaser wand contests and new cat interactions, and improves desktop feedback."
+    "zh-CN": "优化逗猫棒赛桌面显示、聚会自动互动和喵咪设置。",
+    "en-US": "Improves the desktop placement of wand contests, automatic party interactions, and cat settings."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026122001 更新说明\n\n## 喵咪互动\n\n- 聚会新增传毛线球、互相舔毛、拍爪、陪坐、共敲键盘和桌面道具。\n- 增加整点逗猫棒赛。聚会内按北京时间整点开赛，每局 5 分钟，可在 Box 的「逗猫棒」页面查看本局名次和历史成绩。\n- 购买逗猫棒后，可在家从桌面喵咪的右键菜单进入自由练习。完成练习可获得点数，用于提升扑抓范围、起扑时机、专注或追踪。\n- 改善喂鱼干时的操作反馈和桌面提示气泡的位置。\n\n自由练习和新增聚会互动需要服务端开启，客户端会按账号收到的服务状态显示入口。\n\n## 安装与升级\n\n提供 Windows x64 联网安装包。安装程序会在缺少 .NET 10 Desktop Runtime、Windows App Runtime 2.4 或 WebView2 时自动下载，校验 Microsoft 签名，并在安装后重新检测。\n",
-    "en-US": "# SltBox 2026122001 release notes\n\n- Cat parties add shared toys and improve animations, props and keyboard presentation.\n- Cat parties can join five-minute teaser wand contests on the hour. The Teaser Wand settings page shows standings and results history.\n- Owners can practice at home from the desktop cat menu and earn points for four catching skills.\n- Improves dried-fish feeding feedback and the placement of desktop notifications.\n- Free practice and the new multiplayer interactions appear when the server enables them.\n- The Windows x64 online installer downloads and verifies missing runtimes.\n"
+    "zh-CN": "# SltBox 2026122101 更新说明\n\n## 喵咪聚会\n\n- 整点逗猫棒赛从倒计时到比赛结束，聚会画面和羽毛都显示在桌面层。打开其他应用时，聚会画面不会盖住窗口或抢走焦点。\n- 自动舔毛和拍爪改为每 20 分钟安排一次，每次约 1 分钟，避开整点赛事及倒计时。\n\n## 桌面与设置\n\n- 改善桌面气泡的尺寸更新，减少布局调整时误报的页面错误。\n- 加宽「大家的小猫」表格的等级栏，高等级数字保持单行显示。\n\n## 安装与升级\n\n提供 Windows x64 联网安装包。安装程序会检测 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，缺少时自动下载，校验 Microsoft 签名，并在安装后重新检测。\n",
+    "en-US": "# SltBox 2026122101\n\n- During a party wand contest, the scene and feather stay on the desktop from the countdown through the end of the match. Other apps stay in front and keep focus.\n- Automatic grooming and paw sparring run in 20-minute slots for about one minute, away from the hourly contest and countdown.\n- Desktop notice bubbles resize more reliably. The cat directory now keeps higher levels on one line.\n\nThe Windows x64 online installer downloads and verifies missing Microsoft runtimes, then checks that they are ready before continuing."
   }
 }
