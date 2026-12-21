@@ -17,17 +17,13 @@ use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PR
 #[cfg(not(debug_assertions))]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, GetClassNameW, GetForegroundWindow, GetShellWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_HWNDPARENT, GWL_EXSTYLE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetForegroundWindow, GetShellWindow,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, GA_ROOT, GWLP_HWNDPARENT, GWL_EXSTYLE,
+    GW_HWNDPREV, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
-#[cfg(not(feature = "win7"))]
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    HWND_TOPMOST,
-};
-
 fn hide_hwnd_from_taskbar(hwnd: HWND) {
     if hwnd.is_null() {
         return;
@@ -60,7 +56,7 @@ pub fn hide_from_taskbar(window: &WebviewWindow) {
     }
 }
 
-fn desktop_icon_view() -> HWND {
+pub(crate) fn desktop_icon_view() -> HWND {
     struct Search {
         shell_pid: u32,
         view: HWND,
@@ -106,6 +102,49 @@ pub fn keep_visible_on_desktop(app: &AppHandle) {
                 SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
             }
         }
+    }
+}
+
+pub(crate) fn place_party_on_desktop(window: &WebviewWindow) -> bool {
+    let Ok(handle) = window.hwnd() else { return false; };
+    let hwnd = handle.0 as HWND;
+    let view = desktop_icon_view();
+    unsafe {
+        if !view.is_null() && GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT) != view as isize {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, view as isize);
+        }
+        let desktop = if view.is_null() { GetShellWindow() } else { GetAncestor(view, GA_ROOT) };
+        place_above_without_activation(hwnd, desktop)
+    }
+}
+
+pub(crate) fn restore_visit_z_order(window: &WebviewWindow, topmost: bool) {
+    let Ok(handle) = window.hwnd() else { return; };
+    let hwnd = handle.0 as HWND;
+    // The desktop placement updates Win32 directly, independently of Tao's flags.
+    if is_topmost(hwnd) != topmost {
+        unsafe {
+            SetWindowPos(hwnd, if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER);
+        }
+    }
+}
+
+// Insert at the anchor's existing level, without raising its owner or taking focus.
+pub(crate) fn place_above_without_activation(hwnd: HWND, anchor: HWND) -> bool {
+    if hwnd.is_null() || anchor.is_null() || hwnd == anchor || is_topmost(anchor) { return false; }
+    unsafe {
+        let predecessor = GetWindow(anchor, GW_HWNDPREV);
+        let mut flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
+        if IsWindowVisible(hwnd) == 0 { flags |= SWP_SHOWWINDOW; }
+        if predecessor == hwnd && !is_topmost(hwnd) {
+            return flags & SWP_SHOWWINDOW == 0 || SetWindowPos(hwnd, std::ptr::null_mut(),
+                0, 0, 0, 0, flags | SWP_NOZORDER) != 0;
+        }
+        let insert_after = if predecessor.is_null() || is_topmost(predecessor) {
+            HWND_NOTOPMOST
+        } else { predecessor };
+        SetWindowPos(hwnd, insert_after, 0, 0, 0, 0, flags) != 0
     }
 }
 
@@ -543,14 +582,14 @@ pub fn start_guard(app: AppHandle, settings: Arc<Mutex<AppSettings>>, dragging: 
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::{hide_hwnd_from_taskbar, is_topmost, window_is_above};
+    use super::{hide_hwnd_from_taskbar, is_topmost, place_above_without_activation, window_is_above};
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-        IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
+        IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WS_EX_APPWINDOW,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
@@ -641,6 +680,35 @@ mod tests {
 
             DestroyWindow(foreground);
             DestroyWindow(model);
+        }
+    }
+
+    #[test]
+    fn desktop_scene_and_feather_stay_below_a_normal_application() {
+        let desktop = create_window("7paws desktop anchor");
+        let application = create_window("7paws ordinary application");
+        let guest = create_window("7paws party scene");
+        let feather = create_window("7paws party feather");
+        unsafe {
+            for window in [desktop, application] {
+                assert!(!window.is_null());
+                assert_ne!(SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE), 0);
+            }
+            let foreground = GetForegroundWindow();
+            assert!(place_above_without_activation(guest, desktop));
+            assert!(place_above_without_activation(feather, guest));
+            assert!(place_above_without_activation(guest, desktop));
+            assert!(place_above_without_activation(feather, guest));
+            for window in [guest, feather] {
+                assert!(!is_topmost(window));
+                assert_ne!(IsWindowVisible(window), 0);
+            }
+            assert!(window_is_above(application, feather));
+            assert!(window_is_above(feather, guest));
+            assert!(window_is_above(guest, desktop));
+            assert_eq!(GetForegroundWindow(), foreground);
+            for window in [feather, guest, application, desktop] { DestroyWindow(window); }
         }
     }
 }

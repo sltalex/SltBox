@@ -527,10 +527,10 @@ export class VisitScene {
     if (!plan || plan.slot === this.duoSlot) return;
     const host = this.actor(plan.first);
     const guest = this.actor(plan.second);
-    if (host && guest && this.startDuo(host, guest, plan.action)) this.duoSlot = plan.slot;
+    if (host && guest && this.startDuo(host, guest, plan.action, '', (plan.endsAt - now) * 1000)) this.duoSlot = plan.slot;
   }
 
-  private startDuo(host: Actor, guest: Actor, kind: 'groom' | 'fight', id = '') {
+  private startDuo(host: Actor, guest: Actor, kind: 'groom' | 'fight', id = '', durationMs?: number) {
     if (!host.pet.getDuoEngine() || !guest.pet.getDuoEngine()) return false;
     const local = [host, guest].find(actor => actor.id === this.localId);
     if ([host, guest].some(actor => actor !== local && !this.visible(actor))) return false;
@@ -539,7 +539,7 @@ export class VisitScene {
       local.layer.hidden = false;
       local.pet.setVisitHidden(false);
     }
-    const stop = playPartyDuo(this.stage, host, guest, kind, () => this.endDuo());
+    const stop = playPartyDuo(this.stage, host, guest, kind, () => this.endDuo(), durationMs);
     if (!stop) {
       this.duoIncludesLocal = false;
       this.syncDeskScene();

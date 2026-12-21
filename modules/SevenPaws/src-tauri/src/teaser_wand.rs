@@ -40,8 +40,8 @@ mod win_wand_overlay {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-        PeekMessageW, RegisterClassExW, ShowWindow, TranslateMessage, UpdateLayeredWindow,
-        PM_REMOVE, SW_SHOWNOACTIVATE, ULW_ALPHA,
+        IsWindowVisible, PeekMessageW, RegisterClassExW, ShowWindow, TranslateMessage, UpdateLayeredWindow,
+        PM_REMOVE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
         WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
         WS_EX_TRANSPARENT, WS_POPUP,
     };
@@ -364,8 +364,9 @@ mod win_wand_overlay {
         }
     }
 
-    pub fn spawn_overlay_thread(revision: u64, party: bool) {
+    pub fn spawn_overlay_thread(revision: u64, party_window: Option<isize>) {
         thread::spawn(move || unsafe {
+            let party = party_window.is_some();
             let hinst = GetModuleHandleW(ptr::null());
             let cls_name = class_name_wide();
             REGISTER_CLASS.call_once(|| {
@@ -388,7 +389,7 @@ mod win_wand_overlay {
 
             let ex_style = WS_EX_LAYERED
                 | WS_EX_TRANSPARENT
-                | WS_EX_TOPMOST
+                | if party { 0 } else { WS_EX_TOPMOST }
                 | WS_EX_TOOLWINDOW
                 | WS_EX_NOACTIVATE;
             let hwnd = CreateWindowExW(
@@ -400,7 +401,7 @@ mod win_wand_overlay {
                 0,
                 OVL_W as i32,
                 OVL_H as i32,
-                ptr::null_mut(),
+                if party { crate::windows_zorder::desktop_icon_view() } else { ptr::null_mut() },
                 ptr::null_mut(),
                 hinst,
                 ptr::null_mut(),
@@ -438,7 +439,7 @@ mod win_wand_overlay {
                 return;
             }
             let old_obj = SelectObject(hdc_mem, hbm);
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if !party { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
 
             let mut pt = POINT { x: 400, y: 400 };
             if party {
@@ -781,6 +782,11 @@ mod win_wand_overlay {
                     &blend,
                     ULW_ALPHA,
                 );
+                if let Some(guest) = party_window.map(|handle| handle as HWND) {
+                    if IsWindowVisible(guest) == 0 || !crate::windows_zorder::place_above_without_activation(hwnd, guest) {
+                        ShowWindow(hwnd, SW_HIDE);
+                    }
+                }
 
                 thread::sleep(Duration::from_millis(16));
             }
@@ -800,7 +806,7 @@ pub fn show_wand_overlay(active: bool) {
     if !active && party.is_some() { return; }
     if active { *party = None; }
     let revision = OVERLAY_REVISION.fetch_add(1, Ordering::AcqRel) + 1;
-    if active { win_wand_overlay::spawn_overlay_thread(revision, false); }
+    if active { win_wand_overlay::spawn_overlay_thread(revision, None); }
 }
 
 #[tauri::command]
@@ -813,12 +819,13 @@ pub fn set_party_wand_position(window: tauri::WebviewWindow, point: Option<[f64;
             point.iter().all(|value| (0.0..=1.0).contains(value))) {
             let origin = window.inner_position().map_err(|error| error.to_string())?;
             let size = window.inner_size().map_err(|error| error.to_string())?;
+            let guest = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
             let start = position.is_none();
             *position = Some((origin.x + (x * f64::from(size.width)).round() as i32,
                 origin.y + (y * f64::from(size.height)).round() as i32, std::time::Instant::now()));
             if start {
                 let revision = OVERLAY_REVISION.fetch_add(1, Ordering::AcqRel) + 1;
-                win_wand_overlay::spawn_overlay_thread(revision, true);
+                win_wand_overlay::spawn_overlay_thread(revision, Some(guest));
             }
         } else if position.take().is_some() {
             OVERLAY_REVISION.fetch_add(1, Ordering::AcqRel);

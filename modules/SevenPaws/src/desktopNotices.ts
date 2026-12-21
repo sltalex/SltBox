@@ -54,6 +54,7 @@ export function createDesktopNotices(canShow: () => boolean, refreshRegions: () 
   let resizing = false;
   let closed = false;
   let muted = false;
+  let resizeFrame = 0;
 
   function measure() {
     if (closed || resizing || !document.body.classList.contains('social-headroom')) return;
@@ -70,6 +71,15 @@ export function createDesktopNotices(canShow: () => boolean, refreshRegions: () 
       document.body.style.setProperty('--social-headroom', `${height}px`);
       refreshRegions();
     }).catch(() => undefined).finally(() => { resizing = false; });
+  }
+
+  function scheduleMeasure() {
+    if (closed || resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      measure();
+      refreshRegions();
+    });
   }
 
   function remove(index: number) {
@@ -111,9 +121,15 @@ export function createDesktopNotices(canShow: () => boolean, refreshRegions: () 
   }
 
   const timer = window.setInterval(update, 200);
-  const observer = new ResizeObserver(() => { measure(); refreshRegions(); });
+  const observer = new ResizeObserver(scheduleMeasure);
   observer.observe(stack);
-  window.addEventListener('pagehide', () => { closed = true; clearInterval(timer); observer.disconnect(); stack.remove(); }, { once: true });
+  window.addEventListener('pagehide', () => {
+    closed = true;
+    clearInterval(timer);
+    cancelAnimationFrame(resizeFrame);
+    observer.disconnect();
+    stack.remove();
+  }, { once: true });
   return {
     setMuted(next: boolean) {
       if (muted === next) return;

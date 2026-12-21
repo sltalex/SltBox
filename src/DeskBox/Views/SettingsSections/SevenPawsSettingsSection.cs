@@ -397,7 +397,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             ? $"聚会中 · {members.Length}/{capacity} 只猫咪。每分钟饱食 −1、心情 +1。"
             : "选择在线猫咪开始或加入聚会。每只猫咪聚满 15 分钟，回家可获得宝箱。"));
         JsonNode[] cats = Rows(state["directory"]).ToArray();
-        var table = Table(_directory, ("猫咪 / 账号", Star(.8)), ("等级", new GridLength(42)), ("饱食", new GridLength(58)), ("状态", Star(.6)), ("操作", Star(5.8)));
+        var table = Table(_directory, ("猫咪 / 账号", Star(.8)), ("等级", new GridLength(64)), ("饱食", new GridLength(58)), ("状态", Star(.6)), ("操作", Star(5.8)));
         if (cats.Length == 0) EmptyRow(table, "暂时没有找到小猫。对方在 Box 开启小猫并登录后会出现在这里。");
         foreach (var cat in cats)
         {
@@ -420,7 +420,9 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             actions.Children.Add(Command("一起专注", "focus", args, presence != "offline" && !active.Any(s => S(s, "kind") == "focus")));
             if (together || active.Any(s => S(s["other"], "user_id") == target))
             { actions.Children.Add(Command("挥爪", "wave", args)); actions.Children.Add(Command("击掌", "highfive", args)); }
-            TableRow(table, Details(S(cat, "name"), S(cat, "username", "Box 账号")), Text($"Lv.{N(cat["care"], "level")}"), Text($"{hunger}/100"), Text(status), actions);
+            var level = Text($"Lv.{N(cat["care"], "level")}");
+            level.TextWrapping = TextWrapping.NoWrap;
+            TableRow(table, Details(S(cat, "name"), S(cat, "username", "Box 账号")), level, Text($"{hunger}/100"), Text(status), actions);
         }
         if (B(state, "directory_more")) _directory.Children.Add(Text("显示前 50 只小猫，可输入账号或名字查找更多。"));
     }

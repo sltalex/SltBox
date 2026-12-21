@@ -7,22 +7,27 @@ export interface PartyDuoActor {
   pet: SevenPawsPet;
 }
 
-const interval = 40;
+const interval = 20 * 60;
+const duration = 60;
+const startWindow = 5;
+// Stagger the shared slots away from the hourly games and their countdowns.
+const firstSlotOffset = 7 * 60;
 
 export function partyDuoPlan(room: string, ids: string[], now: number) {
-  const slot = Math.floor(now / interval);
-  if (ids.length < 2 || now - slot * interval >= 5) return null;
+  const slot = Math.floor((now - firstSlotOffset) / interval);
+  const startsAt = slot * interval + firstSlotOffset;
+  if (ids.length < 2 || now - startsAt >= startWindow) return null;
   let seed = 2166136261;
   for (const char of `${room}:${slot}`) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
   const ordered = [...ids].sort();
   const first = (seed >>> 0) % ordered.length;
   const second = (first + 1 + ((seed >>> 8) % (ordered.length - 1))) % ordered.length;
   const action = (['groom', 'fight'] as const)[(seed >>> 16) % 2];
-  return { slot, first: ordered[first], second: ordered[second], action };
+  return { slot, endsAt: startsAt + duration, first: ordered[first], second: ordered[second], action };
 }
 
 export function playPartyDuo(stage: HTMLElement, host: PartyDuoActor, guest: PartyDuoActor,
-  action: 'groom' | 'fight', done: () => void) {
+  action: 'groom' | 'fight', done: () => void, durationMs?: number) {
   const hostEngine = host.pet.getDuoEngine();
   const guestEngine = guest.pet.getDuoEngine();
   if (!hostEngine || !guestEngine) return null;
@@ -45,18 +50,21 @@ export function playPartyDuo(stage: HTMLElement, host: PartyDuoActor, guest: Par
   offset(0, 0, 0); offset(1, 0, 0);
   let ended = false;
   let groomBack = action === 'groom';
+  const deadline = durationMs === undefined ? undefined : performance.now() + durationMs;
   const controller = new DuoSocialController({
     desktopEl: stage, fxCanvas: fx, hostWinEl: host.layer, guestWinEl: guest.layer,
     hostEngine, guestEngine, getArrangement: arrange,
     prepareForManualGroom: () => {}, prepareForManualFight: () => {},
     showHostBubble: () => {}, showGuestBubble: () => {}, clearBubbles: () => {},
-    showComicText: false,
     setSocialOffsets: (hx, hy, gx, gy) => { offset(0, hx, hy); offset(1, gx, gy); },
     onPhaseChange: phase => {
       if (phase !== 'idle' || ended) return;
       queueMicrotask(() => {
         if (ended) return;
-        if (groomBack) {
+        if (deadline !== undefined) {
+          if (performance.now() >= deadline) done();
+          else play();
+        } else if (groomBack) {
           groomBack = false;
           controller.triggerManualGroom();
         } else done();
@@ -64,10 +72,15 @@ export function playPartyDuo(stage: HTMLElement, host: PartyDuoActor, guest: Par
     },
   });
   controller.setAutoEnabled(false);
-  if (action === 'fight') controller.triggerManualFight();
-  else controller.triggerManualGroom();
+  function play() {
+    if (action === 'fight') controller.triggerManualFight();
+    else controller.triggerManualGroom();
+  }
+  play();
+  const timer = deadline === undefined ? undefined : window.setTimeout(done, Math.max(0, deadline - performance.now()));
   return () => {
     ended = true;
+    window.clearTimeout(timer);
     controller.dispose();
     fx.remove();
     for (const { layer, pet } of actors) {

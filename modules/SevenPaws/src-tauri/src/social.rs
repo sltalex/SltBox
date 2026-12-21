@@ -23,6 +23,17 @@ pub(crate) fn in_party() -> bool {
     party_peer_count(&snapshot(), age) > 0
 }
 
+#[cfg(windows)]
+fn party_wand_desktop(data: &Value, age: f64) -> bool {
+    let wand = &data["wand"];
+    let round = &wand["round"];
+    !cfg!(feature = "win7") && party_peer_count(data, age) > 0 && round["mode"] == "party"
+        && match (wand["server_ms"].as_u64(), round["ends_at"].as_u64()) {
+            (Some(server_ms), Some(ends_at)) => server_ms as f64 / 1000.0 + age < ends_at as f64,
+            _ => false,
+        }
+}
+
 pub(crate) fn can_practice_wand() -> bool {
     let data = snapshot();
     let age = snapshot_age().map(|age| age.as_secs_f64()).unwrap_or(20.0);
@@ -162,9 +173,23 @@ fn position_visit(app: &AppHandle, guest: &tauri::WebviewWindow, visitor_count: 
     if guest.outer_position().ok() != Some(tauri::PhysicalPosition::new(bounds.x, bounds.y)) {
         let _ = guest.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
     }
-    if guest.is_always_on_top().ok() != Some(settings.always_on_top) {
-        let _ = guest.set_always_on_top(settings.always_on_top);
+}
+
+fn present_visit(guest: &tauri::WebviewWindow, always_on_top: bool, desktop_only: bool) {
+    #[cfg(windows)]
+    let _ = guest.set_focusable(!desktop_only);
+    let topmost = always_on_top && !desktop_only;
+    if guest.is_always_on_top().ok() != Some(topmost) {
+        let _ = guest.set_always_on_top(topmost);
     }
+    #[cfg(windows)]
+    if desktop_only {
+        if !crate::windows_zorder::place_party_on_desktop(guest) { let _ = guest.hide(); }
+        return;
+    }
+    if guest.is_visible().ok() != Some(true) { let _ = guest.show(); }
+    #[cfg(windows)]
+    crate::windows_zorder::restore_visit_z_order(guest, topmost);
 }
 
 #[tauri::command]
@@ -300,32 +325,38 @@ pub fn start(app: AppHandle) {
             if !has_active_visit(&data, age) { let _ = std::fs::remove_file(app_data_dir().join("input-activity.json")); }
             let visitor_count = incoming_visitor_count(&data, age);
             let id = incoming_visit_key(&data, age);
+            #[cfg(windows)]
+            let desktop_only = party_wand_desktop(&data, age);
+            #[cfg(not(windows))]
+            let desktop_only = false;
+            let settings = app.state::<AppState>().settings.lock().unwrap().clone();
             if id != active || (!id.is_empty() && app.get_webview_window("guest").is_none()) {
                 if let Some(win)=app.get_webview_window("guest") { let _=win.destroy(); }
                 app.state::<AppState>().guest_hit_regions.lock().unwrap().clear();
                 active.clear();
                 if !id.is_empty() {
-                    let s=app.state::<AppState>().settings.lock().unwrap().clone();
                     let built=tauri::WebviewWindowBuilder::new(&app,"guest",tauri::WebviewUrl::App("index.html?guest=1".into()))
-                        .title("小猫聚会").inner_size(visit_width(visitor_count)*s.scale,480.0*s.scale)
+                        .title("小猫聚会").inner_size(visit_width(visitor_count)*settings.scale,480.0*settings.scale)
                         .decorations(false).transparent(true).shadow(false).resizable(false)
-                        .focused(false).always_on_top(s.always_on_top).skip_taskbar(true)
+                        .focused(false).focusable(!desktop_only).always_on_top(settings.always_on_top && !desktop_only).skip_taskbar(true)
                         .additional_browser_args(BROWSER_ARGS).visible(false).build();
                     if let Ok(win)=built {
                         let _=win.set_ignore_cursor_events(true);
-                        position_visit(&app, &win, visitor_count);
                         #[cfg(windows)]
                         {
                             crate::windows_zorder::hide_from_taskbar(&win);
                             let owner = app.clone();
                             let _ = app.run_on_main_thread(move || crate::windows_zorder::keep_visible_on_desktop(&owner));
                         }
-                        let _=win.show();
                         active=id;
                     }
                 }
             }
-            if let Some(guest_win) = app.get_webview_window("guest") { position_visit(&app, &guest_win, visitor_count); }
+            if let Some(guest) = app.get_webview_window("guest") {
+                position_visit(&app, &guest, visitor_count);
+                let always_on_top = settings.always_on_top;
+                let _ = app.run_on_main_thread(move || present_visit(&guest, always_on_top, desktop_only));
+            }
         }
     });
 }
@@ -356,6 +387,22 @@ mod tests {
         assert_eq!(party_peer_count(&data,20.0),0);
         data["connected"]=json!(false);
         assert!(incoming_visit_key(&data,0.0).is_empty());
+    }
+
+    #[cfg(all(windows, not(feature = "win7")))]
+    #[test]
+    fn desktop_only_spans_party_countdown_and_game_until_server_end() {
+        let mut data = json!({"connected":true,"me":{"user_id":"a"},"party":{
+            "id":"room-1","members":[{"user_id":"a"},{"user_id":"b"}]},
+            "wand":{"server_ms":3599000,"round":{"id":"round-1","mode":"party","starts_at":3600,"ends_at":3900}}});
+        assert!(party_wand_desktop(&data, 0.0));
+        assert!(party_wand_desktop(&data, 1.0));
+        assert!(!party_wand_desktop(&data, 20.0));
+        data["wand"]["server_ms"] = json!(3899999);
+        assert!(party_wand_desktop(&data, 0.0));
+        assert!(!party_wand_desktop(&data, 0.001));
+        data["wand"]["round"]["mode"] = json!("practice");
+        assert!(!party_wand_desktop(&data, 0.0));
     }
 
     #[test]

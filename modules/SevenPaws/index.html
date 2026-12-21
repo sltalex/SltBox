@@ -17,6 +17,11 @@
           document.body.appendChild(el);
         }
         window.addEventListener("error", function (e) {
+          if (e.message === "ResizeObserver loop completed with undelivered notifications." ||
+              e.message === "ResizeObserver loop limit exceeded") {
+            e.preventDefault();
+            return;
+          }
           if (e && e.message) show(e.message);
           else if (e && e.target && e.target.src) show("failed to load " + e.target.src);
         }, true);
