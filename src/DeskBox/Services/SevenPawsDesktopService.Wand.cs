@@ -26,6 +26,52 @@ internal sealed partial class SevenPawsDesktopService
         return history;
     }
 
+    internal async Task<JsonObject> ReadWandPodiumAsync(string session)
+    {
+        string? account = _account;
+        if (session != _settingsSession || account is null || _lifetime is not { IsCancellationRequested: false } lifetime)
+            throw new OperationCanceledException();
+        var podium = await RequestAsync(new JsonObject { ["action"] = "podium" },
+            account, lifetime.Token, "../pets/wand.php");
+        if (session != _settingsSession) throw new OperationCanceledException();
+        return podium;
+    }
+
+    internal async Task<JsonObject?> ReadWandPortraitsAsync(JsonArray cats, string session)
+    {
+        if (session != _settingsSession || _lifetime is not { IsCancellationRequested: false } lifetime)
+            return null;
+        string request = Path.Combine(DataRoot, "wand-portraits.request.json");
+        string reply = Path.Combine(DataRoot, "wand-portraits.reply.json");
+        string id = Guid.NewGuid().ToString("N");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        AtomicWrite(request, new JsonObject { ["id"] = id, ["cats"] = cats.DeepClone() }.ToJsonString());
+        try
+        {
+            while (session == _settingsSession)
+            {
+                var data = ReadObject(reply);
+                if (data?["id"]?.GetValue<string>() == id) return data["images"] as JsonObject;
+                await Task.Delay(200, deadline.Token);
+            }
+            return null;
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return null; }
+        finally
+        {
+            try
+            {
+                if (ReadObject(request)?["id"]?.GetValue<string>() == id)
+                    SevenPawsFileStore.DeleteCommand(request);
+                if (ReadObject(reply)?["id"]?.GetValue<string>() == id)
+                    SevenPawsFileStore.DeleteCommand(reply);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { App.Log($"[SevenPawsDesktop] Wand portrait cleanup: {error.GetType().Name}"); }
+        }
+    }
+
     private async Task RunWandPouncesAsync(string root, string account, CancellationToken token)
     {
         string directory = Path.Combine(root, WandBridgeDirectory);

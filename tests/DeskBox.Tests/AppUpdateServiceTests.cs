@@ -620,6 +620,53 @@ public sealed class AppUpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadUpdateAsync_ResumesInterruptedSourceAfterMirrorFails()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("installer-with-interrupted-transfer");
+        const int prefixLength = 13;
+        const string version = "1.2.7";
+        string fileName = $"DeskBox_Setup_{version}_{AppUpdateService.CurrentInstallerArchitectureSuffix}.exe";
+        var requests = new List<(string Host, long? Offset)>();
+        using var httpClient = CreateHttpClient(request =>
+        {
+            requests.Add((request.RequestUri!.Host, request.Headers.Range?.Ranges.Single().From));
+            if (requests.Count == 1)
+            {
+                var partial = new ByteArrayContent(payload[..prefixLength]);
+                partial.Headers.ContentLength = payload.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = partial };
+            }
+
+            if (requests.Count == 2)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            var rest = new ByteArrayContent(payload[prefixLength..]);
+            rest.Headers.ContentRange = new ContentRangeHeaderValue(prefixLength, payload.Length - 1, payload.Length);
+            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = rest };
+        });
+        var service = new AppUpdateService(httpClient, updateRootPath: _tempRoot);
+
+        var result = await service.DownloadUpdateAsync(new AppUpdateManifest
+        {
+            Version = version,
+            DownloadUrl = $"https://github.com/sltalex/SltBox/releases/download/v{version}/{fileName}",
+            Sha256 = Convert.ToHexString(SHA256.HashData(payload)),
+            Size = payload.Length
+        });
+
+        Assert.True(result.Success, $"{result.FailureKind}: {result.ErrorMessage}");
+        Assert.Equal(new (string Host, long? Offset)[]
+        {
+            ("github.com", null),
+            ("sltbox.2leaves.cn", prefixLength),
+            ("github.com", prefixLength)
+        }, requests);
+        Assert.Equal(payload, await File.ReadAllBytesAsync(result.FilePath!));
+    }
+
+    [Fact]
     public async Task DownloadUpdateAsync_RejectsWrongHashFromBothSources()
     {
         int requests = 0;

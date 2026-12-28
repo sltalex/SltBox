@@ -89,6 +89,7 @@ public static class IconHelper
     }
 
     private static readonly SemaphoreSlim s_thumbLoadSemaphore = new(2, 2);
+    private static readonly SemaphoreSlim s_webpWindowsSlots = new(2, 2);
     private static readonly SemaphoreSlim s_shellIconLoadSemaphore = new(8, 8);
     private static readonly BoundedBackgroundWorkScheduler s_iconSourceScheduler =
         BoundedBackgroundWorkScheduler.SharedShell;
@@ -412,6 +413,12 @@ public static class IconHelper
         {
             // Try Windows native thumbnail first — leverages the system
             // thumbnail cache and avoids reading the full image into memory.
+            bool isWebp = string.Equals(Path.GetExtension(path), ".webp", StringComparison.OrdinalIgnoreCase);
+            if (isWebp)
+            {
+                return await CreateWebpThumbnailAsync(dispatcher, path, decodePixelWidth);
+            }
+
             bool isVideo = IsVideoFile(path);
             var image = await TryLoadNativeThumbnailAsync(
                 dispatcher,
@@ -453,6 +460,51 @@ public static class IconHelper
         finally
         {
             s_thumbLoadSemaphore.Release();
+        }
+    }
+
+    private static async Task<BitmapImage?> CreateWebpThumbnailAsync(
+        Microsoft.UI.Dispatching.DispatcherQueue dispatcher,
+        string path,
+        int decodePixelWidth)
+    {
+        // Avoid opening cloud placeholders or files beyond the proxy's input limit.
+        const FileAttributes unavailable = FileAttributes.Offline | (FileAttributes)0x00440000;
+        var file = new FileInfo(path);
+        if (!file.Exists || (file.Attributes & unavailable) != 0 || file.Length > 512L * 1024 * 1024)
+        {
+            return null;
+        }
+
+        if (s_webpWindowsSlots.Wait(0))
+        {
+            try
+            {
+                if (await LoadWindowsThumbnailAsync().WaitAsync(TimeSpan.FromSeconds(2)) is { } thumbnail)
+                {
+                    return thumbnail;
+                }
+            }
+            catch (TimeoutException)
+            {
+                // Keep the slot occupied until the Windows provider exits.
+            }
+        }
+
+        byte[]? bytes = await ShellThumbnailProxy.TryDecodeWebpAsync(file.FullName, decodePixelWidth, GetFileIconVersion(file.FullName));
+        return bytes is null ? null : await CreateBitmapImageAsync(dispatcher, bytes, decodePixelWidth);
+
+        async Task<BitmapImage?> LoadWindowsThumbnailAsync()
+        {
+            try
+            {
+                return await TryLoadNativeThumbnailAsync(dispatcher, path, decodePixelWidth,
+                    Windows.Storage.FileProperties.ThumbnailMode.PicturesView);
+            }
+            finally
+            {
+                s_webpWindowsSlots.Release();
+            }
         }
     }
 

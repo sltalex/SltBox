@@ -99,14 +99,11 @@ var
 begin
   Result := '';
 
-  // Close only the DeskBox process that belongs to the install being updated.
-  // Restart Manager remains the final file-lock fallback for Setup itself.
-  if not StopDeskBoxProcessesAtPath(WizardDirValue) then
-    Log('DeskBox path-scoped process shutdown failed; Setup will continue with Restart Manager handling file locks.');
-
-  // Give the process time to fully exit before Restart Manager runs.
-  Sleep(2000);
-  Log('DeskBox process termination completed.');
+  if DirectInstallUpgrade and (not StopDeskBoxProcessesAtPath(WizardDirValue)) then
+  begin
+    Result := ExpandConstant('{cm:DeskBoxUpgradeProcessesStillRunning}');
+    Exit;
+  end;
 
   // DeskBox must continue to run at normal user integrity so Explorer drag and
   // drop remains available after an upgrade from older Program Files builds.

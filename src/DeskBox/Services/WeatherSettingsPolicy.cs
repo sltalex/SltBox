@@ -21,6 +21,52 @@ internal enum WeatherDisplayOption
 /// </summary>
 internal static class WeatherSettingsPolicy
 {
+    private const int SavedCityLimit = 10;
+
+    internal static bool HasSameCoordinates(SavedWeatherCity first, SavedWeatherCity second) =>
+        Math.Abs(first.Latitude - second.Latitude) < 0.0001 &&
+        Math.Abs(first.Longitude - second.Longitude) < 0.0001;
+
+    internal static bool RememberCity(WeatherSettingsSlice weather, SavedWeatherCity city)
+    {
+        if (string.IsNullOrWhiteSpace(city.Name)) return false;
+
+        var previous = weather.WeatherSavedCities;
+        if (previous.Count > 0 && previous[0] == city) return false;
+
+        weather.WeatherSavedCities = [city, .. previous
+            .Where(saved => !HasSameCoordinates(saved, city))
+            .Take(SavedCityLimit - 1)];
+        return true;
+    }
+
+    internal static bool NormalizeSavedCities(WeatherSettingsSlice weather)
+    {
+        var original = weather.WeatherSavedCities;
+        var cities = new List<SavedWeatherCity>();
+        foreach (var city in original ?? [])
+        {
+            if (cities.Count == SavedCityLimit) break;
+            if (city is not null && !string.IsNullOrWhiteSpace(city.Name) &&
+                city.Latitude is >= -90 and <= 90 && city.Longitude is >= -180 and <= 180 &&
+                !cities.Any(saved => HasSameCoordinates(saved, city)))
+            {
+                cities.Add(city);
+            }
+        }
+
+        if (cities.Count == 0 && !string.IsNullOrWhiteSpace(weather.WeatherCityName) &&
+            (weather.WeatherLatitude != 0 || weather.WeatherLongitude != 0) &&
+            weather.WeatherLatitude is >= -90 and <= 90 && weather.WeatherLongitude is >= -180 and <= 180)
+        {
+            cities.Add(new(weather.WeatherCityName, weather.WeatherLatitude, weather.WeatherLongitude));
+        }
+
+        if (original is not null && original.SequenceEqual(cities)) return false;
+        weather.WeatherSavedCities = cities;
+        return true;
+    }
+
     internal static void SetAutoLocation(AppSettings settings, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(settings);

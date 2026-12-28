@@ -28,6 +28,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
     private bool _suppressFeedClick;
     private readonly ContentControl _onlineHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private bool _active;
+    private bool _wandTabSelected;
     private int _shopCategory;
     private string _renderKey = "", _formSession = "", _identity = "";
 
@@ -86,6 +87,11 @@ public sealed partial class SevenPawsSettingsSection : UserControl
             });
         }
         tabs.SelectedIndex = 0;
+        tabs.SelectionChanged += (_, _) =>
+        {
+            _wandTabSelected = tabs.SelectedItem is TabViewItem { Content: Border { Child: var body } } && body == _wand;
+            if (_active && _wandTabSelected) _ = RefreshWandPodiumAsync();
+        };
         _online.Children.Add(tabs);
         _online.Children.Add(Group("正在陪伴", _sessions));
         _onlineHost.Content = _online; root.Children.Add(_onlineHost); Content = root;
@@ -351,6 +357,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
                 item.Text.Text = $"剩余 {seconds / 60:00}:{seconds % 60:00}";
             }
             UpdateWandCountdown();
+            if (_wandTabSelected) _ = RefreshWandPodiumAsync();
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { _status.Text = error.Message; _onlineHost.IsEnabled = false; }
@@ -394,7 +401,7 @@ public sealed partial class SevenPawsSettingsSection : UserControl
         int capacity = Math.Max(2, N(state, "party_capacity"));
         bool supported = B(state["capabilities"], "party");
         _directory.Children.Add(Text(party.Length > 0
-            ? $"聚会中 · {members.Length}/{capacity} 只猫咪。每分钟饱食 −1、心情 +1。"
+            ? $"聚会中 · {members.Length}/{capacity} 只猫咪。每 3 分钟饱食 −1，每分钟心情 +1。"
             : "选择在线猫咪开始或加入聚会。每只猫咪聚满 15 分钟，回家可获得宝箱。"));
         JsonNode[] cats = Rows(state["directory"]).ToArray();
         var table = Table(_directory, ("猫咪 / 账号", Star(.8)), ("等级", new GridLength(64)), ("饱食", new GridLength(58)), ("状态", Star(.6)), ("操作", Star(5.8)));

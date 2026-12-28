@@ -460,11 +460,24 @@ public sealed partial class TodoWidgetContent
     private static IconElement CreateColorMarkerIcon(string colorMarker, bool isSelected)
     {
         var color = ParseColor(TodoItem.GetColorMarkerHex(colorMarker));
-        return new FontIcon
+        if (isSelected)
         {
-            Glyph = isSelected ? "\uE73E" : "\u25CF",
-            FontFamily = isSelected ? new FontFamily("Segoe MDL2 Assets") : new FontFamily("Segoe UI Symbol"),
-            FontSize = isSelected ? 12 : 10,
+            return new FontIcon
+            {
+                Glyph = "\uE73E",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(color)
+            };
+        }
+
+        return new PathIcon
+        {
+            Data = new EllipseGeometry
+            {
+                Center = new Windows.Foundation.Point(8, 8),
+                RadiusX = 5,
+                RadiusY = 5
+            },
             Foreground = new SolidColorBrush(color)
         };
     }

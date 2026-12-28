@@ -2336,6 +2336,10 @@ svc:Localized.DescriptionKey="Settings.DefaultWidth.Description"
                                     </AutoSuggestBox.ItemTemplate>
                                 </AutoSuggestBox>
 
+                                <Button
+                                    Click="WeatherSavedCitiesButton_Click"
+                                    svc:Localized.Key="Weather.SavedCities" />
+
                                 <!-- No results message -->
                                 <TextBlock
                                     Margin="0,2,0,0"

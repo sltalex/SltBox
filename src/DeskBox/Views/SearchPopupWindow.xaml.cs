@@ -1,4 +1,5 @@
 using DeskBox.Controls;
+using DeskBox.Features.Search;
 using DeskBox.Helpers;
 using DeskBox.Models;
 using DeskBox.Platform;
@@ -44,6 +45,9 @@ public sealed partial class SearchPopupWindow : Window
     private readonly QuickLookPreviewService _quickLookService = new();
     private readonly ThemeService? _themeService;
     private DispatcherTimer? _searchDebounceTimer;
+    private readonly SearchInputComposition _searchComposition = new();
+    private readonly SearchResumeQuery _resumeQuery;
+    private readonly DispatcherTimer _resumeHintTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private CancellationTokenSource? _skeletonDelayCancellation;
     private bool _suppressPanelEntranceAnimation;
 
@@ -130,17 +134,22 @@ public sealed partial class SearchPopupWindow : Window
     private const int PopupWidth = 680;
     private const int PopupHeight = 500;
 
-    public SearchPopupWindow(
+    internal SearchPopupWindow(
         SearchPopupViewModel viewModel,
         SettingsService settingsService,
-        LocalizationService localizationService)
+        LocalizationService localizationService,
+        SearchResumeQuery resumeQuery)
     {
         _viewModel = viewModel;
         _settingsService = settingsService;
         _localizationService = localizationService;
+        _resumeQuery = resumeQuery;
         _themeService = (App.Current as App)?.ThemeService;
 
         InitializeComponent();
+        _resumeHintTimer.Tick += OnResumeHintTimerTick;
+        SearchTextBox.TextCompositionStarted += SearchTextBox_CompositionStarted;
+        SearchTextBox.TextCompositionEnded += SearchTextBox_CompositionEnded;
 
         _hwnd = WindowNative.GetWindowHandle(this);
         _viewModel.OwnerWindowHandle = _hwnd;
@@ -292,6 +301,7 @@ public sealed partial class SearchPopupWindow : Window
         // Focus immediately; recommendations can continue loading without making the
         // freshly shown window feel inert.
         SearchTextBox.Text = initialQuery ?? string.Empty;
+        UpdateHotkeyHint();
         SearchTextBox.Focus(FocusState.Programmatic);
 
         // Yield before recommendations, icons, or an idle-unloaded index do any work.
@@ -386,6 +396,18 @@ public sealed partial class SearchPopupWindow : Window
         SearchTextBox.Focus(FocusState.Programmatic);
     }
 
+    internal void HideForSessionLock()
+    {
+        if (!IsPopupVisible)
+        {
+            return;
+        }
+
+        _searchComposition.Reset();
+        SearchTextBox.Text = string.Empty;
+        HidePopup();
+    }
+
     /// <summary>
     /// Hides the popup without destroying it.
     /// </summary>
@@ -397,7 +419,14 @@ public sealed partial class SearchPopupWindow : Window
         }
 
         App.Log("[Search] Popup hidden");
+        if (_viewModel.SaveSearchHistory && !_searchComposition.Holding &&
+            !string.IsNullOrWhiteSpace(SearchTextBox.Text))
+        {
+            _resumeQuery.Remember(SearchTextBox.Text);
+        }
         IsPopupVisible = false;
+        _resumeHintTimer.Stop();
+        _searchComposition.Reset();
         _viewModel.OnPopupHidden();
         _searchDebounceTimer?.Stop();
         _skeletonDelayCancellation?.Cancel();
@@ -1356,11 +1385,41 @@ public sealed partial class SearchPopupWindow : Window
 
     private void UpdateHotkeyHint()
     {
+        if (!_viewModel.SaveSearchHistory)
+        {
+            _resumeQuery.Clear();
+        }
+
+        bool empty = IsPopupVisible && string.IsNullOrEmpty(SearchTextBox.Text) && !_searchComposition.Holding;
+        bool showResume = empty && _viewModel.SaveSearchHistory && _resumeQuery.Get() is not null;
+        ResumeSearchButton.Visibility = showResume ? Visibility.Visible : Visibility.Collapsed;
+        if (showResume)
+        {
+            _resumeHintTimer.Start();
+        }
+        else
+        {
+            _resumeHintTimer.Stop();
+        }
+
         string hint = _viewModel.HotkeyHint;
         HotkeyHintText.Text = hint;
-        HotkeyHintBadge.Visibility = string.IsNullOrWhiteSpace(hint)
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        HotkeyHintBadge.Visibility = empty && !showResume && !string.IsNullOrWhiteSpace(hint)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void OnResumeHintTimerTick(object? sender, object e) => UpdateHotkeyHint();
+
+    private void ResumeSearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SaveSearchHistory && !_searchComposition.Holding &&
+            _resumeQuery.Get() is { } query && string.IsNullOrEmpty(SearchTextBox.Text))
+        {
+            _viewModel.ApplyQuery(query);
+        }
+
+        UpdateHotkeyHint();
     }
 
     private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -1677,6 +1736,11 @@ public sealed partial class SearchPopupWindow : Window
 
     private void UpdatePanelVisibility()
     {
+        if (_searchComposition.Holding)
+        {
+            return;
+        }
+
         bool hasQuery = !string.IsNullOrWhiteSpace(SearchTextBox.Text);
         bool searching = _viewModel.IsSearching;
         bool hasResults = _viewModel.HasResults;
@@ -1753,15 +1817,61 @@ public sealed partial class SearchPopupWindow : Window
 
     private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (!_searchComposition.Holding)
+        {
+            ProcessCommittedSearchText();
+        }
+    }
+
+    private void SearchTextBox_CompositionStarted(TextBox sender, TextCompositionStartedEventArgs e)
+    {
+        _searchComposition.Begin(sender.Text, _searchDebounceTimer?.IsEnabled == true);
+        _searchDebounceTimer?.Stop();
+        UpdateHotkeyHint();
+    }
+
+    private void SearchTextBox_CompositionEnded(TextBox sender, TextCompositionEndedEventArgs e) =>
+        QueueCommittedSearchInput();
+
+    private void QueueCommittedSearchInput()
+    {
+        if (!_searchComposition.Holding)
+        {
+            return;
+        }
+
+        // WinUI can deliver the final TextChanged on either side of CompositionEnded.
+        int generation = _searchComposition.Generation;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsPopupVisible || !_searchComposition.TryFinish(generation, SearchTextBox.Text, out bool changed))
+            {
+                return;
+            }
+
+            if (changed)
+            {
+                ProcessCommittedSearchText();
+            }
+            else
+            {
+                UpdateHotkeyHint();
+            }
+            UpdatePanelVisibility();
+        }))
+        {
+            _searchComposition.Reset();
+        }
+    }
+
+    private void ProcessCommittedSearchText()
+    {
         // Typing a new query clears any recommended-app selection so that
         // Space/arrow keys switch back to result-list navigation.
         ClearRecommendedAppSelection();
         _isNavigatingResults = false;
         ClearMultiSelection();
-        bool hasText = !string.IsNullOrEmpty(SearchTextBox.Text);
-        HotkeyHintBadge.Visibility = hasText
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        UpdateHotkeyHint();
 
         // Keep only a short coalescing window. Native queries are cancellable and the
         // resident catalog is the sole file provider, so a long visual debounce is
@@ -1784,6 +1894,7 @@ public sealed partial class SearchPopupWindow : Window
 
     private void SearchTextBox_LostFocus(object sender, RoutedEventArgs e)
     {
+        QueueCommittedSearchInput();
         HotkeyHintBadge.Opacity = 1;
         SearchBoxBorder.BorderBrush =
             ResolveThemeBrush("ControlStrokeColorDefaultBrush");
@@ -1792,12 +1903,22 @@ public sealed partial class SearchPopupWindow : Window
     private void OnSearchDebounceTick(object? sender, object e)
     {
         _searchDebounceTimer?.Stop();
+        if (_searchComposition.Holding)
+        {
+            return;
+        }
+
         _viewModel.Query = SearchTextBox.Text;
         UpdatePanelVisibility();
     }
 
     private void SearchTextBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_searchComposition.Holding)
+        {
+            return;
+        }
+
         switch (e.Key)
         {
             case Windows.System.VirtualKey.Escape:
@@ -2562,6 +2683,9 @@ public sealed partial class SearchPopupWindow : Window
                 {
                     _viewModel.ClearRecentSearches();
                 }
+
+                _resumeQuery.Clear();
+                UpdateHotkeyHint();
             }
         }
     }
@@ -4405,6 +4529,11 @@ public sealed partial class SearchPopupWindow : Window
         PopupHideStoryboard.Stop();
         PopupHideStoryboard.Completed -= OnPopupHideCompleted;
         _searchDebounceTimer?.Stop();
+        _resumeHintTimer.Stop();
+        _resumeHintTimer.Tick -= OnResumeHintTimerTick;
+        SearchTextBox.TextCompositionStarted -= SearchTextBox_CompositionStarted;
+        SearchTextBox.TextCompositionEnded -= SearchTextBox_CompositionEnded;
+        _searchComposition.Reset();
         _skeletonDelayCancellation?.Cancel();
         _skeletonDelayCancellation?.Dispose();
         SearchFeedbackPresenter.Clear();

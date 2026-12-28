@@ -79,7 +79,7 @@ namespace BichiPond
                 case "reload": Rebuild(0); break;
                 case "open-panel":
                     string panel = message["panel"]?.GetValue<string>();
-                    if (!locked && panel is ("fish" or "weather" or "settings"))
+                    if (!locked && panel is ("fish" or "turtles" or "weather" or "settings"))
                     {
                         if (env == null) pendingPanel = panel;
                         else ShowPanel(panel);

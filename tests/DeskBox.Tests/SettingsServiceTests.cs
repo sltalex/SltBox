@@ -1853,6 +1853,11 @@ public sealed class SettingsServiceTests : IDisposable
             return values.Cast<object>().First(value => !Equals(value, defaultValue));
         }
 
+        if (type == typeof(IReadOnlyList<SavedWeatherCity>))
+        {
+            return new[] { new SavedWeatherCity("Hangzhou", 30.2741, 120.1551) };
+        }
+
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
         {
             var list = (System.Collections.IList)Activator.CreateInstance(type)!;

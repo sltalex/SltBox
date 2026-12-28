@@ -20,7 +20,8 @@ internal static class ShellThumbnailProxy
     {
         Thumbnail,
         Icon,
-        IconWithOverlays
+        IconWithOverlays,
+        Webp
     }
 
     private readonly record struct BitmapPayloadInfo(
@@ -99,6 +100,28 @@ internal static class ShellThumbnailProxy
         int requestedSize)
     {
         return await TryLoadAsync(path, requestedSize, ShellImageMode.Thumbnail);
+    }
+
+    internal static async Task<byte[]?> TryDecodeWebpAsync(string path, int size, string version)
+    {
+        string normalizedPath = NormalizePath(path);
+        string executablePath = Path.Combine(AppContext.BaseDirectory, ExecutableName);
+        string failureKey = $"Webp:{normalizedPath}:{version}";
+        if (!File.Exists(executablePath) || IsRecentFailure(failureKey))
+        {
+            return null;
+        }
+
+        // The private decoder runs outside the Explorer provider's STA batch.
+        byte[]? output = await ExtractViaSingleProcessAsync(
+            executablePath, normalizedPath, Math.Clamp(size, 24, 256), ShellImageMode.Webp);
+        if (output is { Length: > 0 } && IsVisibleBitmapPayload(output))
+        {
+            return output;
+        }
+
+        RecordFailure(failureKey);
+        return null;
     }
 
     public static async Task<byte[]?> TryLoadIconAsync(
@@ -229,7 +252,11 @@ internal static class ShellThumbnailProxy
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-        if (mode is ShellImageMode.Icon or ShellImageMode.IconWithOverlays)
+        if (mode == ShellImageMode.Webp)
+        {
+            startInfo.ArgumentList.Add("--webp");
+        }
+        else if (mode is ShellImageMode.Icon or ShellImageMode.IconWithOverlays)
         {
             startInfo.ArgumentList.Add(
                 mode == ShellImageMode.IconWithOverlays
@@ -262,8 +289,8 @@ internal static class ShellThumbnailProxy
             process.StandardOutput.BaseStream,
             MaximumPayloadBytes);
         Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        using var timeoutSource = new CancellationTokenSource(
-            ExtractionTimeout);
+        TimeSpan timeout = mode == ShellImageMode.Webp ? TimeSpan.FromSeconds(8) : ExtractionTimeout;
+        using var timeoutSource = new CancellationTokenSource(timeout);
         try
         {
             await process.WaitForExitAsync(timeoutSource.Token);
@@ -275,7 +302,7 @@ internal static class ShellThumbnailProxy
             await ObserveOutputAsync(outputTask, errorTask);
             App.Log(
                 $"[ShellThumbnailProxy] Extraction timed out " +
-                $"timeoutMs={ExtractionTimeout.TotalMilliseconds:0} " +
+                $"timeoutMs={timeout.TotalMilliseconds:0} " +
                 $"mode={mode} path={normalizedPath}");
             return null;
         }

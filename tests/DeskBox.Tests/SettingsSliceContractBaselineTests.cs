@@ -200,6 +200,7 @@ public sealed class SettingsSliceContractBaselineTests
         Assert.Empty(s.DeletedWidgetIds);
         Assert.True(s.WeatherAutoLocation);
         Assert.Equal(string.Empty, s.WeatherCityName);
+        Assert.Empty(s.WeatherSavedCities);
         Assert.Equal(0d, s.WeatherLatitude);
         Assert.Equal(0d, s.WeatherLongitude);
         Assert.Equal("Celsius", s.WeatherTemperatureUnit);
@@ -470,6 +471,7 @@ public sealed class SettingsSliceContractBaselineTests
         "deletedWidgetIds",
         "weatherAutoLocation",
         "weatherCityName",
+        "weatherSavedCities",
         "weatherLatitude",
         "weatherLongitude",
         "weatherTemperatureUnit",

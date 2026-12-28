@@ -162,8 +162,8 @@ void main(){
       c = mix(c, vec3(.10, .26, .23), (1. - smoothstep(.15, .8, t.a)) * .22);
     }
     float dim = (1. - sun) * uPlantLook.z;
-    c *= (1. - dim) * (1. - uPlantLook.w * .1);
-    c = mix(c, vec3(dot(c, vec3(.299, .587, .114))) * vec3(.93, .99, 1.07), min(1., dim * 1.1));
+    c *= (1. - dim * .78) * (1. - uPlantLook.w * .1);
+    c = mix(c * vec3(1.025, 1.01, .98), c * vec3(.95, 1.005, 1.055), min(1., dim * .55));
     c = mix(c, uPlantSky, uPlantAir.x * .6);
     c = mix(vec3(dot(c, vec3(.299, .587, .114))), c, uPlantLook.y) * uPlantLook.x * uPlantTint;
     c = mix(c, uPlantSky * uPlantLook.x, uPlantAir.z * .3);
@@ -187,8 +187,10 @@ void main(){
   const FS_SURFACE = `#version 300 es
 precision highp float;
 uniform sampler2D uHeight, uWaves, uNoise;
-uniform vec2 uView, uSimTexel; uniform float uTime, uRipple, uWaveAmp; uniform vec3 uSun;
+uniform vec2 uView, uSimTexel; uniform vec3 uBedU, uBedV;
+uniform float uTime, uRipple, uWaveAmp; uniform vec3 uSun;
 in vec2 vUv; out vec4 o;
+${BED}
 void main(){
   vec2 px = vUv * uView, st = uSimTexel * 1.5;
   float hL = texture(uHeight, vUv - vec2(st.x, 0.)).r, hR = texture(uHeight, vUv + vec2(st.x, 0.)).r;
@@ -199,6 +201,24 @@ void main(){
   vec2 w2 = texture(uWaves, r2 * px / 330. + vec2(-uTime * .008, uTime * .011)).rg * 2. - 1.;
   vec2 w3 = texture(uWaves, px / 170. + vec2(uTime * .017, -uTime * .013)).rg * 2. - 1.;
   g += (transpose(r1) * w1 * .55 + transpose(r2) * w2 * .4 + w3 * .22) * uWaveAmp;
+  // 左侧石头下方、草丛上方那片水域：叠一层向右缓慢漂移的细长波纹。
+  // 遮罩跟随底图坐标，边缘用噪声打散，横竖屏都落在同一段不规则的真实水面。
+  vec2 bed = bedUv(vUv);
+  vec2 flowZone = (bed - vec2(.079, .555)) / vec2(.080, .170);
+  float flowR = length(flowZone) + (texture(uNoise, bed * vec2(3.1, 2.7)).r - .5) * .12;
+  // 四周都渐隐，顺流方向拖得更长，让水流末端自然过渡到静水。
+  float flowFadeEdge = flowR + max(0., flowZone.x) * .32;
+  float left = 1. - smoothstep(.45, 1.32, flowFadeEdge);
+  vec2 flowP = vec2(px.x / 420. - uTime * .07, px.y / 64. + sin(px.x / 240. + uTime * .18) * .08);
+  vec2 meander = texture(uNoise, vec2(px.x / 760., px.y / 520.) + vec2(uTime * .004, 0.)).rg - .5;
+  flowP += vec2(meander.x * .08, meander.y * .55);
+  vec2 flow = texture(uWaves, flowP).rg * 2. - 1.;
+  g += vec2(flow.x * .74, flow.y * .14) * left * uWaveAmp;
+  // 入口周围随机出现的小波纹：没有圆心，只是随水流漂走的一小段一小段起伏。
+  vec2 waveP = vec2(px.x / 150. - uTime * .055, px.y / 48. + sin(px.x / 190. + uTime * .24) * .12);
+  float waveN = texture(uNoise, waveP).r;
+  float wavelet = smoothstep(.60, .78, waveN) * (1. - smoothstep(.82, .94, waveN));
+  g += vec2(wavelet * .16, (texture(uNoise, waveP + .37).g - .5) * .10) * left * uWaveAmp;
   g /= 1. + length(g) * .8;
   // Sun glitter: tiny facets from fast capillary ripples, gathered in drifting patches.
   vec2 hf = texture(uWaves, px / 44. + vec2(uTime * .09, -uTime * .07)).rg * 2. - 1.;
@@ -219,8 +239,8 @@ void main(){
 precision highp float;
 uniform sampler2D uScene, uSurface, uFloat, uNoise, uCloud, uBed;
 uniform vec4 uMoonDisc; uniform vec3 uBedU, uBedV; uniform vec2 uView;
-uniform float uRefract, uGlint, uSkyK, uVignette, uMoon, uBright, uSat, uShade, uTime, uCloudShade, uMist, uFlash;
-uniform vec3 uGlintColor, uSky, uTint, uSun;
+uniform float uRefract, uGlint, uSkyK, uVignette, uMoon, uBright, uSat, uShade, uTime, uCloudShade, uMist, uFlash, uPondBright, uPondSat, uPondDeep;
+uniform vec3 uGlintColor, uSky, uTint, uSun, uPondTint, uDeep;
 in vec2 vUv; out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 ${MIST}
@@ -238,10 +258,13 @@ void main(){
   vec3 col = texture(uScene, clamp(vUv + offset, .001, .999)).rgb;
   float cloud = texture(uCloud, vUv).r, dim = cloud * uCloudShade;
   // Facets tilted toward the sun read lighter, the far side of each ripple darker; the sun side only counts in sunshine.
-  col *= (1. - dim) * (1. + dot(-g, normalize(uSun.xy)) * uShade * (1. - cloud * .6));
-  // In a cloud's shadow the pond turns cool, grey and flat; where the sun comes back it is warm and clear again.
-  col = mix(col * vec3(1.025, 1.01, .98), vec3(dot(col, vec3(.299, .587, .114))) * vec3(.93, .99, 1.07), min(1., dim * 1.1));
-  col = mix(col, uSky, clamp(uSkyK * (1. + length(g) * 5.) + dim * .06, 0., .6));
+  col *= (1. - dim * .78) * (1. + dot(-g, normalize(uSun.xy)) * uShade * (1. - cloud * .6));
+  // Under a cloud the water keeps its colour and bed detail; only the light cools and softens.
+  col = mix(col * vec3(1.025, 1.01, .98), col * vec3(.95, 1.005, 1.055), min(1., dim * .55));
+  col = mix(col, uSky, clamp(uSkyK * (1. + length(g) * 5.) + dim * .08, 0., .6));
+  col += vec3(.006, .012, .016) * dim;
+  // Deeper water: what lies under the surface fades toward the pond's own deep tone, so the bed reads further down.
+  col = mix(col, uDeep, uPondDeep);
   vec3 glint = uGlintColor * sf.b * 2.4 * uGlint * (1. - cloud * .92), night = vec3(0.);
   if (uMoon > 0.) {
     // The moon mirrored in the pond: looked up where the tilted surface points, so waves break it apart.
@@ -274,16 +297,40 @@ void main(){
   }
   col += glint;
   // A darker wet line where leaves meet the water; the leaves themselves are drawn on top afterwards.
-  vec3 fm = texture(uFloat, bedUv(vUv)).rgb;
+  vec2 bed = bedUv(vUv);
+  vec3 fm = texture(uFloat, bed).rgb;
   col *= 1. - fm.b * (1. - fm.r) * .22;
+  // 左侧入口向右展开的水域：流线长短不一、略有弯折并带断口。
+  vec2 flowZone = (bed - vec2(.079, .555)) / vec2(.080, .170);
+  float flowR = length(flowZone) + (texture(uNoise, bed * vec2(3.1, 2.7)).r - .5) * .12;
+  // 与水面斜率一致的渐隐：四周柔和收边，末端向左静水慢慢散开。
+  float flowFadeEdge = flowR + max(0., flowZone.x) * .32;
+  float leftFlow = (1. - smoothstep(.45, 1.32, flowFadeEdge)) * (1. - fm.r);
+  vec2 fpx = vUv * uView;
+  vec2 fp = vec2(fpx.x / 420. - uTime * .07, fpx.y / 64. + sin(fpx.x / 240. + uTime * .18) * .08);
+  vec2 meander = texture(uNoise, vec2(fpx.x / 760., fpx.y / 520.) + vec2(uTime * .004, 0.)).rg - .5;
+  fp += vec2(meander.x * .08, meander.y * .55);
+  float band = texture(uNoise, fp).r;
+  float detail = texture(uNoise, fp * vec2(1.9, 1.5) + .31).b;
+  float gaps = smoothstep(.42, .68, texture(uNoise, fp * vec2(.7, 2.2) + .47).g);
+  float streak = smoothstep(.53, .70, band) * mix(.30, 1., gaps) * (.35 + .65 * detail);
+  float edge = smoothstep(.45, .52, band) - smoothstep(.56, .65, band);
+  col += vec3(.42, .62, .56) * streak * leftFlow * .26 * (1. - cloud * .7);
+  col *= 1. - edge * leftFlow * .09 * (1. - cloud * .7);
+  // 与水面斜率同步的随机小波纹：散落在入口，随时间向右漂走。
+  vec2 waveP = vec2(fpx.x / 150. - uTime * .055, fpx.y / 48. + sin(fpx.x / 190. + uTime * .24) * .12);
+  float waveN = texture(uNoise, waveP).r;
+  float wavelet = smoothstep(.60, .78, waveN) * (1. - smoothstep(.82, .94, waveN));
+  col += vec3(.36, .55, .52) * wavelet * leftFlow * .12 * (1. - cloud * .7);
   float l = dot(col, vec3(.299, .587, .114));
-  col = mix(vec3(l), col, uSat) * uBright * uTint + night;
+  // The water alone takes the winter pond's grading; banks, plants and sky keep the season's own look.
+  col = mix(vec3(l), col, uPondSat) * uPondBright * uPondTint + night;
   // Dry banks and emergent rocks keep their painted detail and receive no water refraction.
   // They sit under the same sky as the pond, so drifting cloud shade and overcast colour must reach them too.
   vec3 dry = texture(uBed, bedUv(vUv)).rgb;
-  dry *= 1. - dim;
-  dry = mix(dry * vec3(1.025, 1.01, .98), vec3(dot(dry, vec3(.299, .587, .114))) * vec3(.93, .99, 1.07), min(1., dim * 1.1));
-  dry = mix(dry, uSky, clamp(uSkyK * .5 + dim * .06, 0., .6));
+  dry *= 1. - dim * .78;
+  dry = mix(dry * vec3(1.025, 1.01, .98), dry * vec3(.96, 1.005, 1.04), min(1., dim * .55));
+  dry = mix(dry, uSky, clamp(uSkyK * .5 + dim * .07, 0., .6));
   dry = mix(vec3(dot(dry, vec3(.299, .587, .114))), dry, uSat) * uBright * uTint;
   col = mix(col, dry, fm.r);
   // Rain mist drifting low over the water in slow banks.
@@ -381,9 +428,9 @@ void main(){
   c = mix(c, vec3(.93, .95, .98), smoothstep(.72 - .55 * snow, .82 - .5 * snow, n) * min(1., snow * 2.) * .9);
   // The same air sits over leaves and water: cloud shadow, mist, snow haze and overcast light.
   float dim = texture(uCloud, vScreen).r * uCloudShade;
-  c *= 1. - dim;
-  c = mix(c * vec3(1.025, 1.01, .98), vec3(dot(c, vec3(.299, .587, .114))) * vec3(.93, .99, 1.07), min(1., dim * 1.1));
-  c = mix(c, uSky, uSkyK * .8);
+  c *= 1. - dim * .78;
+  c = mix(c * vec3(1.025, 1.01, .98), c * vec3(.95, 1.005, 1.055), min(1., dim * .55));
+  c = mix(c, uSky, uSkyK * .8 + dim * .02);
   float l = dot(c, vec3(.299, .587, .114));
   c = mix(vec3(l), c, uSat) * uBright * uTint;
   if (uMist > 0.) c = mix(c, uSky * uBright * 1.08, mistAt(vScreen * uView, uTime) * uMist);
@@ -754,6 +801,7 @@ void main(){
       gl.disable(gl.BLEND);
       gl.bindFramebuffer(gl.FRAMEBUFFER, state.surface.fb); gl.viewport(0, 0, state.surface.w, state.surface.h);
       p = P.surface; gl.useProgram(p);
+      setBed(p);
       gl.uniform2f(p.u('uView'), w, h); gl.uniform2f(p.u('uSimTexel'), 1 / state.simW, 1 / state.simH); gl.uniform1f(p.u('uTime'), time);
       gl.uniform1f(p.u('uRipple'), state.sim[0] ? env.ripple : 0); gl.uniform1f(p.u('uWaveAmp'), env.wave); gl.uniform3fv(p.u('uSun'), env.sun);
       bindTex(0, state.sim[0] ? state.sim[0].tex : noiseTex); gl.uniform1i(p.u('uHeight'), 0); bindTex(1, waveTex); gl.uniform1i(p.u('uWaves'), 1); bindTex(2, noiseTex); gl.uniform1i(p.u('uNoise'), 2);
@@ -763,6 +811,11 @@ void main(){
       gl.uniform2f(p.u('uView'), w, h); gl.uniform1f(p.u('uRefract'), env.refract); gl.uniform1f(p.u('uGlint'), env.glint); gl.uniform1f(p.u('uSkyK'), env.skyK);
       gl.uniform1f(p.u('uVignette'), env.vignette); gl.uniform1f(p.u('uMoon'), env.moon); gl.uniform1f(p.u('uBright'), env.bright); gl.uniform1f(p.u('uSat'), env.sat); gl.uniform1f(p.u('uShade'), env.shade);
       gl.uniform3fv(p.u('uGlintColor'), env.glintColor); gl.uniform3fv(p.u('uSky'), env.sky); gl.uniform3fv(p.u('uTint'), env.tint); gl.uniform3fv(p.u('uSun'), env.sun);
+      // Water-only grading (winter pond tone); falls back to the weather look when a host passes none.
+      const pond = env.pond || env;
+      gl.uniform1f(p.u('uPondBright'), pond.bright); gl.uniform1f(p.u('uPondSat'), pond.sat); gl.uniform3fv(p.u('uPondTint'), pond.tint);
+      // How far the water's own deep tone swallows the bed and the fish under the surface.
+      gl.uniform1f(p.u('uPondDeep'), env.pondDeep || 0); gl.uniform3fv(p.u('uDeep'), env.water);
       gl.uniform1f(p.u('uCloudShade'), env.cloudShade); gl.uniform1f(p.u('uMist'), env.mist || 0); gl.uniform1f(p.u('uFlash'), env.flash || 0);
       setBed(p); gl.uniform4fv(p.u('uMoonDisc'), env.moonDisc); gl.uniform1f(p.u('uTime'), time);
       bindTex(0, state.scene.tex); gl.uniform1i(p.u('uScene'), 0); bindTex(1, state.surface.tex); gl.uniform1i(p.u('uSurface'), 1);
@@ -880,7 +933,7 @@ void main(){
 
   // Draw a koi sprite along a posed spine with Canvas 2D, one slice per segment.
   function drawStrip2D(ctx, img, pose, s, cx, cy, k, joinedTail = false) {
-    const n = BODY.segments, tailJoint = joinedTail ? 11 : n, hh = BODY.half * s * k, ppu = img.width / BODY.width;
+    const n = BODY.segments, tailJoint = typeof joinedTail === 'number' ? Math.max(1, Math.min(n, joinedTail)) : joinedTail ? 11 : n, hh = BODY.half * s * k, ppu = img.width / BODY.width;
     for (let i = 0; i < tailJoint; i++) {
       const ax = cx + (pose[i * 4] - cx) * k, ay = cy + (pose[i * 4 + 1] - cy) * k, bx = cx + (pose[i * 4 + 4] - cx) * k, by = cy + (pose[i * 4 + 5] - cy) * k;
       const len = Math.hypot(bx - ax, by - ay), sx = (BODY.nose - (i + 1) * SEG_UNITS - BODY.left) * ppu, head = i === 0 ? 2 : 0;

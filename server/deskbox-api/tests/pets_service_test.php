@@ -799,12 +799,16 @@ $room=$started['party']['id'];
 check($room!=='' && count($started['party']['members'])===2 && $started['party']['members'][0]['user_id']!==$started['party']['members'][1]['user_id'],'Either participant starts a shared party room without invitation acceptance');
 $both=callPet('party_b','state',[],$partyTime);
 check($both['party']['id']===$room && count($both['party']['members'])===2,'Both desktops receive the same party roster');
+$beforeHungerTick=callPet('party_a','state',[],$partyTime+179)['me']['care'];
+check($beforeHungerTick['hunger']===60 && $beforeHungerTick['mood']===72,'Two mood ticks occur before the first hunger tick');
 callPet('party_b','state',[],$partyTime+180);
 callPet('party_c','party_join',['target'=>'party_b'],$partyTime+180);
 $three=callPet('party_a','state',[],$partyTime+180);
 check(count($three['party']['members'])===3 && count(callPet('party_c','state',[],$partyTime+180)['party']['members'])===3,'A third cat joins an existing gathering and all participants see three cats');
 $careA=$three['me']['care'];
-check($careA['hunger']===57 && $careA['mood']===73,'Party settles one hunger per minute and raises mood one per minute');
+check($careA['hunger']===59 && $careA['mood']===73,'Party loses one hunger every three minutes and gains one mood per minute');
+check(callPet('party_c','state',[],$partyTime+359)['me']['care']['hunger']===60 &&
+    callPet('party_c','state',[],$partyTime+360)['me']['care']['hunger']===59,'Hunger ticks follow each cat’s own join time');
 callPet('party_a','party_leave',['party'=>$room],$partyTime+900);
 $leftA=callPet('party_a','state',[],$partyTime+900);
 check($leftA['party']===null && count($leftA['desktop_pickups']['items'])===1,'Leaving after fifteen minutes grants a return chest');
@@ -818,12 +822,15 @@ pets_query($db,'UPDATE pet_care SET hunger=2,mood=50 WHERE user_id=?',['party_d'
 pets_query($db,'UPDATE pet_care SET hunger=10,mood=50 WHERE user_id=?',['party_e']);
 $hungry=callPet('party_d','party_join',['target'=>'party_e'],$partyTime+2000);
 $hungryRoom=$hungry['party']['id'];
-$homeD=callPet('party_d','state',[],$partyTime+2120);
-$homeE=callPet('party_e','state',[],$partyTime+2120);
+$beforeReturn=callPet('party_d','state',[],$partyTime+2359);
+check($beforeReturn['party']['id']===$hungryRoom && $beforeReturn['me']['care']['hunger']===1,'The cat remains at the party until its last full hunger interval');
+$homeD=callPet('party_d','state',[],$partyTime+2420);
+$homeE=callPet('party_e','state',[],$partyTime+2420);
 check($homeD['party']===null && $homeE['party']===null,'Exhausted cat returns home and dissolves a room when only one member remains');
-check($homeD['me']['care']['hunger']===0 && $homeD['me']['care']['mood']===52,'Party auto-return settles the final hunger and mood ticks');
+check($homeD['me']['care']['hunger']===0 && $homeD['me']['care']['mood']===56 &&
+    $homeE['me']['care']['hunger']===8 && $homeE['me']['care']['mood']===56,'Late polls settle both cats only through the exact return time');
 check(pets_query($db,"SELECT COUNT(*) FROM pet_events WHERE sender='party_d' AND kind='party_hungry'")->fetchColumn()==1,'Automatic hunger return has a distinct event');
-check(pets_query($db,'SELECT COUNT(*) FROM pet_desktop_pickups WHERE user_id IN (?,?) AND kind=\'chest-open\' AND spawned_at BETWEEN ? AND ?', ['party_d','party_e',$partyTime+2000,$partyTime+2120])->fetchColumn()==0,'An early hunger return earns no fifteen-minute chest');
+check(pets_query($db,'SELECT COUNT(*) FROM pet_desktop_pickups WHERE user_id IN (?,?) AND kind=\'chest-open\' AND spawned_at BETWEEN ? AND ?', ['party_d','party_e',$partyTime+2000,$partyTime+2420])->fetchColumn()==0,'An early hunger return earns no fifteen-minute chest');
 
 // Occupied desktop queues chests instead of replacing existing treasure.
 foreach(range(0,11) as $slot)pets_query($db,'INSERT INTO pet_desktop_pickups(id,user_id,kind,slot,spawned_at,expires_at) VALUES(?,?,?,?,?,?)',[auth_random_id(),'chestguest','coin-spin',$slot,$later+3,$later+10803]);

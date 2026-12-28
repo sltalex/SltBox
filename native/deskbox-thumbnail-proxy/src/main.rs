@@ -5,6 +5,7 @@ fn main() {
 
 #[cfg(windows)]
 mod windows_proxy {
+    mod webp;
     use std::{
         cell::RefCell,
         ffi::{OsStr, OsString, c_void},
@@ -160,6 +161,7 @@ mod windows_proxy {
     #[derive(Debug)]
     enum ProxyRequest {
         SelfTest,
+        Webp { path: PathBuf, size: i32 },
         Extract {
             path: PathBuf,
             size: i32,
@@ -569,6 +571,15 @@ mod windows_proxy {
                 self_test_batch_manifest()?;
                 Ok(0)
             }
+            ProxyRequest::Webp { path, size } => match webp::thumbnail(&path, size) {
+                Ok(bitmap) => {
+                    write_stdout(&bitmap)?;
+                    Ok(0)
+                }
+                Err(webp::Failure::Invalid) => Ok(5),
+                Err(webp::Failure::Transient) => Ok(6),
+                Err(webp::Failure::Restricted) => Ok(7),
+            },
             ProxyRequest::Extract { path, size, mode } => {
                 extract_shell_image(&path, size, mode)?;
                 Ok(0)
@@ -600,6 +611,20 @@ mod windows_proxy {
         let mut first = arguments
             .next()
             .ok_or_else(|| "missing path argument".to_string())?;
+        if first == "--webp" {
+            let path = PathBuf::from(arguments.next().ok_or("missing WebP path")?);
+            let size = arguments
+                .next()
+                .and_then(|value| value.to_str()?.parse::<i32>().ok())
+                .ok_or("missing WebP size")?;
+            if !path.is_absolute() || arguments.next().is_some() {
+                return Err("expected an absolute WebP path and size".to_owned());
+            }
+            return Ok(ProxyRequest::Webp {
+                path,
+                size: size.clamp(MIN_THUMBNAIL_SIZE, MAX_THUMBNAIL_SIZE),
+            });
+        }
         if first == "--self-test" {
             if arguments.next().is_some() {
                 return Err("unexpected extra arguments".to_string());

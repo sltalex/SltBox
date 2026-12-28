@@ -387,6 +387,7 @@ public const int DefaultSearchMaxResults = 100;
                 [nameof(AppSettings.WidgetCapsuleFreePlacements)] = DefaultPreferencePreservationReason.UserData,
                 [nameof(AppSettings.DeletedWidgetIds)] = DefaultPreferencePreservationReason.UserData,
                 [nameof(AppSettings.RecentOrganizationHistory)] = DefaultPreferencePreservationReason.UserData,
+                [nameof(AppSettings.WeatherSavedCities)] = DefaultPreferencePreservationReason.UserData,
                 [nameof(AppSettings.DesktopOrganizationRules)] = DefaultPreferencePreservationReason.UserData,
                 [nameof(AppSettings.DesktopAutoOrganizationEnabled)] = DefaultPreferencePreservationReason.UserChoice,
                 [nameof(AppSettings.DesktopAutoOrganizationDelaySeconds)] = DefaultPreferencePreservationReason.UserChoice,
@@ -3336,7 +3337,7 @@ settings.FocusClickedWidgetOnRaise = false;
 
     internal static bool NormalizeWeatherSettings(AppSettings settings)
     {
-        bool changed = false;
+        bool changed = WeatherSettingsPolicy.NormalizeSavedCities(settings.Weather);
 
         string normalizedTempUnit = settings.WeatherTemperatureUnit is WeatherTemperatureUnitFahrenheit
             ? WeatherTemperatureUnitFahrenheit

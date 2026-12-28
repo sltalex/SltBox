@@ -211,6 +211,28 @@ pub fn get_social(window: tauri::WebviewWindow) -> Value {
     state
 }
 
+#[tauri::command]
+pub fn get_wand_portrait_request(window: tauri::WebviewWindow, previous: String) -> Option<Value> {
+    if window.label() != "main" || !crate::is_deskbox_managed() { return None; }
+    let file = std::fs::File::open(app_data_dir().join("wand-portraits.request.json")).ok()?;
+    if file.metadata().ok()?.modified().ok()?.elapsed().ok()? >= Duration::from_secs(15) { return None; }
+    let mut bytes = Vec::new();
+    file.take(26 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    let request: Value = serde_json::from_slice(&bytes).ok()?;
+    let id = request["id"].as_str()?;
+    if id == previous || id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) { return None; }
+    Some(request)
+}
+
+#[tauri::command]
+pub fn save_wand_portraits(window: tauri::WebviewWindow, reply: Value) -> Result<(), String> {
+    let request = get_wand_portrait_request(window, String::new()).ok_or("领奖台预览请求已结束。")?;
+    if request["id"] != reply["id"] { return Err("领奖台预览请求已更新。".into()); }
+    let data = reply.to_string();
+    if data.len() > 768 * 1024 { return Err("领奖台预览过大。".into()); }
+    crate::config::atomic_json_write(&app_data_dir().join("wand-portraits.reply.json"), &data)
+}
+
 pub(crate) fn update_guest_hit_test(app: &AppHandle) {
     let Some(win) = app.get_webview_window("guest") else { return; };
     let (Some((cx, cy)), Ok(position), Ok(size)) = (crate::cursor_pos_for(&win), win.outer_position(), win.outer_size()) else { return; };

@@ -680,6 +680,12 @@ public class AppSettings
     /// <inheritdoc cref="WeatherSettingsSlice.WeatherCityName"/>
     public string WeatherCityName { get => Weather.WeatherCityName; set => Weather.WeatherCityName = value; }
 
+    public IReadOnlyList<SavedWeatherCity> WeatherSavedCities
+    {
+        get => Weather.WeatherSavedCities;
+        set => Weather.WeatherSavedCities = value;
+    }
+
     /// <inheritdoc cref="WeatherSettingsSlice.WeatherLatitude"/>
     public double WeatherLatitude { get => Weather.WeatherLatitude; set => Weather.WeatherLatitude = value; }
 

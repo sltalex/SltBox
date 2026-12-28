@@ -16,6 +16,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     private const int ExtendedPlazaBytes = 4 * 1024 * 1024;
     private static readonly string[] DesktopStyleKeys = ["renderMode", "keyboardLayout", "mouseStyle", "leftMouse"];
     private static readonly TimeSpan SocialSnapshotLifetime = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
     private const string SettingsCommandPrefix = "settings-";
     private const string SettingsNoticesFile = "settings-notices.json";
     internal event Action<CancellationToken>? SettingsRequested;
@@ -95,6 +96,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             foreach (string command in Directory.Exists(Path.Combine(DataRoot, "social-commands")) ? Directory.GetFiles(Path.Combine(DataRoot, "social-commands"), "*.json") : [])
                 SevenPawsFileStore.DeleteCommand(command);
             ClearWandBridge(DataRoot);
+            ResetSketchBridge(DataRoot);
             bool publishBlocked = false;
             TryPublishSocialSnapshot(Path.Combine(DataRoot, "social.json"), new JsonObject
             {
@@ -109,6 +111,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
             {
                 _ = RunWaterSyncAsync(DataRoot, account, _lifetime.Token);
                 _ = RunWandPouncesAsync(DataRoot, account, _lifetime.Token);
+                _ = RunSketchBridgeAsync(DataRoot, account, _lifetime.Token);
+                _ = RunSketchNoticesAsync(DataRoot, account, _lifetime.Token);
             }
         }
         finally { _gate.Release(); }
@@ -287,6 +291,7 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
         JsonObject? pendingPublication = null;
         DateTime publicationReceived = DateTime.MinValue;
         bool publishBlocked = false;
+        bool syncInterrupted = false;
         string snapshotPath = Path.Combine(root, "social.json");
         DateTime snapshotReceived = DateTime.MinValue;
         string? activityEpoch = null;
@@ -474,6 +479,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                         interactions["received_ms"] = receivedMilliseconds;
                     publicationReceived = snapshotReceived;
                     message = "";
+                    if (syncInterrupted) App.Log("[SevenPawsDesktop] Social sync resumed.");
+                    syncInterrupted = false;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
@@ -483,6 +490,8 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
                 DeleteInputActivity(root);
                 if (!token.IsCancellationRequested)
                 {
+                    if (!syncInterrupted) App.Log($"[SevenPawsDesktop] Social sync interrupted: {error.GetType().Name} (0x{error.HResult:X8})");
+                    syncInterrupted = true;
                     pendingPublication = new JsonObject { ["connected"] = false, ["message"] = error is PetSocialException ? error.Message : "暂时无法连接猫咪服务，稍后自动重试。", ["result_id"] = resultId, ["result_message"] = resultMessage };
                     publicationReceived = DateTime.UtcNow;
                 }
@@ -567,11 +576,15 @@ internal sealed partial class SevenPawsDesktopService : IDisposable
     {
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
         byte[] jsonBody = EncodeOutfitJson(body).WrittenSpan.ToArray();
+        // The auth client returns on response headers. Keep the deadline active while reading the body.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(RequestTimeout);
+        CancellationToken requestToken = deadline.Token;
         using var response = timeSensitive
-            ? await _api.SendForAccountAsync(HttpMethod.Post, path, jsonBody, account, token)
-            : await _api.SendAsync(HttpMethod.Post, path, jsonBody, null, token);
-        string json = await response.Content.ReadAsStringAsync(token);
-        token.ThrowIfCancellationRequested();
+            ? await _api.SendForAccountAsync(HttpMethod.Post, path, jsonBody, account, requestToken)
+            : await _api.SendAsync(HttpMethod.Post, path, jsonBody, null, requestToken);
+        string json = await response.Content.ReadAsStringAsync(requestToken);
+        requestToken.ThrowIfCancellationRequested();
         if (_auth?.CurrentUser?.Id != account) throw new OperationCanceledException(token);
         if ((int)response.StatusCode >= 500) throw new HttpRequestException("猫咪服务暂时不可用。");
         JsonObject? result;

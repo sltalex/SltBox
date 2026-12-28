@@ -9,6 +9,7 @@ export default defineConfig({
         settings: "settings.html",
         water: "water.html",
         social: "social.html",
+        sketch: "sketch.html",
       },
     },
   },

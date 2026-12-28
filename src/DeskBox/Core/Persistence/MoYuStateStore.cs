@@ -68,7 +68,7 @@ internal sealed class MoYuStateStore
             string id = f["id"]?.GetValue<string>() ?? "";
             string name = f["name"]?.GetValue<string>() ?? "";
             if (id.Length is < 1 or > 80 || name.Length is < 1 or > 12 || !ids.Add(id)) throw new InvalidDataException("锦鲤名字或编号无效。");
-            Number(f, "palette", 0, 6); Number(f, "size", .45, 1); Number(f, "baseSize", .45, 1);
+            Integer(f, "palette", 0, 15); Number(f, "size", .45, 1); Number(f, "baseSize", .45, 1);
             Number(f, "eaten", 0, 9999999); Number(f, "growthBase", 0, 9999999);
             if (f["marks"] is not JsonArray marks || marks.Count > 400) throw new InvalidDataException("手绘笔触超出上限。");
             foreach (var m in marks)
@@ -80,6 +80,10 @@ internal sealed class MoYuStateStore
             }
         }
         if (pond["settings"] is not JsonObject settings || settings.Count > 64) throw new InvalidDataException("池塘设置无效。");
+        foreach (string key in new[] { "turtleNames", "followDate" })
+            if (settings.ContainsKey(key) && (settings[key] is not JsonValue flag || !flag.TryGetValue<bool>(out _)))
+                throw new InvalidDataException($"池塘设置 {key} 无效。");
+        if (settings.ContainsKey("turtleCollection")) ValidateTurtles(settings["turtleCollection"]);
         if (settings["location"] is JsonObject location)
         {
             if ((location["name"]?.GetValue<string>()?.Length ?? 0) > 80) throw new InvalidDataException("城市名称无效。");
@@ -87,6 +91,34 @@ internal sealed class MoYuStateStore
         }
         if (pond["daily"] is JsonObject daily) Number(daily, "count", 0, 999999);
         if (state["memorial"] is not JsonArray memorial || memorial.Count > 50) throw new InvalidDataException("放生纪念超出上限。");
+        foreach (var entry in memorial)
+        {
+            if (entry is not JsonObject record) throw new InvalidDataException("放生纪念无效。");
+            Integer(record, "palette", 0, 15);
+        }
+    }
+
+    private static void ValidateTurtles(JsonNode? collection)
+    {
+        if (collection is not JsonArray turtles || turtles.Count > 8) throw new InvalidDataException("池塘最多容纳 8 只乌龟。");
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in turtles)
+        {
+            if (item is not JsonObject turtle || turtle.Count != 4 ||
+                turtle["id"] is not JsonValue idValue || !idValue.TryGetValue<string>(out var id) ||
+                id.Length is < 1 or > 80 || !ids.Add(id) ||
+                turtle["name"] is not JsonValue nameValue || !nameValue.TryGetValue<string>(out var name) ||
+                name.Length is < 1 or > 12)
+                throw new InvalidDataException("乌龟名字或编号无效。");
+            Integer(turtle, "variant", 0, 3);
+            Number(turtle, "size", .6, 1.2);
+        }
+    }
+
+    private static void Integer(JsonObject value, string key, int min, int max)
+    {
+        if (value[key] is not JsonValue scalar || !scalar.TryGetValue<int>(out int number) || number < min || number > max)
+            throw new InvalidDataException($"{key} 超出范围。");
     }
 
     private static void Number(JsonObject value, string key, double min, double max)

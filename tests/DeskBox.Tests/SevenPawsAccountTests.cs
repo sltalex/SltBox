@@ -118,6 +118,49 @@ public sealed class SevenPawsAccountTests
     }
 
     [Fact]
+    public async Task SocialSyncRecoversWhenResponseBodyStopsAfterHeaders()
+    {
+        const string account = "host";
+        string root = Path.Combine(Path.GetTempPath(), "sevenpaws-social-timeout-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string snapshotPath = Path.Combine(root, "social.json");
+        using var stalledBody = new StalledSocialBody();
+        var api = new FixtureSocialApi(account, stalledBody: stalledBody);
+        using var service = new SevenPawsDesktopService(new FixtureAuth(account), api);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Task? worker = null;
+        try
+        {
+            var run = typeof(SevenPawsDesktopService).GetMethod("RunSocialAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            worker = (Task)run.Invoke(service, [root, account, stop.Token])!;
+            await WaitForConnectedAsync(true);
+            await stalledBody.Reading.Task.WaitAsync(stop.Token);
+            await WaitForConnectedAsync(false);
+            await WaitForConnectedAsync(true);
+            Assert.False(worker.IsCompleted);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { if (worker is not null) await worker; }
+            finally { Directory.Delete(root, recursive: true); }
+        }
+
+        async Task WaitForConnectedAsync(bool expected)
+        {
+            while (true)
+            {
+                if (File.Exists(snapshotPath))
+                {
+                    using var reader = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    if (JsonNode.Parse(reader)?["connected"]?.GetValue<bool>() == expected) return;
+                }
+                await Task.Delay(50, stop.Token);
+            }
+        }
+    }
+
+    [Fact]
     public async Task SettingsPartyErrorIsPublishedForTheDesktopCatEvenWithAnotherCommandInTheBatch()
     {
         const string account = "host";
@@ -270,7 +313,27 @@ public sealed class SevenPawsAccountTests
         public Task SignOutAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class FixtureSocialApi(string account, string? partyError = null) : IAuthenticatedAccountApi
+    private sealed class StalledSocialBody : HttpContent
+    {
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            Reading.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class FixtureSocialApi(string account, string? partyError = null, HttpContent? stalledBody = null) : IAuthenticatedAccountApi
     {
         private int _stateCount;
         public int CommandCount { get; private set; }
@@ -282,7 +345,12 @@ public sealed class SevenPawsAccountTests
             string? action = JsonNode.Parse(jsonBody!)!["action"]?.GetValue<string>();
             if (action == "state")
             {
-                if (++_stateCount == 2) SecondStateRequest.TrySetResult();
+                if (++_stateCount == 2)
+                {
+                    SecondStateRequest.TrySetResult();
+                    if (stalledBody is not null)
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = stalledBody });
+                }
             }
             else CommandCount++;
             if (action == "party_join" && partyError is not null)

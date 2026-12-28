@@ -1,16 +1,132 @@
 using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Streams;
 
 namespace DeskBox.Views.SettingsSections;
 
 public sealed partial class SevenPawsSettingsSection
 {
     private readonly StackPanel _wand = new() { Spacing = 8 };
+    private readonly ContentControl _wandPodium = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _wandCountdown = Text("");
     private readonly HashSet<string> _expandedWandRounds = new(StringComparer.Ordinal);
     private JsonObject? _olderWandHistory;
     private bool _loadingWandHistory;
     private int _wandHistoryVersion;
+    private string _wandPodiumSession = "";
+    private string _wandPodiumKey = "";
+    private DateTime _nextWandPodiumRefresh;
+    private bool _loadingWandPodium;
+
+    private async Task RefreshWandPodiumAsync()
+    {
+        string session = _editor.Session;
+        if (_wandPodiumSession != session)
+        {
+            _wandPodiumSession = session;
+            _wandPodiumKey = "";
+            _wandPodium.Content = null;
+            _nextWandPodiumRefresh = DateTime.MinValue;
+        }
+        if (!_editor.Connected || _editor.State["wand"] is null || _loadingWandPodium ||
+            DateTime.UtcNow < _nextWandPodiumRefresh) return;
+
+        _loadingWandPodium = true;
+        _nextWandPodiumRefresh = DateTime.UtcNow.AddSeconds(30);
+        _wandPodium.Content ??= Text("正在读取本月领奖台…");
+        try
+        {
+            var result = await _service.ReadWandPodiumAsync(session);
+            if (session != _wandPodiumSession || session != _editor.Session) return;
+            string key = result.ToJsonString();
+            if (key == _wandPodiumKey) return;
+            var panel = new StackPanel { Spacing = 8 };
+            panel.Children.Add(Text($"{S(result, "month")} 领奖台"));
+            if (result["leaders"] is not JsonArray leaders) return;
+            var cats = leaders.OfType<JsonObject>().Take(3).ToArray();
+            if (cats.Length == 0) panel.Children.Add(Text("本月尚无已结算的整点赛事。"));
+            var portraits = new List<(string Id, Image Image)>();
+            if (cats.Length != 0)
+            {
+                var podium = new Grid { ColumnSpacing = 8 };
+                for (int i = 0; i < 3; i++) podium.ColumnDefinitions.Add(new ColumnDefinition { Width = Star() });
+                int[] columns = [1, 0, 2];
+                Windows.UI.Color[] medalColors =
+                [
+                    Windows.UI.Color.FromArgb(255, 226, 181, 70),
+                    Windows.UI.Color.FromArgb(255, 177, 189, 202),
+                    Windows.UI.Color.FromArgb(255, 203, 150, 111),
+                ];
+                for (int i = 0; i < cats.Length && i < columns.Length; i++)
+                {
+                    var cat = cats[i];
+                    string name = S(cat, "name");
+                    var image = new Image { Height = 92, Stretch = Stretch.Uniform };
+                    AutomationProperties.SetName(image, $"{name}的猫咪形象");
+                    portraits.Add((S(cat, "user_id"), image));
+                    var details = new StackPanel { Spacing = 4 };
+                    details.Children.Add(image);
+                    foreach (string text in new[] { name, $"第一名 {N(cat, "wins")} 次" })
+                    {
+                        var label = Text(text);
+                        label.TextAlignment = TextAlignment.Center;
+                        details.Children.Add(label);
+                    }
+                    var rank = Text((i + 1).ToString());
+                    rank.FontSize = 19;
+                    rank.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    rank.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 37, 32, 26));
+                    rank.HorizontalAlignment = HorizontalAlignment.Center;
+                    rank.VerticalAlignment = VerticalAlignment.Center;
+                    details.Children.Add(new Border
+                    {
+                        Height = 56 - i * 12, CornerRadius = new CornerRadius(7, 7, 0, 0),
+                        Background = new SolidColorBrush(medalColors[i]), Child = rank,
+                    });
+                    var card = new Border { Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Bottom, Child = details };
+                    Grid.SetColumn(card, columns[i]);
+                    podium.Children.Add(card);
+                }
+                panel.Children.Add(podium);
+            }
+
+            _wandPodium.Content = panel;
+            if (portraits.Count > 0)
+            {
+                var images = await _service.ReadWandPortraitsAsync(leaders, session);
+                if (session != _wandPodiumSession || session != _editor.Session) return;
+                foreach (var (id, image) in portraits)
+                {
+                    const string prefix = "data:image/png;base64,";
+                    string png = S(images, id);
+                    if (!png.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    using var stream = new InMemoryRandomAccessStream();
+                    using var writer = new DataWriter(stream);
+                    writer.WriteBytes(Convert.FromBase64String(png[prefix.Length..]));
+                    await writer.StoreAsync();
+                    writer.DetachStream();
+                    stream.Seek(0);
+                    var bitmap = new BitmapImage();
+                    await bitmap.SetSourceAsync(stream);
+                    image.Source = bitmap;
+                    image.Visibility = Visibility.Visible;
+                }
+            }
+            if (portraits.All(item => item.Image.Source is not null)) _wandPodiumKey = key;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (session == _wandPodiumSession && _wandPodium.Content is not StackPanel)
+                _wandPodium.Content = Text("本月领奖台暂不可用。");
+            App.Log($"[SevenPawsDesktop] Wand podium: {error.GetType().Name}");
+        }
+        finally { _loadingWandPodium = false; }
+    }
 
     private void ResetWandHistory()
     {
@@ -57,8 +173,12 @@ public sealed partial class SevenPawsSettingsSection
             var training = wand["training"];
             long points = training?["points"]?.GetValue<long>() ?? 0;
             bool freePractice = B(wand, "free_practice");
+            var goal = wand["free_practice_goal"];
+            int minAttempts = goal?["min_attempts"]?.GetValue<int>() ?? 8;
+            string hitRequirement = goal?["max_catches"]?.GetValue<int>() is int maxCatches
+                ? $"扑中少于 {maxCatches + 1} 次" : "至少扑中 3 次";
             _wand.Children.Add(Text(freePractice
-                ? "猫咪回家后，右击桌面猫咪，选择「自由逗猫」开始练习。每练满 60 秒，至少出手 8 次并扑中 3 次，可获得 1 点。"
+                ? $"猫咪回家后，右击桌面猫咪，选择「自由逗猫」开始练习。练满 60 秒、至少出手 {minAttempts} 次且{hitRequirement}，可获得 1 点可分配属性值。"
                 : "自由逗猫训练服务尚未开放。"));
             int dailyLimit = N(training, "daily_limit");
             _wand.Children.Add(Text($"待分配 {points} 点 · 今日获得 {N(training, "daily_points")}/{(dailyLimit == 0 ? 2 : dailyLimit)} 点"));
@@ -86,6 +206,7 @@ public sealed partial class SevenPawsSettingsSection
             AddWandRankings(_wand, board);
         }
 
+        _wand.Children.Add(_wandPodium);
         _wand.Children.Add(Text("历史对局"));
         var history = _olderWandHistory ?? wand["history"];
         foreach (var item in Rows(history?["rounds"]))
@@ -93,7 +214,7 @@ public sealed partial class SevenPawsSettingsSection
             string id = S(item, "id");
             long start = item["starts_at"]!.GetValue<long>();
             var scores = new StackPanel { Spacing = 5 };
-            AddWandRankings(scores, item["rankings"]);
+            AddWandRankings(scores, item["rankings"], historical: true);
             var details = new Expander
             {
                 Header = DateTimeOffset.FromUnixTimeSeconds(start).ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm") + " 场",
@@ -119,11 +240,28 @@ public sealed partial class SevenPawsSettingsSection
         if (pages.Children.Count > 0) _wand.Children.Add(pages);
     }
 
-    private static void AddWandRankings(Panel panel, JsonNode? board)
+    private static void AddWandRankings(Panel panel, JsonNode? board, bool historical = false)
     {
-        var table = Table(panel, ("名次", new Microsoft.UI.Xaml.GridLength(58)), ("猫咪", Star()), ("扑中次数", Star()));
+        var columns = new List<(string Title, Microsoft.UI.Xaml.GridLength Width)>
+        {
+            ("名次", new Microsoft.UI.Xaml.GridLength(58)), ("猫咪", Star()),
+            (historical ? "本次扑中次数" : "扑中次数", Star()),
+        };
+        if (historical) columns.Add(("本月获得第一名", Star(1.3)));
+        var table = Table(panel, columns.ToArray());
         foreach (var cat in Rows(board))
-            TableRow(table, Text(N(cat, "rank").ToString()), Text(S(cat, "name")), Text(N(cat, "catches").ToString()));
+        {
+            var cells = new List<Microsoft.UI.Xaml.FrameworkElement>
+            {
+                Text(N(cat, "rank").ToString()), Text(S(cat, "name")), Text(N(cat, "catches").ToString()),
+            };
+            if (historical)
+            {
+                long? firstPlaces = cat["monthly_first_places"]?.GetValue<long>();
+                cells.Add(Text(firstPlaces is null ? "—" : $"{firstPlaces} 次"));
+            }
+            TableRow(table, cells.ToArray());
+        }
     }
 
     private async Task LoadOlderWandHistoryAsync(string before)

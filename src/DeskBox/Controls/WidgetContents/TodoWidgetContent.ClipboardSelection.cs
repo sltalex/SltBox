@@ -367,8 +367,7 @@ public sealed partial class TodoWidgetContent
         _customDueDateItem = item;
         _customDueDateItemIds = null;
         DateTimeOffset dueDate = item?.DueDate ?? ViewModel.DraftDueDate ?? GetDefaultCustomDueDate();
-        CustomDueDatePicker.MinDate = DateTimeOffset.Now.Date;
-        CustomDueDatePicker.Date = dueDate;
+        ConfigureCustomDueDatePicker(dueDate);
         SetCustomDueTime(dueDate);
         ApplyLocalizedText();
         ApplyEditorVisualStyle();

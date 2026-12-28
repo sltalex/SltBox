@@ -17,7 +17,8 @@ const at=([x,y])=>[x,y];
 // Reference points on the 2048×1152 paintings: solid protruding lower-right
 // boulder, neighbouring clear water, and water previously covered by a rock ellipse.
 const shoreReferences={
-  spring:{dry:[1350,940],water:[[1280,920],[1008,990],[100,510]]},
+  // 春图池中那块青苔石已并入池底：原石头中心（guide 1005,1041）现在是清水。
+  spring:{dry:[1350,940],water:[[1005,1041],[1008,990],[100,510]]},
   summer:{dry:[1360,900],water:[[1250,910],[1008,1095],[100,530]]},
   autumn:{dry:[1270,1010],water:[[1190,990],[1450,775],[100,470]]},
   winter:{dry:[1270,950],water:[[1200,930],[1590,800],[100,445]]}
@@ -94,20 +95,21 @@ for(const options of [{angle:.55},{angle:Math.PI/4,corner:true},{rock:true}])tes
   assert.ok(r.minSpeed>8,'保持可见的游动速度');
 });
 
-test('新底图的岸边、露出水面的石头不可投喂，水下卵石仍属于水域',()=>{
+test('新底图的岸边不可投喂，春图池中不再有干块，水下卵石仍属于水域',()=>{
   const {habitat,transform}=layout(2560,1440);
-  const rock=POND_MAP.rocks[0];
-  const rc=[rock.reduce((s,p)=>s+p[0]/rock.length,0)*2560,rock.reduce((s,p)=>s+p[1]/rock.length,0)*1440];
-  for(const p of [[110,365],[980,95],[1259,106],[1940,1070],rc]){
-    assert.equal(habitat.contains(...transform(...at(p))),false,`石头或岸边 ${p}`);
+  // 池中原先那块青苔石已并入池底（design 1256.5,1301.6），不再是干块。
+  const stone=[1256.5,1301.6];
+  for(const p of [[110,365],[980,95],[1259,106],[1940,1070]]){
+    assert.equal(habitat.contains(...transform(...at(p))),false,`岸边 ${p}`);
   }
-  for(const p of [[760,420],[1260,590],[1575,460],[365,670],[700,900]]){
+  for(const p of [[760,420],[1260,590],[1575,460],[365,670],[700,900],stone]){
     assert.equal(habitat.contains(...transform(...at(p))),true,`水面 ${p}`);
   }
   const pond=new PondSimulation([],2560,1440,randomSeed(8));pond.setHabitat(habitat);
   assert.equal(pond.feed(...at([110,365])),false);assert.equal(pond.food.length,0);
-  assert.equal(pond.feed(...at(rc)),false);assert.equal(pond.food.length,0);
+  assert.equal(pond.feed(...at([1940,1070])),false);assert.equal(pond.food.length,0);
   assert.equal(pond.feed(...at([1260,590])),true);assert.equal(pond.food.length,9);
+  assert.equal(pond.feed(...at(stone)),true,'原石头位置现在可以投喂');
 });
 
 test('贴近岸边投喂：散落和漂移的每一颗鱼食都留在水面',()=>{
@@ -134,17 +136,16 @@ test('水域限制下锦鲤继续游动，并能吃完池中投下的鱼食',()=
 
 for(const [w,h,allowTurn] of [[1280,720,true],[390,844,true],[1069,864,true],[390,844,false]]){
   for(const largeOnly of [false,true]){
-    test(`${w}×${h} ${allowTurn?'WebGL':'Canvas'}：${largeOnly?'仅一尾最大锦鲤':'普通鱼群'}能吃完紧贴石头和岸边的鱼食`,()=>{
+    test(`${w}×${h} ${allowTurn?'WebGL':'Canvas'}：${largeOnly?'仅一尾最大锦鲤':'普通鱼群'}能吃完紧贴岸边的鱼食`,()=>{
       const {habitat,transform}=layout(w,h,allowTurn);
-      const rock=POND_MAP.rocks[0];
-      const rc=[rock.reduce((s,p)=>s+p[0]/rock.length,0)*2560,rock.reduce((s,p)=>s+p[1]/rock.length,0)*1440];
-      const rocks=[[110,365],[980,95],[1940,1070],rc];
-      for(let index=0;index<rocks.length;index++){
+      // 春图池中已没有干块：第四处改用右下岸（guide 1350,940 → design 1688,1175）。
+      const shores=[[110,365],[980,95],[1940,1070],[1688,1175]];
+      for(let index=0;index<shores.length;index++){
         const random=randomSeed(107+index),fish=Array.from({length:largeOnly?1:24},(_,i)=>createFish(i,random));
         if(largeOnly)fish[0].size=1.5;
         const pond=new PondSimulation(fish,w,h,random);
         pond.scale=Math.max(.66,Math.min(1.25,Math.min(w,h)/720));pond.setHabitat(habitat);
-        const p=habitat.project(...transform(...at(rocks[index])),5);
+        const p=habitat.project(...transform(...at(shores[index])),5);
         assert.equal(pond.feed(...p,9),true);
         assert.ok(pond.food.some(p=>!habitat.contains(p.x,p.y,pond.feedingMargin())), '鱼食最初确实在贴岸位置');
         for(let frame=0;frame<1490&&pond.food.length;frame++){
@@ -159,7 +160,7 @@ for(const [w,h,allowTurn] of [[1280,720,true],[390,844,true],[1069,864,true],[39
         }
         // Count actual eating before the 25-second lifetime expires; disappearing
         // pellets alone would also pass if all the food simply timed out.
-        assert.equal(pond.totalEaten,9,`第 ${index+1} 处石头边的投喂没有吃完`);
+        assert.equal(pond.totalEaten,9,`第 ${index+1} 处岸边的投喂没有吃完`);
         assert.equal(pond.food.length,0);
       }
     });

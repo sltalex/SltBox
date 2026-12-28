@@ -4,6 +4,7 @@ declare(strict_types=1);
 if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 
 const MOYU_MAX_BYTES = 2 * 1024 * 1024;
+const MOYU_MAX_PALETTE = 15;
 
 function moyu_read(PDO $pdo, string $owner): array
 {
@@ -45,7 +46,12 @@ function moyu_write(PDO $pdo, string $owner, array $body): array
             }
             $result = moyu_read($pdo, $owner);
         } else {
-            $version = moyu_read($pdo, $owner)['version'] + 1;
+            $current = moyu_read($pdo, $owner);
+            // Older clients drop the turtle collection and reset new fish palettes on save.
+            if (isset($current['state']->pond->settings->turtleCollection) && ($body['pond_format'] ?? null) !== 2) {
+                throw new ApiError('pond_upgrade_required', 'Update Box before saving this pond.', 409);
+            }
+            $version = $current['version'] + 1;
             $save = $pdo->prepare($version === 1
                 ? 'INSERT INTO moyu_ponds (user_id, version, snapshot) VALUES (:owner, :version, :snapshot)'
                 : 'UPDATE moyu_ponds SET version = :version, snapshot = :snapshot WHERE user_id = :owner');
@@ -81,7 +87,7 @@ function moyu_validate(mixed $state): void
         $id = $item->id ?? null;
         $marks = $item->marks ?? null;
         moyu_require(moyu_text($id, 80) && !isset($ids[$id]) && moyu_text($item->name ?? null, 12)
-            && moyu_integer($item->palette ?? null, 0, 6) && is_array($marks) && count($marks) <= 400,
+            && moyu_integer($item->palette ?? null, 0, MOYU_MAX_PALETTE) && is_array($marks) && count($marks) <= 400,
             'Invalid koi.');
         $ids[$id] = true;
         foreach (['size', 'baseSize'] as $key) { moyu_require(moyu_range($item->$key ?? null, .45, 1), 'Invalid koi size.'); }
@@ -103,12 +109,16 @@ function moyu_validate(mixed $state): void
 
     $settings = $pond->settings ?? null;
     moyu_require($settings instanceof stdClass, 'Invalid pond settings.');
-    $booleans = ['turtles', 'crabs', 'butterflies', 'names', 'chat', 'autoWeather', 'night',
+    $booleans = ['turtles', 'turtleNames', 'followDate', 'crabs', 'butterflies', 'names', 'chat', 'autoWeather', 'night',
         'feedMode', 'sfx', 'water', 'weatherSound', 'soundOn'];
     $levels = ['volume', 'waterVol', 'weatherVol', 'musicVol', 'rainAmount', 'snowAmount'];
     $choices = ['season' => ['spring', 'summer', 'autumn', 'winter'], 'weather' => ['sunny', 'cloudy', 'rain', 'snow'],
         'waterType' => ['lapping'], 'music' => ['off'], 'soundscapeVersion' => [2]];
     foreach ($settings as $key => $value) {
+        if ($key === 'turtleCollection') {
+            moyu_validate_turtles($value);
+            continue;
+        }
         $valid = match (true) {
             in_array($key, $booleans, true) => is_bool($value),
             in_array($key, $levels, true) => moyu_range($value, 0, 1),
@@ -136,11 +146,25 @@ function moyu_validate(mixed $state): void
     }
     foreach ($memorial as $entry) {
         moyu_keys($entry, ['name', 'palette', 'eaten', 'marks', 'days', 'temper', 'at']);
-        moyu_require(moyu_text($entry->name ?? null, 12) && moyu_integer($entry->palette ?? null, 0, 6)
+        moyu_require(moyu_text($entry->name ?? null, 12) && moyu_integer($entry->palette ?? null, 0, MOYU_MAX_PALETTE)
             && moyu_integer($entry->eaten ?? null, 0, 9999999) && is_bool($entry->marks ?? null)
             && (!isset($entry->temper) || in_array($entry->temper, ['greedy', 'timid', 'loner', 'tame'], true))
             && (!isset($entry->at) || moyu_range($entry->at, 0, 8640000000000000))
             && (!isset($entry->days) || moyu_integer($entry->days, 0, 9999999)), 'Invalid memorial.');
+    }
+}
+
+function moyu_validate_turtles(mixed $collection): void
+{
+    moyu_require(is_array($collection) && count($collection) <= 8, 'Invalid turtle collection.');
+    $ids = [];
+    foreach ($collection as $turtle) {
+        moyu_keys($turtle, ['id', 'variant', 'name', 'size']);
+        $id = $turtle->id ?? null;
+        moyu_require(moyu_text($id, 80) && !isset($ids[$id])
+            && moyu_integer($turtle->variant ?? null, 0, 3) && moyu_text($turtle->name ?? null, 12)
+            && moyu_range($turtle->size ?? null, .6, 1.2), 'Invalid turtle.');
+        $ids[$id] = true;
     }
 }
 

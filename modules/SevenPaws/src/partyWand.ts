@@ -23,6 +23,7 @@ export interface WandRound {
 export interface WandState {
   server_ms: number; received_ms?: number; owned: boolean; round: WandRound | null;
   free_practice?: boolean;
+  free_practice_goal?: { min_attempts: number; max_catches: number };
   training: { points: number; reach: number; timing: number; daily_points: number; daily_limit?: number };
   last_practice: { id: string; attempts: number; catches: number; point: boolean; cancelled: boolean } | null;
 }

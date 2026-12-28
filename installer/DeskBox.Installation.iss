@@ -334,11 +334,21 @@ begin
   end;
 
   CommandLine :=
+    '$ErrorActionPreference = ''Stop''; ' +
     '$target = [System.IO.Path]::GetFullPath(''' + EscapePowerShellString(InstallPath) + ''').TrimEnd(''\''); ' +
-    'Get-CimInstance Win32_Process | ' +
-    'Where-Object { $_.Name -ieq ''DeskBox.exe'' -and $_.ExecutablePath -and ' +
-    '([System.IO.Path]::GetDirectoryName($_.ExecutablePath)).TrimEnd(''\'') -ieq $target } | ' +
-    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
+    '$paths = @(''DeskBox.exe'', ''MoYuHost\DeskBox.MoYuHost.exe'', ' +
+    '(''Assets\SevenPaws\native\'' + [char]0x55b5 + [char]0x54aa + ''.exe''), ' +
+    '''Assets\SevenPaws\native\7paws.exe'') | ForEach-Object { Join-Path $target $_ }; ' +
+    'function Get-InstallProcesses { Get-CimInstance Win32_Process | ' +
+    'Where-Object { $_.ExecutablePath -and $paths -contains $_.ExecutablePath } }; ' +
+    '$deadline = [DateTime]::UtcNow.AddSeconds(8); ' +
+    'do { $running = @(Get-InstallProcesses); if ($running.Count -eq 0) { exit 0 }; ' +
+    'foreach ($entry in $running | Sort-Object { $_.Name -ine ''DeskBox.exe'' }) { ' +
+    '$process = Get-Process -Id $entry.ProcessId -ErrorAction SilentlyContinue; ' +
+    'if ($process -and $paths -contains $process.Path) { ' +
+    'try { $process.Kill() } catch { if (-not $process.HasExited) { throw } } } }; ' +
+    'Start-Sleep -Milliseconds 200 } while ([DateTime]::UtcNow -lt $deadline); ' +
+    'if (@(Get-InstallProcesses).Count -ne 0) { exit 1 }; exit 0';
   Parameters := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + CommandLine + '"';
 
   Log('DeskBox stopping processes under: ' + InstallPath);

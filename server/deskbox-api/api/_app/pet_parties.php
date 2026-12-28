@@ -4,6 +4,8 @@ if (!defined('DESKBOX_API_ENTRY')) { http_response_code(404); exit; }
 
 const PET_PARTY_CAPACITY = 6;
 const PET_PARTY_CHEST_SECONDS = 900;
+const PET_PARTY_MOOD_SECONDS = 60;
+const PET_PARTY_HUNGER_SECONDS = 180;
 
 function pet_party_member(PDO $db, string $id): ?array {
     return pets_query($db,'SELECT * FROM pet_party_members WHERE user_id=?',[$id])->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -25,7 +27,7 @@ function pet_party_return(PDO $db, array $member, int $atMs, bool $hungry = fals
     pet_event($db,$id,$id,$hungry?'party_hungry':'party_home',$at);
 }
 
-/** Settle the room to the minute when it became a solo gathering, even after a polling gap. */
+/** Settle care through the exact time only one cat remained, even after a polling gap. */
 function pet_party_tick(PDO $db, string $id, int $now): void {
     $own=pet_party_member($db,$id);
     if (!$own) return;
@@ -35,17 +37,27 @@ function pet_party_tick(PDO $db, string $id, int $now): void {
         pet_party_return($db,$own,(int)$own['settled_at']*1000);
         return;
     }
-    $exhaustions=array_map(static fn(array $m): int => (int)$m['settled_at']+(int)$m['hunger']*60,$rows);
-    sort($exhaustions,SORT_NUMERIC);
-    $roomEnd=$exhaustions[count($exhaustions)-2];
-    foreach ($rows as $m) {
+    $exhaustions=array_map(static function (array $member): int {
+        $last=(int)$member['settled_at'];
+        $hunger=(int)$member['hunger'];
+        // Hunger ticks stay anchored to join time while settled_at advances each minute for mood.
+        return $hunger>0 ? $last+$hunger*PET_PARTY_HUNGER_SECONDS
+            -($last-(int)$member['joined_at'])%PET_PARTY_HUNGER_SECONDS : $last;
+    },$rows);
+    $orderedExhaustions=$exhaustions;
+    sort($orderedExhaustions,SORT_NUMERIC);
+    $roomEnd=$orderedExhaustions[count($orderedExhaustions)-2];
+    foreach ($rows as $index=>$m) {
         $last=(int)$m['settled_at'];
-        $end=min($now,$roomEnd,$last+(int)$m['hunger']*60);
-        $minutes=max(0,intdiv($end-$last,60));
-        $hunger=(int)$m['hunger']-$minutes;
+        $end=min($now,$roomEnd,$exhaustions[$index]);
+        $minutes=max(0,intdiv($end-$last,PET_PARTY_MOOD_SECONDS));
+        $hunger=(int)$m['hunger'];
         if ($minutes>0) {
+            $settled=$last+$minutes*PET_PARTY_MOOD_SECONDS;
+            $joined=(int)$m['joined_at'];
+            $hunger-=intdiv($settled-$joined,PET_PARTY_HUNGER_SECONDS)-intdiv($last-$joined,PET_PARTY_HUNGER_SECONDS);
             pets_query($db,'UPDATE pet_care SET hunger=?,mood=? WHERE user_id=?',[$hunger,min(100,(int)$m['mood']+$minutes),$m['user_id']]);
-            pets_query($db,'UPDATE pet_party_members SET settled_at=? WHERE user_id=?',[$last+$minutes*60,$m['user_id']]);
+            pets_query($db,'UPDATE pet_party_members SET settled_at=? WHERE user_id=?',[$settled,$m['user_id']]);
         }
         if ($hunger===0 || $roomEnd<=$now) pet_party_return($db,$m,$end*1000,$hunger===0);
     }

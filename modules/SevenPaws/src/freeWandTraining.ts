@@ -3,6 +3,7 @@ import { submitSocial, type SocialState } from './socialBridge';
 export function createFreeWandTraining(showStatus: (text: string) => void) {
   let active = false;
   let available = false;
+  let goal: NonNullable<SocialState['wand']>['free_practice_goal'];
   let account = '';
   let round = '';
   let starts = Infinity;
@@ -48,7 +49,8 @@ export function createFreeWandTraining(showStatus: (text: string) => void) {
     } else if (!finishing && now >= ends + 150) {
       finish();
     } else if (!finishing && now >= starts) {
-      showStatus(`练习 ${Math.max(0, Math.ceil((ends - now) / 1000))} 秒 · 出手 ${attempts}/8 · 扑中 ${catches}/3`);
+      const hitStatus = goal ? `扑中 ${catches} 次（最多 ${goal.max_catches} 次）` : `扑中 ${catches}/3`;
+      showStatus(`练习 ${Math.max(0, Math.ceil((ends - now) / 1000))} 秒 · 出手 ${attempts}/${goal?.min_attempts ?? 8} · ${hitStatus}`);
     }
   }
 
@@ -91,6 +93,7 @@ export function createFreeWandTraining(showStatus: (text: string) => void) {
       }
       const wand = state?.connected ? state.wand : undefined;
       available = wand?.free_practice === true;
+      if (wand) goal = wand.free_practice_goal;
       if (!round || !wand) return;
       if (wand.last_practice?.id === round) {
         const result = wand.last_practice;

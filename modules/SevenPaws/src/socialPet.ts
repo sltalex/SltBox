@@ -15,6 +15,7 @@ import { onRuntime } from './runtimeBridge';
 import { runtimePaused } from './runtimePolicy';
 import type { DesktopNotices } from './desktopNotices';
 import type { PartyTouchEvent } from './partyInteractions';
+import { createWandPodiumPortraitPoll } from './wandPodiumPortraits';
 
 interface VisitPresentation {
   key: string;
@@ -51,6 +52,7 @@ export function startSocialPresentation(scene: SevenPawsPet, notices: DesktopNot
   let localPresented = false;
   let unlistenVisit: (() => void) | undefined;
   let unlistenTouch: (() => void) | undefined;
+  const pollPodiumPortraits = createWandPodiumPortraitPoll();
   void listen<VisitPresentation>("visit-presentation", event => {
     if (!event.payload.ready && visitReadyKey !== event.payload.key) return;
     visitReadyKey = event.payload.ready ? event.payload.key : "";
@@ -74,6 +76,7 @@ export function startSocialPresentation(scene: SevenPawsPet, notices: DesktopNot
       if (next.server_time !== state?.server_time) received = Date.now();
       state = next;
       updateWand(state);
+      if (state.connected) void pollPodiumPortraits().catch(error => console.warn('[SevenPaws] Podium portraits', error));
       if (!state.connected) notices.removeWhere(item => item.source === 'social');
       if (state.me && accountKey !== state.me.user_id) {
         accountKey=state.me.user_id; seen.clear(); firstSnapshot=true;needReminderAt=0;

@@ -33,8 +33,7 @@ public sealed partial class TodoWidgetContent
         _customDueDateItem = null;
         _customDueDateItemIds = itemIds.ToArray();
         DateTimeOffset dueDate = initialDueDate ?? GetDefaultCustomDueDate();
-        CustomDueDatePicker.MinDate = DateTimeOffset.Now.Date;
-        CustomDueDatePicker.Date = dueDate;
+        ConfigureCustomDueDatePicker(dueDate);
         SetCustomDueTime(dueDate);
         ApplyLocalizedText();
         ApplyEditorVisualStyle();
@@ -46,6 +45,13 @@ public sealed partial class TodoWidgetContent
     private void CustomDueDateCancelButton_Click(object sender, RoutedEventArgs e)
     {
         CloseCustomDueDateOverlay();
+    }
+
+    private void ConfigureCustomDueDatePicker(DateTimeOffset dueDate)
+    {
+        DateTime today = DateTime.Today;
+        DateTimeOffset minimum = dueDate.Date < today ? dueDate.Date : today;
+        global::DeskBox.Controls.Todo.CustomDueCalendarRange.Configure(CustomDueDatePicker, minimum, dueDate);
     }
 
     private void CustomDueTimeButton_Click(object sender, RoutedEventArgs e)

@@ -1248,6 +1248,11 @@ public sealed partial class DeskBoxDataBackupService
 
             if (marker.Domains is { Count: > 0 } markerDomains)
             {
+                if (!Directory.Exists(stagingRoot))
+                {
+                    throw new InvalidDataException("The pending scoped restore staging directory is missing.");
+                }
+
                 return await ApplyScopedRestoreCoreAsync(
                     marker,
                     stagingRoot,
@@ -1376,44 +1381,59 @@ public sealed partial class DeskBoxDataBackupService
                     continue;
                 }
 
-                // Snapshot-faithful domain replace: live domain files absent
-                // from the staged snapshot are deleted, then staged files
-                // are copied in. Non-domain paths are never enumerated.
+                // Only prune files after every staged file for this domain has landed.
+                var restoredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (Directory.Exists(stagedDataDirectory))
+                {
+                    foreach (string stagedFile in Directory.EnumerateFiles(
+                                 stagedDataDirectory, "*", SearchOption.AllDirectories))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string stagedRelative = Path
+                            .GetRelativePath(stagedDataDirectory, stagedFile)
+                            .Replace(Path.DirectorySeparatorChar, '/');
+                        if (!CloudBackupDomains.IsInDomain(domain, stagedRelative))
+                        {
+                            continue;
+                        }
+
+                        string destinationPath = Path.Combine(
+                            DataDirectory,
+                            stagedRelative.Replace('/', Path.DirectorySeparatorChar));
+                        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+                        string pendingFile = $"{destinationPath}.{Guid.NewGuid():N}.restore-tmp";
+                        try
+                        {
+                            File.Copy(stagedFile, pendingFile);
+                            if (new FileInfo(pendingFile).Length != new FileInfo(stagedFile).Length)
+                            {
+                                throw new IOException($"Incomplete restore copy: {stagedRelative}");
+                            }
+
+                            cancellationToken.ThrowIfCancellationRequested();
+                            CommitRestoreFile(pendingFile, destinationPath);
+                        }
+                        finally
+                        {
+                            TryDeleteFile(pendingFile);
+                        }
+
+                        restoredPaths.Add(stagedRelative);
+                    }
+                }
+
                 foreach (string liveFile in Directory
                              .EnumerateFiles(DataDirectory, "*", SearchOption.AllDirectories)
                              .ToArray())
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     string liveRelative = Path
                         .GetRelativePath(DataDirectory, liveFile)
                         .Replace(Path.DirectorySeparatorChar, '/');
-                    if (CloudBackupDomains.IsInDomain(domain, liveRelative))
+                    if (CloudBackupDomains.IsInDomain(domain, liveRelative) && !restoredPaths.Contains(liveRelative))
                     {
                         File.Delete(liveFile);
                     }
-                }
-
-                if (!Directory.Exists(stagedDataDirectory))
-                {
-                    continue;
-                }
-
-                foreach (string stagedFile in Directory.EnumerateFiles(
-                             stagedDataDirectory, "*", SearchOption.AllDirectories))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    string stagedRelative = Path
-                        .GetRelativePath(stagedDataDirectory, stagedFile)
-                        .Replace(Path.DirectorySeparatorChar, '/');
-                    if (!CloudBackupDomains.IsInDomain(domain, stagedRelative))
-                    {
-                        continue;
-                    }
-
-                    string destinationPath = Path.Combine(
-                        DataDirectory,
-                        stagedRelative.Replace('/', Path.DirectorySeparatorChar));
-                    Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-                    File.Copy(stagedFile, destinationPath, overwrite: true);
                 }
             }
 
@@ -1711,6 +1731,27 @@ public sealed partial class DeskBoxDataBackupService
         }
     }
 
+    private static ZipArchiveEntry? FindUniqueManifestEntry(ZipArchive archive)
+    {
+        ZipArchiveEntry? manifest = null;
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            if (!string.Equals(entry.FullName, "manifest.json", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (manifest is not null)
+            {
+                return null;
+            }
+
+            manifest = entry;
+        }
+
+        return manifest;
+    }
+
     private async Task<RestoreArchiveInfo> ExtractAndValidateManifestAsync(
         ZipArchive archive,
         string stagingRoot,
@@ -1719,11 +1760,10 @@ public sealed partial class DeskBoxDataBackupService
         DeskBoxBackupManifest manifest;
         try
         {
-            ZipArchiveEntry? manifestEntry = archive.Entries.SingleOrDefault(entry =>
-                string.Equals(entry.FullName, "manifest.json", StringComparison.Ordinal));
+            ZipArchiveEntry? manifestEntry = FindUniqueManifestEntry(archive);
             if (manifestEntry is null)
             {
-                throw new InvalidDataException("The backup manifest is missing.")
+                throw new InvalidDataException("The backup must contain exactly one manifest.json entry.")
                 {
                     Data = { [BackupManifestInvalidDataKey] = true }
                 };
@@ -2109,7 +2149,7 @@ public sealed partial class DeskBoxDataBackupService
                                          await File.ReadAllTextAsync(path, cancellationToken),
                                          s_quickCaptureDataJsonContext.StoreData) ??
                                      throw new InvalidDataException("Quick Capture backup data is invalid.");
-        foreach (QuickCaptureItem item in (data.Items ?? []).Concat(data.RecentItems ?? []))
+        foreach (QuickCaptureItem item in (data.Items ?? []).Concat(data.RecentItems ?? []).OfType<QuickCaptureItem>())
         {
             var rebasedPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (TodoAttachment attachment in (item.Attachments ?? []).Where(attachment =>
@@ -2185,6 +2225,7 @@ public sealed partial class DeskBoxDataBackupService
         }
 
         foreach (TodoAttachment attachment in (data.Items ?? [])
+                     .Where(item => item is not null)
                      .SelectMany(item => item.Attachments ?? [])
                      .Where(attachment => attachment is not null && attachment.IsManagedCopy))
         {
@@ -2363,13 +2404,16 @@ public sealed partial class DeskBoxDataBackupService
                     marker,
                     BackupJsonContext.Default.PendingRestoreMarker),
                 cancellationToken);
-            File.Move(tempPath, path, overwrite: true);
+            CommitRestoreFile(tempPath, path);
         }
         finally
         {
             TryDeleteFile(tempPath);
         }
     }
+
+    private static void CommitRestoreFile(string stagedPath, string destinationPath) =>
+        File.Move(stagedPath, destinationPath, overwrite: true);
 
     private bool HasBackupSourceData()
     {
@@ -2396,7 +2440,11 @@ public sealed partial class DeskBoxDataBackupService
         string snapshotDataDirectory = Path.Combine(snapshotRoot, "data");
         try
         {
-            TreeCounterService.FlushIfStarted();
+            if (string.Equals(DataDirectory, DeskBoxDataPathService.Current.DataDirectory,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                TreeCounterService.FlushIfStarted();
+            }
             await CreateDataSnapshotAsync(
                 snapshotDataDirectory, cancellationToken, requireSettings);
             ValidateRestoreData(snapshotDataDirectory, requireSettings);
@@ -2554,8 +2602,7 @@ public sealed partial class DeskBoxDataBackupService
                 bufferSize: 81920,
                 useAsync: true);
             using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: false);
-            ZipArchiveEntry? manifestEntry = archive.Entries.SingleOrDefault(entry =>
-                string.Equals(entry.FullName, "manifest.json", StringComparison.Ordinal));
+            ZipArchiveEntry? manifestEntry = FindUniqueManifestEntry(archive);
             if (manifestEntry is null || manifestEntry.Length > 1024 * 1024)
             {
                 return SnapshotManifestSummary.Unreadable;

@@ -112,7 +112,9 @@ public sealed class MoYuCoordinatorTests
                 if (method == HttpMethod.Put)
                 {
                     version++;
-                    server = JsonNode.Parse(body!)!["state"]!.AsObject();
+                    var request = JsonNode.Parse(body!)!;
+                    Assert.Equal(2, request["pond_format"]!.GetValue<int>());
+                    server = request["state"]!.AsObject();
                     Assert.Null(server["pond"]!["settings"]!["quality"]);
                 }
                 return Task.FromResult(Response("alice", version, server));
@@ -126,10 +128,18 @@ public sealed class MoYuCoordinatorTests
         Assert.True(first.Submit(first.Session, Sequence(first), seed.DeepClone().AsObject(), new JsonObject { ["quality"] = "eco" }));
         await first.SyncNowAsync();
         Assert.Equal(0, version);
-        Assert.True(first.Submit(first.Session, Sequence(first), CreatePond("first", "released", "new")));
+        var expanded = CreatePond("first", "released", "new");
+        expanded["pond"]!["fish"]![2]!["palette"] = 15;
+        expanded["pond"]!["settings"]!["turtleCollection"] = JsonNode.Parse("""
+            [{"id":"turtle-1","name":"团子","variant":3,"size":1.2}]
+            """);
+        Assert.True(first.Submit(first.Session, Sequence(first), expanded));
         await first.SyncNowAsync();
         await second.SyncNowAsync();
         AssertPond(second, "first", "released", "new");
+        var synced = second.Message()["state"]!["pond"]!;
+        Assert.Equal(15, synced["fish"]![2]!["palette"]!.GetValue<int>());
+        Assert.Equal("团子", synced["settings"]!["turtleCollection"]![0]!["name"]!.GetValue<string>());
         Assert.True(second.Submit(second.Session, Sequence(second), CreatePond("new")));
         await second.SyncNowAsync();
         await first.SyncNowAsync();

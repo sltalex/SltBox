@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "sketch",
+  "description": "Send gameplay notices from the bundled sketch relay window",
+  "windows": ["sketch"],
+  "permissions": ["core:event:allow-emit-to"]
+}

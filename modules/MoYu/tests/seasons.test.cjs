@@ -49,23 +49,19 @@ test('4K 底图只在 file:// 页面内嵌为 JPEG q90，http(s) 直接加载无
     assert.equal(w*map.height,h*map.width,`${season} 内嵌底图宽高比应与标注尺度一致`);
     assert.deepEqual([w,h],[3840,2160],`${season} 内嵌底图保持 4K`);
     assert.ok(data.length<png.length*.5,'JPEG 内嵌版本应显著小于无损 PNG');
-    // http(s) 使用的 PNG 仍是无损 4K，且与 dist 中的副本一致。
+    // http(s) 使用的 PNG 仍是无损 4K；dist 只是构建产物，不再留存图片副本。
     assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[3840,2160]);
-    assert.deepEqual(png,fs.readFileSync(require.resolve(`../dist/${info.image}`)));
     const thumbnail=fs.readFileSync(require.resolve(`../${info.thumbnail}`));
     assert.ok(thumbnail.length<png.length*.05,'季节预览使用小图，避免再次解码完整底图');
-    assert.deepEqual(thumbnail,fs.readFileSync(require.resolve(`../dist/${info.thumbnail}`)));
   }
   assert.equal(bed.window.POND_IMAGE,bed.window.POND_IMAGES.spring);
   assert.deepEqual(fs.readFileSync(require.resolve('../dist/assets/pond-bed.js')),fs.readFileSync(require.resolve('../assets/pond-bed.js')),'双击 dist/index.html 仍可离线加载同一批 4K 底图');
   const lotus=Buffer.from(context.window.POND_LOTUS_IMAGE.split(',')[1],'base64');
   assert.equal(lotus.subarray(1,4).toString(),'PNG');
   assert.deepEqual(lotus,fs.readFileSync(require.resolve('../assets/lotus-original.png')));
-  assert.deepEqual(lotus,fs.readFileSync(require.resolve('../dist/assets/lotus-original.png')));
   const driftImage=Buffer.from(context.window.POND_DRIFT_IMAGE.split(',')[1],'base64');
   assert.equal(driftImage.subarray(1,4).toString(),'PNG');
   assert.deepEqual(driftImage,fs.readFileSync(require.resolve('../assets/drifting-flora.png')));
-  assert.deepEqual(driftImage,fs.readFileSync(require.resolve('../dist/assets/drifting-flora.png')));
   assert.equal(JSON.stringify(context.window.POND_DRIFTERS),JSON.stringify(drifters));
   assert.deepEqual(fs.readFileSync(require.resolve('../assets/drifting-flora.json')),fs.readFileSync(require.resolve('../dist/assets/drifting-flora.json')));
 });
@@ -158,18 +154,27 @@ test('漂浮花叶保留移动后的图片坐标，窗口旋转和换季不残�
   assert.equal(scene.petals.length,0,'换季清除上一季落下的花瓣');
 });
 
-test('各季节独立标注石头，夏秋冬旧春季石头位置成为可游水域',()=>{
+test('各季节独立标注石头，春图池中不再有干块，原春季石头位置四季皆可游',()=>{
   const rockCenter=season=>{
     const rock=core.POND_MAPS[season].rocks[0];
     return rock.reduce((p,[u,v])=>[p[0]+u/rock.length,p[1]+v/rock.length],[0,0]).map((v,i)=>v*(i?1440:2560));
   };
+  // 春图池中那块青苔石已并入池底（design 1256.5,1301.6）。
+  const springStone=[1256.5,1301.6];
+  assert.equal(core.POND_MAPS.spring.rocks.length,0,'春图不再标注池中石头');
+  let last;
   for(const season of Object.keys(core.SEASONS)){
     const {habitat}=layout(season,2560,1440);
-    assert.equal(habitat.contains(...rockCenter(season)),false);
+    last=habitat;
+    for(const rock of core.POND_MAPS[season].rocks){
+      const c=rock.reduce((p,[u,v])=>[p[0]+u/rock.length,p[1]+v/rock.length],[0,0]).map((v,i)=>v*(i?1440:2560));
+      assert.equal(habitat.contains(...c),false,`${season} 自己的石头应露出水面`);
+    }
     assert.equal(habitat.contains(1280,720,40),true);
     assert.equal(habitat.contains(300,150),false);
-    if(season!=='spring')assert.equal(habitat.contains(...rockCenter('spring'),10),true);
+    assert.equal(habitat.contains(...springStone,10),true,`${season} 原春季石头位置应成为可游水域`);
   }
+  assert.equal(last.contains(...rockCenter('summer')),false,'夏图仍标注自己的石头');
 });
 
 test('四季上方露出水面的石头不属于水域，周围仍是可游水面',()=>{
@@ -180,18 +185,16 @@ for(const season of Object.keys(core.SEASONS)){
       assert.equal(habitat.contains(u*2560,v*1440),false,`${season} 标注石头中心 (${u*2560},${v*1440})`);
     }
     assert.equal(habitat.contains(1200,760,20),true,`${season} 石头下方应保留水面`);
-    assert.ok(core.POND_MAPS[season].rocks.length>=1,`${season} 应标注露出水面的石头`);
+    if(season!=='spring')assert.ok(core.POND_MAPS[season].rocks.length>=1,`${season} 应标注露出水面的石头`);
   }
+  // 春图池中那块石头已并入池底：它原来的轮廓整块都在水域里，不再是水位线或障碍。
   const {habitat}=layout('spring',2560,1440);
-  const water=(x,y)=>habitat.sample(x/2048*2560,y/1152*1440);
-  for(const [u,v] of core.POND_MAPS.spring.rocks[0].slice(4,9)){
-    const x=u*2560,y=v*1440;
-    assert.ok(Math.abs(habitat.sample(x,y).distance)<1e-6,`春图石头黄边 (${x},${y}) 应成为水位线`);
+  const stone=[[955,1024],[965,1007],[985,998],[1004,999],[1026,1008],[1043,1026],[1058,1048],[1055,1067],[1037,1082],[1015,1087],[993,1079],[974,1066],[958,1046]];
+  for(const [gx,gy] of stone){
+    const x=gx*1.25,y=gy*1.25;
+    assert.ok(habitat.sample(x,y).distance>0,`原春图石头轮廓 (${x},${y}) 应属于水域`);
   }
-  const rock=core.POND_MAPS.spring.rocks[0];
-  const [ru,rv]=rock.reduce((s,p)=>[s[0]+p[0]/rock.length,s[1]+p[1]/rock.length],[0,0]);
-  assert.ok(habitat.sample(ru*2560,rv*1440).distance<0,'标注石头内部应属于障碍');
-  assert.ok(habitat.contains(ru*2560-320,rv*1440-60,20),'标注石头旁仍保留可游水面');
+  assert.ok(habitat.contains(1256.5-320,1301.6-60,20),'原石头旁仍保留可游水面');
 });
 
 test('切换季节保留水中的鱼食，清除新石头位置的鱼食并立即移回鱼群',()=>{
@@ -228,7 +231,7 @@ for(const [w,h,turn] of [[1280,720,true],[390,844,true],[390,844,false]]){
       assert.ok(scene.plantRipples.length<=96,'连续波纹的待处理事件有数量上限');
     }
   });
-  test(`${w}×${h} ${turn?'WebGL':'Canvas'}：带鱼群与鱼食切换四季，鱼身保持在水域并能吃到石边食物`,()=>{
+  test(`${w}×${h} ${turn?'WebGL':'Canvas'}：带鱼群与鱼食切换四季，鱼身保持在水域并能吃到岸边食物`,()=>{
     const rnd=core.randomSeed(174),fish=Array.from({length:24},(_,i)=>core.createFish(i,rnd));
     fish[0].size=1.5;
     const sim=new core.PondSimulation(fish,w,h,rnd);
@@ -243,10 +246,11 @@ for(const [w,h,turn] of [[1280,720,true],[390,844,true],[390,844,false]]){
         assert.ok(p.x>0&&p.x<w&&p.y>0&&p.y<h,`${season} 荷花应留在可见画面内`);
       }
       for(const c of scene.crabs)assert.equal(c.homes,scene.crabHomeDefs);
+      // 春图池中已没有干块：改用右下岸（guide 1350,940 → design 1688,1175）作为不可投喂的干岸。
       const rock=core.POND_MAPS[season].rocks[0];
-      const center=rock.reduce((p,[u,v])=>[p[0]+u/rock.length,p[1]+v/rock.length],[0,0]);
-      const at=R.imageToScreen(center[0]*2560,center[1]*1440);
-      assert.equal(sim.feed(...at),false,'石头上不能投食');
+      const center=rock?rock.reduce((p,[u,v])=>[p[0]+u/rock.length,p[1]+v/rock.length],[0,0]).map((v,i)=>v*(i?1440:2560)):[1688,1175];
+      const at=R.imageToScreen(center[0],center[1]);
+      assert.equal(sim.feed(...at),false,'石头或岸上不能投食');
       const feed=sim.habitat.project(...at,5),eaten=sim.totalEaten;
       assert.equal(sim.feed(...feed),true);
       for(let frame=0;frame<1490&&sim.food.length;frame++){
@@ -257,7 +261,7 @@ for(const [w,h,turn] of [[1280,720,true],[390,844,true],[390,844,false]]){
         }
         for(const p of sim.food)assert.ok(sim.isWater(p.x,p.y,4));
       }
-      assert.equal(sim.totalEaten-eaten,9,`${season} 石边鱼食应被吃完`);
+      assert.equal(sim.totalEaten-eaten,9,`${season} 岸边鱼食应被吃完`);
     }
   });
 }

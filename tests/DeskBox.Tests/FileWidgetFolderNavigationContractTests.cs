@@ -66,9 +66,9 @@ public sealed class FileWidgetFolderNavigationContractTests
             StringComparison.Ordinal);
         Assert.Contains("contentVisual.Opacity = 0", surface, StringComparison.Ordinal);
         Assert.Contains("beforeItemsReplaced?.Invoke()", hydration, StringComparison.Ordinal);
-        Assert.True(
-            hydration.IndexOf("beforeItemsReplaced?.Invoke()", StringComparison.Ordinal) <
-            hydration.IndexOf("SyncFolderItems(items)", StringComparison.Ordinal));
+        int replaceItems = hydration.IndexOf("SyncFolderItems(items,", StringComparison.Ordinal);
+        Assert.True(replaceItems > hydration.IndexOf(
+            "beforeItemsReplaced?.Invoke()", StringComparison.Ordinal));
         Assert.Contains(
             "TimeSpan.FromSeconds(1)",
             surface,

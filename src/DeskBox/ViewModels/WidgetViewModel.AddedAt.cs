@@ -4,7 +4,7 @@ namespace DeskBox.ViewModels;
 
 public partial class WidgetViewModel
 {
-    private void ApplyPersistedAddedTimes(IReadOnlyList<WidgetItem> items)
+    private void ApplyPersistedAddedTimes(IReadOnlyList<WidgetItem> items, bool pruneMissing)
     {
         EnsureAddedAtDictionaryComparer();
         bool isLegacySeed = !Config.FileAddedAtTrackingInitialized;
@@ -31,14 +31,14 @@ public partial class WidgetViewModel
         }
 
         foreach (string stalePath in Config.FileAddedAtByPath.Keys
-                     .Where(path => !currentPaths.Contains(path))
+                     .Where(path => pruneMissing && !currentPaths.Contains(path))
                      .ToArray())
         {
             Config.FileAddedAtByPath.Remove(stalePath);
             changed = true;
         }
 
-        if (!Config.FileAddedAtTrackingInitialized)
+        if (!Config.FileAddedAtTrackingInitialized && pruneMissing)
         {
             Config.FileAddedAtTrackingInitialized = true;
             changed = true;

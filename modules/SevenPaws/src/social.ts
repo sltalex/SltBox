@@ -48,7 +48,7 @@ function render(force = false) {
   const incomingCount = visits.filter(s => s.recipient === state.me!.user_id).length;
   const party = state.party;
   const capacity = state.party_capacity ?? 6;
-  el("visitHint").textContent = party ? `聚会中 · ${party.members.length}/${capacity} 只猫咪。每分钟饱食 −1、心情 +1，聚满 15 分钟回家可得宝箱。`
+  el("visitHint").textContent = party ? `聚会中 · ${party.members.length}/${capacity} 只猫咪。每 3 分钟饱食 −1，每分钟心情 +1，聚满 15 分钟回家可得宝箱。`
     : "可加入朋友的聚会或邀请朋友加入。聚会期间所有人的桌面都会显示全体猫咪。";
   renderCare();
   const today = new Date((state.server_time ?? 0) * 1000 + 8 * 3600000).toISOString().slice(0,10);

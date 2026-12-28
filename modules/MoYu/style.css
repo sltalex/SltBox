@@ -68,6 +68,21 @@ body.panel-scrim #panel{position:fixed;inset:0;margin:auto;z-index:31;height:fit
 
 .paint-tools{gap:10px}.paint-tools input[type=color]{width:24px;height:24px;padding:1px;border:1px solid #cbd4c0;border-radius:50%;background:none;cursor:pointer;margin-left:auto}.paint-tools .small-note{font-size:9px}#preview{touch-action:none}
 .fish-actions{display:flex;gap:6px;flex-shrink:0}
+.fish-varieties{margin:16px 0 12px}
+.variety-group{display:flex;align-items:flex-start;gap:12px;margin:10px 0}
+.variety-label{flex:0 0 44px;padding-top:10px;font-size:11px;color:#61755f}
+.fish-varieties .palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;flex:1;min-width:0}
+.variety-option{display:flex;align-items:center;gap:7px;min-height:35px;min-width:0;padding:7px 8px;border:1px solid #d9dfce;border-radius:7px;background:#fcfbf4;text-align:left;font-size:10px;color:#63735f}
+.variety-option.selected{border-color:#657f65;background:#e4eadc;color:#405b48;box-shadow:0 0 0 1px #657f6533}
+.variety-dot{width:15px;height:15px;flex:none;border-radius:50%;background:linear-gradient(135deg,var(--fish-base) 45%,var(--fish-spot) 46%);border:1px solid #72836533}
+#palette-name{display:block;min-height:18px;margin:8px 0 0;padding-left:56px}
+@media(max-width:400px){.fish-varieties .palette{grid-template-columns:repeat(2,minmax(0,1fr))}.variety-group{gap:8px}.variety-label{flex-basis:34px}#palette-name{padding-left:42px}}
+.collection-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0}
+.collection-nav>div{display:flex;gap:8px;flex-shrink:0}
+.collection-nav button{min-height:32px;padding:6px 10px;border:1px solid #d9dfce;border-radius:6px;background:#fcfbf4}
+.collection-nav button:disabled{opacity:.4;cursor:default}
+.fish-grid{cursor:grab}
+#panel.scroll-dragging,#panel.scroll-dragging *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
 .fish-tile-name{display:flex;align-items:center;gap:4px;min-width:0}
 .fish-tile-name .temper{flex:none;color:#7f9077;font-weight:600;font-size:9px;letter-spacing:.6px;cursor:help}.release-fish{color:#a7876f}.release-fish.armed{color:#fffaf0;background:#a9684f;border-radius:4px;padding:2px 5px}
 .sound-ctl{display:flex;align-items:center;gap:12px;flex-shrink:0}.sound-ctl input[type=range]{width:110px;min-width:0;flex:none}.sound-ctl select{width:88px}
@@ -360,3 +375,23 @@ body:not(.panel-only) .panel-actions > :not(.close-panel) {display:none}
 .weather-retry-row {display:flex; justify-content:flex-end; margin-top:8px}
 .weather-retry-row #weather-retry {font-size:10px; color:#66785f; padding:4px 7px; border-radius:6px; letter-spacing:.3px}
 .weather-retry-row #weather-retry:hover {color:#3f5640; background:#e7ebde}
+
+/* Animal management shares the corner card and remains usable in small desktop and phone windows. */
+.card-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0}
+.weather-card .weather-top .icon-button{width:100%;height:36px;margin:0;border-radius:8px}
+.turtle-preview{background:radial-gradient(ellipse,#b4c4a7,#8ea78f)}
+.turtle-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.turtle-option{padding:4px 8px 11px;border:1px solid #d9dfce;border-radius:10px;background:#fcfbf4;color:#61735c;font-size:11px}
+.turtle-option.selected{border-color:#657f65;background:#e4eadc;box-shadow:0 0 0 1px #657f6533;color:#405b48}
+.turtle-option-art{display:grid;place-items:center;min-height:78px}
+.turtle-option-art canvas{max-width:100%;object-fit:contain}
+.turtle-visible{display:flex;align-items:center;gap:6px;flex-shrink:0;font-size:10px;color:#6b7d63}
+.turtle-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.turtle-tile{min-width:0;overflow:hidden;border:1px solid #d9dfce;border-radius:10px;background:#fcfbf4}
+.turtle-thumb{display:grid;place-items:center;background:radial-gradient(ellipse,#b4c4a7,#93aa96)}
+.turtle-thumb canvas{max-width:100%;object-fit:contain}
+.turtle-fields{display:flex;flex-direction:column;gap:8px;padding:10px}
+.turtle-fields input[type=text],.turtle-fields select{font-size:11px;padding:7px 8px}
+.turtle-fields input[type=range]{width:100%;margin:3px 0;flex:none}
+.turtle-fields button{min-height:28px;align-self:flex-end}
+@media(max-width:600px){.weather-card .weather-top .icon-button{height:44px}}

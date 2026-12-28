@@ -4,6 +4,7 @@ mod cats;
 mod social;
 mod settings_navigation;
 mod water_sync;
+mod sketch;
 mod desktop_pickups;
 mod config;
 mod input_hook;
@@ -972,6 +973,7 @@ fn show_pet_context_menu(window: &WebviewWindow, own_cat: bool) -> tauri::Result
 
     let panel = MenuItem::with_id(app, "pet_context_box_panel", "BOX控制面板", true, None::<&str>)?;
     let water = MenuItem::with_id(app, "pet_context_water", "喝水", true, None::<&str>)?;
+    let sketch = MenuItem::with_id(app, "pet_context_sketch", "你比划我猜", true, None::<&str>)?;
     let appearance = MenuItem::with_id(app, "pet_context_appearance", "猫咪外观", true, None::<&str>)?;
     let teaser_label = if TEASER_WAND_ACTIVE.load(Ordering::Relaxed) { "停止自由逗猫" } else { "自由逗猫" };
     let teaser = MenuItem::with_id(app, "pet_context_teaser_wand", teaser_label,
@@ -981,15 +983,15 @@ fn show_pet_context_menu(window: &WebviewWindow, own_cat: bool) -> tauri::Result
         let home = MenuItem::with_id(app, "pet_context_party_home", "回家", true, None::<&str>)?;
         if app.get_webview_window("guest").is_some() {
             let interactions = MenuItem::with_id(app, "pet_context_party_interactions", "聚会互动", true, None::<&str>)?;
-            Menu::with_items(app, &[&interactions, &home, &panel, &water, &appearance])?
+            Menu::with_items(app, &[&interactions, &home, &panel, &water, &appearance, &sketch])?
         } else {
-            Menu::with_items(app, &[&home, &panel, &water, &appearance])?
+            Menu::with_items(app, &[&home, &panel, &water, &appearance, &sketch])?
         }
     } else if window.label() == "main" && !cfg!(feature = "win7") {
         let fish = MenuItem::with_id(app, "pet_context_feed_fish", "喂鱼干", true, None::<&str>)?;
-        Menu::with_items(app, &[&panel, &water, &fish, &appearance, &teaser])?
+        Menu::with_items(app, &[&panel, &water, &fish, &appearance, &teaser, &sketch])?
     } else {
-        Menu::with_items(app, &[&panel, &water, &appearance])?
+        Menu::with_items(app, &[&panel, &water, &appearance, &sketch])?
     };
     window.popup_menu(&menu)
 }
@@ -1561,6 +1563,7 @@ fn run_inner(_restarting: bool) {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "pet_context_box_panel" => show_settings_window(app),
             "pet_context_water" => show_water_window(app),
+            "pet_context_sketch" => sketch::show_window(app),
             "pet_context_feed_fish" => { let _ = app.emit_to("main", "cat-feed-fish", ()); }
             "pet_context_teaser_wand" => {
                 let action=if TEASER_WAND_ACTIVE.load(Ordering::Relaxed) { "stop" } else { "start" };
@@ -1576,10 +1579,15 @@ fn run_inner(_restarting: bool) {
             runtime::toggle_pet_pause,
             runtime::pet_local_action,
             social::get_social,
+            social::get_wand_portrait_request,
+            social::save_wand_portraits,
             water_sync::get_water_sync,
             water_sync::queue_water_operation,
             water_sync::set_water_ledger,
             open_water_reminder,
+            sketch::open_sketch_relay,
+            sketch::sketch_notice,
+            sketch::sketch_request,
             social::submit_social,
             social::submit_wand_pounce,
             social::set_social_activity,

@@ -27,7 +27,9 @@ test('天气代码正确区分晴、阴、雨、雪',()=>{
 test('读取存档时限制异常数据，保留用户命名和记录',()=>{
   assert.equal(sanitizeSave(null),null);assert.equal(sanitizeSave({fish:[]}),null);
   const saved=sanitizeSave({fish:[{name:'小满',palette:999,size:-8,eaten:37,seed:42}]});
-  assert.equal(saved.fish[0].name,'小满');assert.equal(saved.fish[0].eaten,37);assert.equal(saved.fish[0].palette,PALETTES.length-1);assert.equal(saved.fish[0].size,.45);
+  assert.equal(saved.fish[0].name,'小满');assert.equal(saved.fish[0].eaten,37);assert.equal(saved.fish[0].palette,0);assert.equal(saved.fish[0].size,.45);
+  // 越界或已移除的鱼种回到默认红白，而不是夹到最后一档变成另一种尚存的花色。
+  assert.equal(sanitizeSave({fish:[{name:'旧鱼',palette:PALETTES.length+3}]}).fish[0].palette,0);
   assert.equal(sanitizeSave({fish:Array.from({length:100},()=>({name:'鱼'}))}).fish.length,60);
 });
 test('手绘花纹经过存档清洗后保留，丢弃无效笔触',()=>{

@@ -16,6 +16,8 @@ public sealed class WeatherSettingsSlice
     /// </summary>
     public string WeatherCityName { get; set; } = string.Empty;
 
+    public IReadOnlyList<SavedWeatherCity> WeatherSavedCities { get; set; } = [];
+
     /// <summary>
     /// Saved latitude for manual location.
     /// </summary>

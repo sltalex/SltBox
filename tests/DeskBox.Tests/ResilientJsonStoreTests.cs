@@ -43,25 +43,47 @@ public sealed class ResilientJsonStoreTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SaveAsync_OtherReplaceFailure_PropagatesWithoutChangingPrimary(bool useUtf8)
+    public async Task SaveAsync_SharingViolationExhausted_PropagatesWithoutChangingPrimary(bool useUtf8)
     {
         string storePath = Path.Combine(_tempRoot, "settings.json");
         const string originalJson = "{\"value\":\"original\"}";
         await File.WriteAllTextAsync(storePath, originalJson);
         var expected = new IOException("sharing violation", unchecked((int)0x80070020));
+        int attempts = 0;
 
         IOException actual = await Assert.ThrowsAsync<IOException>(() =>
             SaveAsync(
                 storePath,
                 "{\"value\":\"updated\"}",
                 useUtf8,
-                (_, _, _, _) => throw expected,
+                (_, _, _, _) => { attempts++; throw expected; },
                 _ => Task.CompletedTask));
 
         Assert.Same(expected, actual);
+        Assert.Equal(3, attempts);
         Assert.Equal(originalJson, await File.ReadAllTextAsync(storePath));
         Assert.False(File.Exists(ResilientJsonStore.GetBackupPath(storePath)));
         Assert.Empty(Directory.EnumerateFiles(_tempRoot, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task LoadAsync_SharedPrimary_KeepsItAndDoesNotQuarantine()
+    {
+        string storePath = Path.Combine(_tempRoot, "settings.json");
+        string backupPath = ResilientJsonStore.GetBackupPath(storePath);
+        await File.WriteAllTextAsync(storePath, "\"current\"");
+        await File.WriteAllTextAsync(backupPath, "\"previous\"");
+
+        using (File.Open(storePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = await ResilientJsonStore.LoadWithResultAsync(
+                storePath, json => JsonSerializer.Deserialize<string>(json)!, () => "default", "test");
+            Assert.Equal(ResilientJsonLoadSource.Backup, result.Source);
+            Assert.Equal("previous", result.Value);
+        }
+
+        Assert.Equal("\"current\"", await File.ReadAllTextAsync(storePath));
+        Assert.Empty(Directory.EnumerateFiles(_tempRoot, "*.corrupt-*"));
     }
 
     [Theory]

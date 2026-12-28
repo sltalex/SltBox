@@ -24,17 +24,66 @@
 
   // ---------- Koi ----------
   const girthOf = seed => .93 + randomSeed(seed + 3)() * .14;
+  // Dorsal silhouettes, not the tall flank silhouettes seen in aquarium photographs.
+  // Length is snout to caudal peduncle; tails occupy the rest of the shared atlas cell.
+  const FISH_FORMS = {
+    koi: { tailType: 'forked', length: 64, width: 9.4, peak: .4, front: .55, stalk: .25, tailRoot: -24, tailWidth: 12, tailBase: 2.8, tailNotch: -43, eyeX: 25.8, eye: 1.2, gillX: 18.6, scales: 1 },
+    fantail: { tailType: 'double-fan', length: 46, width: 12.2, peak: .4, front: .65, stalk: .18, tailRoot: -9, tailWidth: 13, tailBase: 3.2, tailNotch: -42, eyeX: 26.6, eye: 1.25, gillX: 19.5, scales: 1 },
+    comet: { tailType: 'long-single', length: 55, width: 7.2, peak: .37, front: .55, stalk: .23, tailRoot: -18, tailWidth: 12.2, tailBase: 2.1, tailNotch: -34, eyeX: 25.4, eye: 1.45, gillX: 20, scales: .85 },
+    medaka: { tailType: 'rounded', length: 64, width: 4.35, peak: .28, front: .43, stalk: .3, tailRoot: -27, tailWidth: 6.5, tailBase: 1.3, tailNotch: -55, eyeX: 28, eye: .96, gillX: 23, scales: .5 },
+    guppy: { tailType: 'fan', length: 44, width: 4.75, peak: .33, front: .5, stalk: .2, tailRoot: -7, tailWidth: 12.8, tailBase: 1.2, tailNotch: -56, eyeX: 28, eye: .9, gillX: 24, scales: .6 },
+    // Arowana: elongated body, deep shoulder, large overlapping scales and broad fan tail.
+    dragon: { tailType: 'arowana', length: 74, width: 8.15, peak: .46, front: .68, stalk: .16, tailRoot: -25, tailWidth: 13.6, tailBase: 2.8, tailNotch: -45, eyeX: 29.2, eye: 1.18, gillX: 21.2, scales: 1.42 }
+  };
   // Half the body's width seen from above, at body x (nose +34 → tail root). A koi's head is a rounded wedge,
   // clearly narrower than the body; the body swells to its widest over the pectoral fins and front of the
   // dorsal fin (about two fifths back), then tapers to a thick tail stalk.
-  function halfWidth(x, girth) {
-    const len = 64, t = (BODY.nose - x) / len;
+  function halfWidth(x, girth, shape) {
+    const form = FISH_FORMS[shape] || FISH_FORMS.koi, t = (BODY.nose - x) / form.length;
     if (t < 0 || t > 1) return 0;
-    const peak = .42, W = 9.4 * girth;
-    const end = t > .92 ? Math.sqrt(Math.max(0, 1 - ((t - .92) / .08) ** 2)) : 1;
-    // In front of the widest point the outline is a long half-ellipse: a blunt, round snout, never a point.
-    if (t < peak) { const s = t / peak; return W * Math.pow(1 - (1 - s) * (1 - s), .55) * end; }
-    return W * (1 - .62 * Math.pow((t - peak) / (1 - peak), 1.5)) * end;
+    const peak = form.peak, W = form.width * girth;
+    const end = t > .97 ? Math.sqrt(Math.max(0, 1 - ((t - .97) / .03) ** 2)) : 1;
+    // Each species gets a different dorsal silhouette, not merely a different scale multiplier.
+    if (shape === 'dragon') {
+      // Arowana: one continuous silhouette — a blunt prow eases into a full shoulder,
+      // stays buoyant through the middle, then narrows over a long distance into the
+      // peduncle. Avoid multiplying several short ramps: that makes the flank read as
+      // angular joints instead of a single elegant sweep.
+      const head = .3 + .7 * smooth(0, .3, t);
+      const shoulder = 1 + .1 * Math.exp(-(((t - .34) / .27) ** 2));
+      const taper = 1 - .77 * smooth(.48, .99, t);
+      const waist = 1 - .035 * smooth(.72, .98, t);
+      return W * head * shoulder * taper * waist * end;
+    }
+    if (shape === 'fantail') {
+      // Ryukin: a soft egg-shaped body. The shoulder rises broadly rather than
+      // stepping up, the back remains full through the centre, and the rear rolls
+      // into the tail root with a long eased curve.
+      const head = .23 + .77 * smooth(0, .3, t);
+      const dome = 1 + .1 * Math.exp(-(((t - .43) / .29) ** 2));
+      const rear = 1 - .64 * smooth(.6, 1, t);
+      const belly = 1 + .02 * Math.exp(-(((t - .57) / .25) ** 2));
+      return W * head * dome * rear * belly * end;
+    }
+    if (shape === 'comet') {
+      // Comet goldfish: a round head, slim shoulder and a long, clean taper toward the single tail.
+      const head = .46 + .54 * smooth(0, .22, t);
+      const snout = t < .085 ? .42 + .58 * Math.sqrt(Math.max(0, 1 - ((.085 - t) / .085) ** 2)) : 1;
+      return W * head * snout * (1 - .38 * smooth(.42, .98, t)) * end;
+    }
+    if (shape === 'guppy') {
+      // Guppy: tiny narrow trunk; the oversized tail should remain the dominant silhouette.
+      const head = .18 + .82 * smooth(0, .24, t);
+      return W * head * (1 - .32 * smooth(.4, .98, t)) * end;
+    }
+    if (shape === 'medaka') {
+      // Medaka: nearly uniform slim body with only a modest shoulder and a very fine tail root.
+      const head = .22 + .78 * smooth(0, .25, t);
+      return W * head * (1 - .25 * smooth(.48, .98, t)) * end;
+    }
+    // Koi: a substantial wedge, widest in the front half and gently tapered behind the dorsal fin.
+    if (t < peak) { const s = t / peak; return W * Math.pow(1 - (1 - s) * (1 - s), form.front) * end; }
+    return W * (1 - (1 - form.stalk) * smooth(peak, .97, t)) * end;
   }
   const hash = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
   // Overlapping scales laid on the round back: rows follow arc length across the body, so they squeeze toward
@@ -42,8 +91,10 @@
   // Writes into SC: r = distance from its centre (1 = free edge), id, its centre in body coordinates, and
   // dx = how far forward of its centre the point lies (−1 tail side … +1 head side, where it tucks under its neighbour).
   const SC = { r: 2, id: 0, x: 0, y: 0, dx: 0 };
-  function scaleAt(x, y, w, size = 1) {
-    const ys = Math.asin(Math.max(-.999, Math.min(.999, y / w))) * w, sx = 1.85 * size, sy = 1.55 * size, R = sx * .74, row = Math.round(ys / sy);
+  function scaleAt(x, y, w, size = 1, shape = 'koi') {
+    const dragon = shape === 'dragon', small = shape === 'medaka' || shape === 'guppy';
+    const ys = Math.asin(Math.max(-.999, Math.min(.999, y / w))) * w;
+    const sx = (dragon ? 2.7 : small ? 1.15 : 1.85) * size, sy = (dragon ? 2.2 : small ? .95 : 1.55) * size, R = sx * (dragon ? .78 : .74), row = Math.round(ys / sy);
     let best = -1e9; SC.r = 2;
     for (let rr = row - 1; rr <= row + 1; rr++) {
       const cy = rr * sy, off = (rr & 1) ? sx * .5 : 0, col = Math.round((x - off) / sx);
@@ -63,7 +114,7 @@
     return (x, y, w, out) => {
       const v = Math.max(-1, Math.min(1, y / Math.max(w, .5)));
       out[0] = -1; out[1] = -1;
-      if (kind === 'kohaku' || kind === 'sanke') {
+      if (kind === 'kohaku' || kind === 'sanke' || kind === 'comet') {
         let val = fbm(n, x * .075 + ox, v * 1.05 + oy) + .14 * Math.sin(x * .16 + band);
         if (headRed) val += .2 * smooth(17, 25, x);
         out[0] = val - th - .6 * smooth(30.5, 33.5, x) - .08 * smooth(.7, 1, Math.abs(v));
@@ -85,19 +136,20 @@
     const base = hex(pal.base), hiC = hex(pal.spot), sumiC = hex(pal.second || pal.spot), finC = hex(pal.fin);
     // Hi is deepest in the middle of a patch and turns orange toward its edges.
     const hiDeep = hiC.map(c => c * .86), hiEdge = hiC.map((c, i) => mix(c, [238, 128, 74][i], .35));
-    const metal = kind === 'ogon', dark = kind === 'karasu', red = kind === 'benigoi', patterned = ['kohaku', 'sanke', 'utsuri', 'tancho'].includes(kind);
+    const form = FISH_FORMS[pal.shape] || FISH_FORMS.koi;
+    const metal = kind === 'ogon', dark = kind === 'karasu', red = kind === 'benigoi', dragon = pal.shape === 'dragon', medaka = pal.shape === 'medaka', guppy = pal.shape === 'guppy', fantail = pal.shape === 'fantail', patterned = ['kohaku', 'sanke', 'utsuri', 'tancho', 'comet'].includes(kind);
     const P = [0, 0], Q = [0, 0], T = [0, 0], ped = [0, 0];
-    pattern(-26, 0, 3, ped);
+    pattern(form.tailRoot, 0, 3, ped);
     for (let py = 0; py < H; py++) {
       const y = (py + .5) / ppu - BODY.half;
       for (let px = 0; px < W; px++) {
-        const x = (px + .5) / ppu + BODY.left, i = py * W + px, j = i * 4, w = halfWidth(x, girth), ay = Math.abs(y);
+        const x = (px + .5) / ppu + BODY.left, i = py * W + px, j = i * 4, w = halfWidth(x, girth, pal.shape), ay = Math.abs(y);
         if (w > 0) {
           const cov = clamp01((w - ay) * ppu + .5);
           if (cov > 0) {
             const v = Math.max(-1, Math.min(1, y / w)), nz = Math.sqrt(Math.max(0, 1 - v * v)), g = .96 + .08 * fbm(grain, x * .35, y * .35, 2);
             // Scales cover the body from behind the gill covers to the tail stalk.
-            const scaleZone = smooth(17, 13, x) * smooth(-30, -25, x) * smooth(.99, .86, Math.abs(v)), onScale = scaleZone > 0 && scaleAt(x, y, w, 1);
+            const scaleZone = (medaka || guppy ? 0 : 1) * smooth(form.gillX, form.gillX - 4, x) * smooth(34 - form.length, 38 - form.length, x) * smooth(.99, .86, Math.abs(v)), onScale = scaleZone > 0 && scaleAt(x, y, w, form.scales, pal.shape);
             // Broad, soft variations in tone, so no colour is ever perfectly flat.
             const mottle = .94 + .12 * fbm(grain, x * .09 + 40, y * .14, 3);
             let c0, c1, c2, hi = 0, sumi = 0;
@@ -109,10 +161,34 @@
             } else {
               c0 = base[0]; c1 = base[1]; c2 = base[2];
               if (dark) { const side = smooth(.62, 1, Math.abs(v)) * .5; c0 = mix(c0, 92, side); c1 = mix(c1, 104, side); c2 = mix(c2, 100, side); }
+              else if (medaka) {
+                const shine = Math.exp(-((v / .24) ** 2)) * smooth(-27, -18, x) * smooth(30, 23, x);
+                c0 = mix(c0, hiC[0], shine * .65); c1 = mix(c1, hiC[1], shine * .65); c2 = mix(c2, hiC[2], shine * .65);
+              }
+              else if (guppy) {
+                const rear = smooth(14, -5, x), flank = smooth(.12, .9, Math.abs(v));
+                if (kind === 'guppy-blue') {
+                  const tuxedo = rear * (.72 + flank * .24), iridescence = Math.exp(-((v / .65) ** 2)) * rear * .48;
+                  c0 = mix(mix(c0, sumiC[0], tuxedo), hiC[0], iridescence); c1 = mix(mix(c1, sumiC[1], tuxedo), hiC[1], iridescence); c2 = mix(mix(c2, sumiC[2], tuxedo), hiC[2], iridescence);
+                } else {
+                  const orange = Math.exp(-(((x - 13) / 4) ** 2 + ((ay - w * .55) / 1.5) ** 2)) + .8 * Math.exp(-(((x - 1) / 3.5) ** 2 + ((y + w * .3) / 1.6) ** 2));
+                  const spots = smooth(.7, .86, grain(x * .5 + 30, y * .8)) * rear * flank;
+                  c0 = mix(mix(c0, hiC[0], clamp01(orange)), sumiC[0], spots); c1 = mix(mix(c1, hiC[1], clamp01(orange)), sumiC[1], spots); c2 = mix(mix(c2, hiC[2], clamp01(orange)), sumiC[2], spots);
+                }
+              }
               else if (red) {
                 // Beni: a deep crimson ridge along the back that warms to scarlet and orange down the flanks; the head is a little lighter.
                 const flank = smooth(.15, .95, Math.abs(v)), head = smooth(16, 24, x);
                 c0 = mix(mix(176, 222, flank), 214, head * .5); c1 = mix(mix(34, 70, flank), 66, head * .5); c2 = mix(mix(26, 42, flank), 44, head * .5);
+              }
+              else if (dragon) {
+                // Metallic lateral plates: darker dorsal ridge, bright flank and a warm reflected belly.
+                const flank = smooth(.04, .92, Math.abs(v)), shoulder = smooth(12, 24, x), tail = smooth(-34, -22, x);
+                const shine = .18 + .34 * flank + .12 * shoulder;
+                c0 = mix(base[0], hiC[0], shine); c1 = mix(base[1], hiC[1], shine); c2 = mix(base[2], hiC[2], shine);
+                const belly = smooth(.05, .95, -v) * .22;
+                c0 = mix(c0, base[0] * .62, belly); c1 = mix(c1, base[1] * .62, belly); c2 = mix(c2, base[2] * .62, belly);
+                c0 = mix(c0, finC[0], tail * .12); c1 = mix(c1, finC[1], tail * .12); c2 = mix(c2, finC[2], tail * .12);
               }
               else if (!red) { const flank = smooth(.7, 1, Math.abs(v)) * .3 + smooth(29, 33, x) * .3; c0 = mix(c0, 236, flank); c1 = mix(c1, 214, flank); c2 = mix(c2, 202, flank); }
             }
@@ -141,7 +217,8 @@
               const line = smooth(.84, .98, SC.r) * back * scaleZone, margin = smooth(.5, .78, SC.r) * (1 - smooth(.84, .95, SC.r)) * back * scaleZone;
               const inRed = patterned ? hi : red ? 1 : 0, inBlack = dark ? 1 : patterned ? sumi : 0;
               let pd, ld, mg, tint;
-              if (metal) { pd = .11; ld = .075; mg = .085; tint = [249, 216, 137]; }
+              if (dragon) { pd = .18; ld = .11; mg = .15; tint = hiC; }
+              else if (metal) { pd = .11; ld = .075; mg = .085; tint = [249, 216, 137]; }
               else if (inBlack > .5) { pd = .14; ld = -.2; mg = .15; tint = [109, 128, 121]; }
               else if (inRed > .5) { pd = .12; ld = .12; mg = .08; tint = [233, 109, 65]; }
               else { pd = .04; ld = .07; mg = .055; tint = [251, 248, 230]; }
@@ -149,13 +226,14 @@
               c0 = mix(c0 * k, tint[0], margin * mg); c1 = mix(c1 * k, tint[1], margin * mg); c2 = mix(c2 * k, tint[2], margin * mg);
             }
             // Dorsal fin folded along the back: a dark spine line with a faint translucent membrane beside it.
-            const along = smooth(-23, -17, x) * smooth(10, 5, x), core = smooth(.6, .1, ay) * along * .14, mem = smooth(1.7, .6, ay) * along * (.6 + .4 * Math.sin(x * 3.4)) * .07;
+            const dorsalBack = medaka ? -25 : guppy || fantail ? -7 : dragon ? -22 : -23, dorsalFront = medaka ? -11 : guppy ? 9 : dragon ? -2 : 10;
+            const along = smooth(dorsalBack, dorsalBack + 4, x) * smooth(dorsalFront, dorsalFront - 4, x), core = smooth(.6, .1, ay) * along * (dragon ? .2 : .14), mem = smooth(1.7, .6, ay) * along * (.6 + .4 * Math.sin(x * 3.4)) * (guppy ? .2 : dragon ? .16 : .07);
             c0 = mix(mix(c0, finC[0], mem), c0 * .62, core); c1 = mix(mix(c1, finC[1], mem), c1 * .64, core); c2 = mix(mix(c2, finC[2], mem), c2 * .66, core);
             albedo.data[j] = c0 * g; albedo.data[j + 1] = c1 * g; albedo.data[j + 2] = c2 * g; albedo.data[j + 3] = cov * 255;
             const sh = (.72 + .28 * Math.pow(nz, .6)) * (1 - .18 * smooth(.72, 1, Math.abs(v)));
             // A broad satin sheen sits slightly off the spine instead of a white strip down the back.
             const sheen = Math.exp(-(((v + .2) / .42) ** 2));
-            let sp = metal ? .018 * Math.pow(nz, 3) + .03 * sheen : (dark ? .018 : .03) * sheen;
+            let sp = dragon ? .04 * Math.pow(nz, 2) + .045 * sheen : metal ? .018 * Math.pow(nz, 3) + .03 * sheen : (dark ? .018 : .03) * sheen;
             if (onScale) {
               // The light-catching band inside each free edge, stronger on the metallic fish;
               // now and then a single scale is turned just so and flashes.
@@ -169,23 +247,39 @@
             shade[i] = sh; spec[i] = sp;
           }
         }
-        // Tail fin: forked, translucent, fine rays fanning from the peduncle.
-        const tailRoot = -23;
+        // The caudal silhouette is species-specific: the outline is the first thing the eye reads
+        // at pond scale, so tail types do not share one generic koi fork.
+        const tailRoot = form.tailRoot, tailLength = tailRoot + 56, tailType = form.tailType || 'forked';
         if (x < tailRoot && x > -57.5) {
-          const tailU = clamp01((tailRoot - x) / 33);
-          const span = 2.9 + 9.6 * Math.pow(Math.sin(tailU * Math.PI / 2), 1.05);
-          const lobe = ay / 12.5, wob = (grain(x * .35, y * .35) - .5) * .35;
-          // Rounded lobes and a deep fork keep the tail light, with all tips inside the existing sprite bounds.
-          const endX = -44.6 - 12 * smooth(.04, .8, lobe) + 3.1 * smooth(.85, 1, lobe) + wob;
+          const tailU = clamp01((tailRoot - x) / tailLength);
+          const spanCurve = tailType === 'fan' ? .78 : tailType === 'double-fan' ? .58 : tailType === 'rounded' ? .68 : tailType === 'long-single' ? .72 : tailType === 'arowana' ? .66 : .75;
+          const span = form.tailBase + (form.tailWidth - form.tailBase) * Math.pow(tailU, spanCurve);
+          const lobe = ay / form.tailWidth, wob = (grain(x * .35, y * .35) - .5) * .25;
+          const endX = tailType === 'double-fan' ? -52 - 4 * Math.sin(lobe * Math.PI * 3) + 12 * (1 - smooth(0, .14, lobe)) + 4 * smooth(.85, 1, lobe) + wob
+            : tailType === 'fan' ? -56 + 6 * lobe * lobe + wob
+            : tailType === 'rounded' ? -55 + 3 * lobe * lobe + wob
+            : tailType === 'long-single' ? -55 - 2.5 * Math.sin(lobe * Math.PI) + 4 * (1 - smooth(0, .18, lobe)) + wob
+            : tailType === 'arowana' ? -57 + 10 * Math.pow(lobe, 1.55) + wob
+            : mix(form.tailNotch, -56, smooth(.04, .78, lobe)) + 2.5 * smooth(.85, 1, lobe) + wob;
           const edge = Math.min(span - ay, x - endX, tailRoot - x);
           if (edge > -.6) {
             const th = Math.atan2(y, -(x - tailRoot + 1)), ray = Math.pow(.5 + .5 * Math.cos(th * 43 + tailU * .5), 12), fold = .5 + .5 * Math.sin(th * 10 + tailU * 2);
             const rim = (1 - smooth(.2, 1.2, edge)) * smooth(.25, .6, tailU);
-            const a = clamp01((edge + .6) / 1.2) * (mix(.74, .32, tailU) + ray * .095 + rim * .1 - fold * .045);
-            const base2 = clamp01(1 - (-26 - x) / 7), pedHi = ped[0] > 0 ? 1 : 0, pedSumi = ped[1] > 0;
+            const cleft = tailType === 'double-fan' ? mix(.18, 1, smooth(.25, 2.1, ay)) : 1;
+            const opacityTail = tailType === 'rounded' ? .22 : tailType === 'fan' ? .72 : tailType === 'long-single' ? .56 : tailType === 'arowana' ? .48 : .34;
+            const rayStrength = tailType === 'rounded' ? .045 : tailType === 'arowana' ? .075 : .095;
+            const a = clamp01((edge + .6) / 1.2) * (mix(.74, opacityTail, tailU) + ray * rayStrength + rim * .1 - fold * .045) * cleft;
+            const base2 = clamp01(1 - (tailRoot - x) / 7), pedHi = ped[0] > 0 ? 1 : 0, pedSumi = ped[1] > 0;
             let f0 = finC[0], f1 = finC[1], f2 = finC[2];
             f0 = mix(f0, mix(base[0], hiC[0], pedHi), base2 * .8); f1 = mix(f1, mix(base[1], hiC[1], pedHi), base2 * .8); f2 = mix(f2, mix(base[2], hiC[2], pedHi), base2 * .8);
+            if (tailType === 'long-single') { f0 = Math.min(255, f0 * 1.05 + 10); f1 = Math.min(255, f1 * 1.04 + 7); f2 = Math.min(255, f2 + 3); }
             if (pedSumi) { f0 = mix(f0, sumiC[0], base2 * .7); f1 = mix(f1, sumiC[1], base2 * .7); f2 = mix(f2, sumiC[2], base2 * .7); }
+            if (tailType === 'fan') {
+              const lace = Math.pow(.5 + .5 * Math.cos(th * 35 + Math.sin(tailU * 20) * 1.8 + seed), 8) * smooth(.2, .4, tailU);
+              const freckle = smooth(.61, .74, grain(x * .65 + 50, y * .75 + 10)) * smooth(.25, .5, tailU);
+              const darkMark = clamp01(lace * .5 + freckle * .7 + rim * .25);
+              f0 = mix(f0, sumiC[0], darkMark); f1 = mix(f1, sumiC[1], darkMark); f2 = mix(f2, sumiC[2], darkMark);
+            }
             const lift = ray * (metal ? 18 : 13) + rim * 6;
             fin.data[j] = Math.min(255, f0 + lift); fin.data[j + 1] = Math.min(255, f1 + lift); fin.data[j + 2] = Math.min(255, f2 + lift * (metal ? .6 : 1)); fin.data[j + 3] = clamp01(a) * 255;
           }
@@ -222,43 +316,96 @@
     ctx.putImageData(out2, 0, 0);
     // Details: gill covers, nostrils, barbels, a glossy head and the eyes.
     ctx.save(); ctx.scale(ppu, ppu); ctx.translate(-BODY.left, BODY.half);
+    const form = FISH_FORMS[L.pal.shape] || FISH_FORMS.koi, small = L.pal.shape === 'medaka' || L.pal.shape === 'guppy';
     const dark = L.kind === 'karasu', ink = dark ? 'rgba(200,210,205,' : 'rgba(40,52,46,';
     ctx.globalCompositeOperation = 'source-atop';
     const hg = ctx.createRadialGradient(25.5, -1.7, .5, 25.5, -1.7, 8); hg.addColorStop(0, 'rgba(255,247,221,.1)'); hg.addColorStop(1, 'rgba(255,247,221,0)');
     ctx.fillStyle = hg; ctx.fillRect(18, -9, 18, 18);
     ctx.lineCap = 'round';
-    for (const s of [-1, 1]) {
-      const w1 = halfWidth(18.6, L.girth), w2 = halfWidth(16.2, L.girth);
-      ctx.beginPath(); ctx.moveTo(18.8, s * w1 * .42); ctx.quadraticCurveTo(18.2, s * w1 * .85, 16.2, s * w2 * .99);
-      ctx.strokeStyle = ink + '.2)'; ctx.lineWidth = .45; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(19.5, s * w1 * .48); ctx.quadraticCurveTo(18.9, s * w1 * .86, 17, s * w2 * .95);
-      ctx.strokeStyle = 'rgba(245,229,192,.2)'; ctx.lineWidth = .3; ctx.stroke();
-      ctx.beginPath(); ctx.ellipse(30.4, s * 2, .42, .26, s * .2, 0, TAU); ctx.fillStyle = ink + '.3)'; ctx.fill();
+    if (L.pal.shape === 'fantail') {
+      // Ryukin's head wen: soft folds in the body's own colour, not a separate bright patch.
+      const bodyC = hex(L.pal.base), spotC = hex(L.pal.spot);
+      const wen = bodyC.map((c, i) => mix(c, spotC[i], .35));
+      const hi = wen.map((c, i) => mix(c, [255, 210, 165][i], .2));
+      const lo = wen.map((c, i) => mix(c, spotC[i], .35));
+      const rgba = (v, a) => `rgba(${v.map(Math.round).join(',')},${a})`;
+      const lobes = [[25.4, -2.6, 2.6, 2.5], [24.8, 0, 2.9, 2.8], [25.6, 2.8, 2.5, 2.4], [27.8, -1.6, 1.8, 1.6], [27.8, 1.7, 1.8, 1.6]];
+      for (let i = 0; i < lobes.length; i++) {
+        const [cx, cy, rx, ry] = lobes[i];
+        const lobe = ctx.createRadialGradient(cx - .7, cy - .7, .2, cx, cy, Math.max(rx, ry));
+        lobe.addColorStop(0, rgba(hi, .8)); lobe.addColorStop(.45, rgba(wen, .68)); lobe.addColorStop(1, rgba(lo, 0));
+        ctx.fillStyle = lobe; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, (i % 2 ? -.2 : .2), 0, TAU); ctx.fill();
+      }
+      ctx.strokeStyle = rgba(lo, .3); ctx.lineWidth = .24;
+      ctx.beginPath(); ctx.moveTo(23.2, -2.6); ctx.quadraticCurveTo(25.6, -1.5, 27.6, -2.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(23.2, 2.6); ctx.quadraticCurveTo(25.6, 1.5, 27.6, 2.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(24.2, -3.8); ctx.quadraticCurveTo(26, 0, 24.2, 3.8); ctx.stroke();
     }
-    ctx.beginPath(); ctx.moveTo(33, -1.8); ctx.quadraticCurveTo(32.4, 0, 33, 1.8);
+    for (const s of [-1, 1]) {
+      const gx = form.gillX, w1 = halfWidth(gx, L.girth, L.pal.shape), w2 = halfWidth(gx - 2.4, L.girth, L.pal.shape);
+      ctx.beginPath(); ctx.moveTo(gx + .2, s * w1 * .42); ctx.quadraticCurveTo(gx - .4, s * w1 * .85, gx - 2.4, s * w2 * .99);
+      ctx.strokeStyle = ink + '.2)'; ctx.lineWidth = small ? .27 : .45; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(gx + .9, s * w1 * .48); ctx.quadraticCurveTo(gx + .3, s * w1 * .86, gx - 1.6, s * w2 * .95);
+      ctx.strokeStyle = 'rgba(245,229,192,.2)'; ctx.lineWidth = small ? .2 : .3; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(30.4, s * (small ? .9 : 2), small ? .23 : .42, small ? .16 : .26, s * .2, 0, TAU); ctx.fillStyle = ink + '.3)'; ctx.fill();
+    }
+    const lip = small ? .85 : 1.8;
+    ctx.beginPath(); ctx.moveTo(33, -lip); ctx.quadraticCurveTo(32.4, 0, 33, lip);
     ctx.strokeStyle = ink + '.32)'; ctx.lineWidth = .38; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(33.5, -1.2); ctx.quadraticCurveTo(33.1, 0, 33.5, 1.2);
     ctx.strokeStyle = 'rgba(246,222,187,.36)'; ctx.lineWidth = .32; ctx.stroke();
     ctx.globalCompositeOperation = 'source-over';
+    if (L.pal.shape === 'dragon') {
+      // Arowana identifiers: an upturned lower jaw, paired barbels and long rear fins.
+      const dragonInk = L.kind === 'dragon-silver' ? 'rgba(42,66,67,.62)' : 'rgba(55,40,29,.68)';
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(29.6, -1.2); ctx.quadraticCurveTo(32.6, -2.4, 34.2, -1.7); ctx.quadraticCurveTo(32.8, -.15, 30.1, .9);
+      ctx.strokeStyle = dragonInk; ctx.lineWidth = .62; ctx.stroke();
+      for (const s of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(32.4, s * 1.15); ctx.quadraticCurveTo(35.4, s * 2.1, 38.1, s * 3.65); ctx.quadraticCurveTo(39.1, s * 4.25, 39.8, s * 3.55);
+        ctx.strokeStyle = L.kind === 'dragon-gold' ? 'rgba(86,55,22,.78)' : dragonInk; ctx.lineWidth = .48; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-20.5, s * 7.2); ctx.quadraticCurveTo(-13, s * 11.3, -3, s * 8.2); ctx.quadraticCurveTo(-8, s * 6.7, -20.5, s * 5.8); ctx.closePath();
+        ctx.fillStyle = `rgba(${L.kind === 'dragon-silver' ? '177,211,211' : L.kind === 'dragon-gold' ? '205,157,64' : '166,57,43'},.34)`; ctx.fill();
+        ctx.strokeStyle = dragonInk; ctx.lineWidth = .24; ctx.stroke();
+      }
+    }
     for (const s of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(32.5, s * 1.9); ctx.quadraticCurveTo(33.8, s * 2.4, 34.5, s * 3.1);
-      ctx.strokeStyle = dark ? 'rgba(135,153,137,.45)' : 'rgba(210,189,148,.65)'; ctx.lineWidth = .3; ctx.stroke();
-      const ex = 25.8, ey = s * (halfWidth(ex, L.girth) - 1.25);
-      const ring = ctx.createRadialGradient(ex + .2, ey - .1, .05, ex, ey, 1.28);
-      ring.addColorStop(0, '#182523'); ring.addColorStop(.46, '#101c1a'); ring.addColorStop(.6, L.kind === 'ogon' ? '#cead61' : dark ? '#8b9c7c' : '#b8a36a'); ring.addColorStop(.8, '#6c7457'); ring.addColorStop(1, 'rgba(51,65,50,.12)');
-      ctx.beginPath(); ctx.ellipse(ex, ey, 1.28, .97, s * .2, 0, TAU); ctx.fillStyle = ring; ctx.fill();
-      ctx.beginPath(); ctx.moveTo(ex - 1.25, ey - s * .15); ctx.quadraticCurveTo(ex, ey - s * 1.1, ex + 1.2, ey - s * .1);
-      ctx.strokeStyle = ink + '.32)'; ctx.lineWidth = .25; ctx.stroke();
-      ctx.beginPath(); ctx.arc(ex + .28, ey - .25, .23, 0, TAU); ctx.fillStyle = 'rgba(255,250,226,.85)'; ctx.fill();
+      if (!L.pal.species) {
+        ctx.beginPath(); ctx.moveTo(32.5, s * 1.9); ctx.quadraticCurveTo(33.8, s * 2.4, 34.5, s * 3.1);
+        ctx.strokeStyle = dark ? 'rgba(135,153,137,.45)' : 'rgba(210,189,148,.65)'; ctx.lineWidth = .3; ctx.stroke();
+      }
+      const ex = form.eyeX, er = form.eye, bigEye = L.pal.shape === 'comet';
+      const ey = s * (halfWidth(ex, L.girth, L.pal.shape) - er * (bigEye ? .88 : .48));
+      const ring = ctx.createRadialGradient(ex + .2 * er, ey - .1 * er, .05, ex, ey, er);
+      ring.addColorStop(0, bigEye ? '#101b18' : '#182523'); ring.addColorStop(.46, '#101c1a'); ring.addColorStop(.6, L.kind === 'ogon' ? '#cead61' : dark ? '#8b9c7c' : '#b8a36a'); ring.addColorStop(.8, '#6c7457'); ring.addColorStop(1, 'rgba(51,65,50,.12)');
+      ctx.beginPath(); ctx.ellipse(ex, ey, er, er * (bigEye ? 1 : .82), s * (bigEye ? .08 : .2), 0, TAU); ctx.fillStyle = ring; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(ex - er, ey - s * .15 * er); ctx.quadraticCurveTo(ex, ey - s * er, ex + er, ey - s * .1 * er);
+      ctx.strokeStyle = ink + '.32)'; ctx.lineWidth = small ? .16 : .25; ctx.stroke();
+      ctx.beginPath(); ctx.arc(ex + .24 * er, ey - .22 * er, .19 * er, 0, TAU); ctx.fillStyle = 'rgba(255,250,226,.85)'; ctx.fill();
+      if (bigEye) { ctx.beginPath(); ctx.arc(ex - .3 * er, ey + .3 * er, .1 * er, 0, TAU); ctx.fillStyle = 'rgba(255,250,226,.55)'; ctx.fill(); }
     }
     ctx.restore();
     return c;
   }
   // Pectoral fin, pivot at the left middle; white so it can be tinted per palette.
-  function finSprite(ppu = 4, motoguro = false) {
+  function finSprite(ppu = 4, motoguro = false, style = 'koi') {
     const c = canvas(21 * ppu, 14 * ppu), ctx = c.getContext('2d');
     ctx.scale(ppu, ppu); ctx.translate(1, 7);
-    const path = new Path2D(); path.moveTo(0, -1.4); path.bezierCurveTo(5, -3.9, 13.3, -6.2, 17.9, -3.9); path.bezierCurveTo(19.8, -2.8, 18.3, 1, 15, 3.9); path.bezierCurveTo(11.4, 6.4, 5.2, 3.3, 0, 1.4); path.closePath();
+    const path = new Path2D();
+    if (style === 'round') {
+      path.moveTo(0, -1.5); path.bezierCurveTo(4.5, -4.7, 12.6, -6.5, 18.2, -3.3); path.bezierCurveTo(20.2, -1.8, 19.4, 2.1, 15.4, 4.8); path.bezierCurveTo(10.2, 7.1, 4.4, 3.7, 0, 1.5);
+    } else if (style === 'long') {
+      path.moveTo(0, -1.1); path.bezierCurveTo(5, -2.9, 13.8, -3.7, 20, -1.4); path.bezierCurveTo(19.4, .2, 16.2, 3.3, 11.6, 4.1); path.bezierCurveTo(6.2, 4.2, 2.8, 2.2, 0, 1.1);
+    } else if (style === 'small') {
+      path.moveTo(0, -.9); path.bezierCurveTo(3.4, -2.5, 9.2, -3.2, 14.3, -1.7); path.bezierCurveTo(15.3, -.6, 14.1, 1.5, 10.8, 2.6); path.bezierCurveTo(6.1, 3.1, 2.7, 1.7, 0, .9);
+    } else if (style === 'pointed') {
+      path.moveTo(0, -1.1); path.bezierCurveTo(4.8, -2.6, 13.2, -2.4, 20, -0.4); path.bezierCurveTo(16.4, 1.9, 12.4, 3.2, 7.4, 2.6); path.bezierCurveTo(3.8, 2.1, 1.5, 1.4, 0, 1.1);
+    } else if (style === 'dragon') {
+      path.moveTo(0, -.9); path.bezierCurveTo(5.8, -3.5, 14.9, -4.2, 20.2, -2.2); path.bezierCurveTo(18.1, .7, 14.6, 3.5, 9.3, 4.2); path.bezierCurveTo(4.8, 3.6, 2, 1.5, 0, .9);
+    } else {
+      path.moveTo(0, -1.4); path.bezierCurveTo(5, -3.9, 13.3, -6.2, 17.9, -3.9); path.bezierCurveTo(19.8, -2.8, 18.3, 1, 15, 3.9); path.bezierCurveTo(11.4, 6.4, 5.2, 3.3, 0, 1.4);
+    }
+    path.closePath();
     const g = ctx.createLinearGradient(0, 0, 19, 0); g.addColorStop(0, 'rgba(255,255,255,.83)'); g.addColorStop(.5, 'rgba(255,255,255,.52)'); g.addColorStop(1, 'rgba(255,255,255,.23)');
     ctx.fillStyle = g; ctx.fill(path);
     ctx.save(); ctx.clip(path);
@@ -273,46 +420,65 @@
   }
 
   // ---------- Turtle ----------
-  const TURTLES = [
-    { shell: '#527459', light: '#a2b379', seam: '#344b39', line: '#d5c487', skin: '#708963', stripe: '#e2d6a0', ear: '#c96146', plastron: '#c9b56a' },
-    { shell: '#6d6850', light: '#ada276', seam: '#484935', line: '#d4c79d', skin: '#80866b', stripe: '#ded8b1', ear: null, plastron: '#b39c62' }
-  ];
+  const TURTLES = root.PondCore.TURTLE_SPECIES;
+  // Five vertebral and four pleural shields per side, surrounded by marginal scutes.
+  // Their sutures are narrow seams on one continuous shell, rather than separate raised tiles.
+  const TURTLE_VERTEBRALS = [20.1, 12.4, 4.2, -4.3, -12.6, -20.1];
+  const TURTLE_PLEURALS = [20, 9, -1.3, -11.2, -21];
+  function turtleShellHalfWidth(x, variant) {
+    const T = TURTLES[variant], u = x / 22;
+    if (Math.abs(u) >= 1) return 0;
+    return 17.6 * T.shellWidth * Math.pow(1 - u * u, .48) * (1 - (T.shellRear || 0) * u);
+  }
   function shellSprite(v, ppu) {
     const T = TURTLES[v], W = 50, H = 42, c = canvas(W * ppu, H * ppu), ctx = c.getContext('2d');
     const img = ctx.createImageData(c.width, c.height), d = img.data, n = valueNoise(v * 31 + 5);
     const base = hex(T.shell), light = hex(T.light), seam = hex(T.seam), line = hex(T.line);
-    const centers = [[14.8, 0], [7.4, 0], [0, 0], [-7.8, 0], [-14.6, 0]];
-    for (const [x, y] of [[11.7, 10.2], [4.2, 11], [-4.4, 11.2], [-11.7, 10.4]]) { centers.push([x, y], [x, -y]); }
     for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) {
-      const x = (px + .5) / ppu - W / 2, y = (py + .5) / ppu - H / 2, rx = 22 * (1 + (x < 0 ? .02 : 0)), ry = 17.6 * (1 + (x < 0 ? -x / rx * .07 : 0));
-      const th = Math.atan2(y / ry, x / rx), serr = Math.abs(Math.cos(th)) > .5 && x < 0 ? .35 * Math.abs(Math.sin(th * 12)) : 0;
-      const rr = Math.hypot(x / rx, y / ry), edge = (1 - rr) * Math.min(rx, ry) + serr;
-      if (edge < -.8) continue;
-      const cov = clamp01((edge + .5) * ppu * .6), j = (py * c.width + px) * 4;
-      let d1 = 1e9, d2 = 1e9, ci = 0;
-      for (let k = 0; k < centers.length; k++) { const dx = (x - centers[k][0]) * 1.05, dy = y - centers[k][1], dd = Math.hypot(dx, dy); if (dd < d1) { d2 = d1; d1 = dd; ci = k; } else if (dd < d2) d2 = dd; }
-      const marginal = rr > .85, gap = d2 - d1;
-      let s = marginal ? 1 - smooth(.018, .085, Math.abs(Math.sin(th * 12 + .26))) : 1 - smooth(.16, .62, gap);
-      if (marginal) s = Math.max(s, 1 - smooth(.004, .025, Math.abs(rr - .85)));
-      // Domed scutes catch light at their centres; irregular, fine growth rings sit under the pigment.
-      const ringPhase = (marginal ? (1 - rr) * 76 : d1 * 3.25) + n(x * .24, y * .24) * 1.1;
-      const rings = Math.pow(.5 + .5 * Math.cos(ringPhase), 10), center = marginal ? .4 : smooth(.3, 5.6, gap);
-      const scuteTone = .92 + hash(ci * 21 + v * 31) * .14;
-      let c0 = mix(base[0], light[0], center * .58) * scuteTone, c1 = mix(base[1], light[1], center * .58) * scuteTone, c2 = mix(base[2], light[2], center * .58) * scuteTone;
-      const mot = fbm(n, x * .12, y * .12, 3), grain = n(x * 2.1, y * 2.1);
-      const tone = .94 + mot * .12 + (grain - .5) * .035 - rings * .05;
-      c0 *= tone; c1 *= tone; c2 *= tone;
-      // Warm, restrained markings on the side scutes and individual plates around the rim.
-      const ang = Math.atan2(y - centers[ci][1], x - centers[ci][0]);
-      const mark = !marginal && ci >= 5 ? smooth(.84, .99, Math.sin(ang * 3 + d1 * .4 + ci)) * smooth(1.5, 3.5, d1) * .32 : marginal ? smooth(.4, .9, Math.sin(th * 24 + 1.5)) * .24 : 0;
-      const bevel = !marginal ? smooth(.45, .8, gap) * (1 - smooth(.8, 1.4, gap)) * (y < centers[ci][1] ? .17 : .07) : (1 - smooth(0, .04, Math.abs(rr - .96))) * .25;
-      const warm = mark + bevel + rings * (marginal ? .025 : .045);
-      c0 = mix(c0, line[0], warm); c1 = mix(c1, line[1], warm); c2 = mix(c2, line[2], warm);
-      c0 = mix(c0, seam[0], s * .68); c1 = mix(c1, seam[1], s * .68); c2 = mix(c2, seam[2], s * .68);
-      const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, rr * .96) ** 2)), keel = v === 1 ? smooth(1.2, 0, Math.abs(y)) * .12 + smooth(1.1, 0, Math.abs(Math.abs(y) - 9.5)) * .08 : 0;
-      const lit = (.75 + .25 * Math.pow(nz, .7) - y / ry * .055 - x / rx * .025) * (1 - .18 * smooth(.92, 1.02, rr)) + keel * .5;
-      const gloss = Math.exp(-(((x + 4) / 14) ** 2 + ((y + 4) / 10) ** 2)) * .035;
-      d[j] = Math.min(255, c0 * lit + gloss * 236); d[j + 1] = Math.min(255, c1 * lit + gloss * 240); d[j + 2] = Math.min(255, c2 * lit + gloss * 206); d[j + 3] = cov * 255;
+      const x = (px + .5) / ppu - W / 2, y = (py + .5) / ppu - H / 2, ay = Math.abs(y), u = x / 22;
+      const ry = 17.6 * T.shellWidth * (1 - (T.shellRear || 0) * u), theta = Math.atan2(y / ry, u);
+      const rr = Math.hypot(u, y / ry), scallop = (T.serration || 0) * smooth(.05, -.75, u) * (.5 + .5 * Math.cos(theta * 24));
+      const edge = (1 - rr) * Math.min(22, ry) - scallop;
+      if (edge < -.6) continue;
+      const cov = clamp01((edge + .5) * ppu), j = (py * c.width + px) * 4;
+      const cw = ry * (.285 + .035 * Math.cos(x * .38)), marginal = rr > .865;
+      const central = ay < cw, boundaries = central ? TURTLE_VERTEBRALS : TURTLE_PLEURALS;
+      // The lateral shields are staggered relative to the vertebrals; seams gently angle toward the rim.
+      const qx = x + (central ? (ay / cw) * .55 : (ay - cw) * .22);
+      let index = 0; while (index < boundaries.length - 2 && qx < boundaries[index + 1]) index++;
+      let transverse = Infinity;
+      for (let k = 1; k < boundaries.length - 1; k++) transverse = Math.min(transverse, Math.abs(qx - boundaries[k]));
+      const shieldSeam = Math.min(transverse, Math.abs(ay - cw));
+      const marginalSeam = Math.abs(Math.sin(theta * 12 + .16)) * 2.7;
+      const groove = marginal ? Math.min(marginalSeam, Math.abs(rr - .865) * ry) : shieldSeam;
+      const suture = 1 - smooth(.06, .3, groove), lip = smooth(.28, .46, groove) * (1 - smooth(.46, .72, groove));
+      const cx = (boundaries[index] + boundaries[index + 1]) * .5;
+      const cy = central ? 0 : Math.sign(y) * ry * .59, sx = (boundaries[index] - boundaries[index + 1]) * .5;
+      const scuteR = Math.pow(Math.pow(Math.abs((x - cx) / sx), 2.7) + Math.pow(Math.abs((y - cy) / (central ? cw : ry * .32)), 2.7), 1 / 2.7);
+      const id = central ? index : index + (y > 0 ? 5 : 9), mottling = fbm(n, x * .18, y * .18, 3);
+      const pigment = .12 + .1 * mottling + .025 * hash(id * 17 + v * 31);
+      let c0 = mix(base[0], light[0], pigment), c1 = mix(base[1], light[1], pigment), c2 = mix(base[2], light[2], pigment);
+      // Fine growth lines follow each shield. Slider markings are restrained yellow loops and rays.
+      const growth = Math.pow(.5 + .5 * Math.cos(scuteR * 38 + n(x * .3, y * .3) * .9), 16) * .035;
+      const patternR = scuteR + (n(x * .33, y * .33) - .5) * .06;
+      const loop = T.pattern === 'slider' ? Math.exp(-(((patternR - .68) / .065) ** 2)) * .23 + Math.exp(-(((patternR - .88) / .04) ** 2)) * .11 : 0;
+      const rays = T.pattern === 'slider' ? Math.pow(.5 + .5 * Math.sin(Math.atan2(y - cy, x - cx) * 5 + id), 16) * smooth(.25, .85, scuteR) * .17 : 0;
+      const rimMark = marginal ? smooth(.35, .85, Math.sin(theta * 24 + .3)) * (T.pattern ? .27 : .06) : 0;
+      const warmth = marginal ? rimMark : loop + rays + growth;
+      c0 = mix(c0, line[0], warmth); c1 = mix(c1, line[1], warmth); c2 = mix(c2, line[2], warmth);
+      const dome = Math.sqrt(Math.max(0, 1 - Math.min(1, rr * .96) ** 2));
+      let lit = .79 + .21 * dome - y / ry * .07 - u * .035 - growth;
+      // Raised longitudinal ridges, with a lit upper flank and a shadow on the opposite side.
+      const along = smooth(-20, -15, x) * smooth(19, 14, x);
+      if (T.keels) for (const ridge of [-ry * .49, 0, ry * .49]) {
+        lit += Math.exp(-(((y - ridge + .36) / .38) ** 2)) * .16 * along;
+        lit -= Math.exp(-(((y - ridge - .5) / .42) ** 2)) * .12 * along;
+      }
+      const grain = .96 + .065 * n(x * 1.3, y * 1.3);
+      c0 *= lit * grain; c1 *= lit * grain; c2 *= lit * grain;
+      c0 = mix(c0, seam[0], suture * .75); c1 = mix(c1, seam[1], suture * .75); c2 = mix(c2, seam[2], suture * .75);
+      const highlight = lip * .055 + Math.exp(-(((x + 5) / 15) ** 2 + ((y + 4) / 9) ** 2)) * .025;
+      d[j] = c0 + highlight * 156; d[j + 1] = c1 + highlight * 158; d[j + 2] = c2 + highlight * 133; d[j + 3] = cov * 255;
     }
     ctx.putImageData(img, 0, 0);
     return { canvas: c, ppu, px: .5, py: .5 };
@@ -320,12 +486,12 @@
   function skinPaint(ctx, T, path, len, stripes) {
     ctx.fillStyle = T.skin; ctx.fill(path);
     ctx.save(); ctx.clip(path);
-    for (let k = 0; k < stripes.length; k++) { ctx.beginPath(); ctx.moveTo(-2, stripes[k]); ctx.bezierCurveTo(len * .3, stripes[k] * 1.1, len * .7, stripes[k] * .88, len + 1, stripes[k] * .55); ctx.strokeStyle = T.stripe; ctx.globalAlpha = .48; ctx.lineWidth = k % 2 ? .27 : .4; ctx.stroke(); }
+    for (let k = 0; k < stripes.length; k++) { ctx.beginPath(); ctx.moveTo(-2, stripes[k]); ctx.bezierCurveTo(len * .3, stripes[k] * 1.1, len * .7, stripes[k] * .88, len + 1, stripes[k] * .55); ctx.strokeStyle = T.stripe; ctx.globalAlpha = T.pattern === 'slider' ? .72 : .38; ctx.lineWidth = k % 2 ? .19 : .28; ctx.stroke(); }
     ctx.globalAlpha = 1;
     // Small, irregular skin scales remain subtle at pond size.
     ctx.fillStyle = 'rgba(32,56,36,.11)';
     for (let x = 2; x < len; x += 1.4) for (let y = -4; y <= 4; y += 1.3) { ctx.beginPath(); ctx.ellipse(x + hash(x * 7 + y) * .45, y, .24, .18, 0, 0, TAU); ctx.fill(); }
-    const g = ctx.createLinearGradient(0, -6, 0, 6); g.addColorStop(0, 'rgba(30,47,29,.16)'); g.addColorStop(.35, 'rgba(247,239,201,.14)'); g.addColorStop(1, 'rgba(30,47,29,.24)');
+    const g = ctx.createLinearGradient(0, -6, 0, 6); g.addColorStop(0, 'rgba(20,24,20,.2)'); g.addColorStop(.35, 'rgba(227,222,195,.08)'); g.addColorStop(1, 'rgba(20,24,20,.25)');
     ctx.fillStyle = g; ctx.fillRect(-3, -8, len + 6, 16);
     ctx.restore();
     ctx.strokeStyle = 'rgba(33,53,34,.3)'; ctx.lineWidth = .28; ctx.stroke(path);
@@ -333,40 +499,66 @@
   function turtleSprites(v, ppu = 4) {
     const T = TURTLES[v], parts = { shell: shellSprite(v, ppu) };
     // Head with neck, pivot at the neck root, snout toward +x.
-    let c = canvas(19 * ppu, 12 * ppu), ctx = c.getContext('2d'); ctx.scale(ppu, ppu); ctx.translate(1, 6); ctx.scale(1.12, 1.12);
-    let p = new Path2D(); p.moveTo(0, -2.35); p.bezierCurveTo(3, -2.6, 5.3, -4.1, 9, -4.1); p.bezierCurveTo(12.2, -4.2, 14.9, -2.8, 15.5, -1.25); p.bezierCurveTo(16.1, -.5, 16.1, .5, 15.5, 1.25); p.bezierCurveTo(14.9, 2.8, 12.2, 4.2, 9, 4.1); p.bezierCurveTo(5.3, 4.1, 3, 2.6, 0, 2.35); p.closePath();
-    skinPaint(ctx, T, p, 16, [-3, -1.45, 0, 1.45, 3]);
+    let c = canvas(19 * ppu, 12 * ppu), ctx = c.getContext('2d'); ctx.scale(ppu, ppu); ctx.translate(1, 6); ctx.scale(T.headLength, T.headWidth);
+    let p = new Path2D(); p.moveTo(0, -2); p.bezierCurveTo(3, -2.15, 5.5, -3.6, 9.2, -3.6); p.bezierCurveTo(12, -3.65, 14.3, -2.65, 15.1, -1.15); p.quadraticCurveTo(15.8, 0, 15.1, 1.15); p.bezierCurveTo(14.3, 2.65, 12, 3.65, 9.2, 3.6); p.bezierCurveTo(5.5, 3.6, 3, 2.15, 0, 2); p.closePath();
+    const headStripes = T.pattern === 'slider' ? [-2.7, -1.8, -.85, .85, 1.8, 2.7] : [];
+    skinPaint(ctx, T, p, 16, headStripes);
+    ctx.save(); ctx.clip(p);
     ctx.lineCap = 'round';
     for (const s of [-1, 1]) {
-      if (T.ear) { ctx.beginPath(); ctx.ellipse(7.9, s * 3.1, 2.1, .6, s * .1, 0, TAU); ctx.fillStyle = T.ear; ctx.globalAlpha = .9; ctx.fill(); ctx.globalAlpha = 1; }
-      const ex = 11.8, ey = s * 2.6, eye = ctx.createRadialGradient(ex + .2, ey - .2, .05, ex, ey, 1.05);
-      eye.addColorStop(0, '#233c2c'); eye.addColorStop(.55, '#12291e'); eye.addColorStop(.66, '#c3b36a'); eye.addColorStop(1, '#8c9961');
-      ctx.beginPath(); ctx.ellipse(ex, ey, 1.1, .9, s * .18, 0, TAU); ctx.fillStyle = eye; ctx.fill();
-      ctx.beginPath(); ctx.moveTo(ex - 1.1, ey - s * .08); ctx.quadraticCurveTo(ex, ey - s * 1.15, ex + 1, ey - s * .1); ctx.strokeStyle = '#456045'; ctx.lineWidth = .3; ctx.stroke();
-      ctx.beginPath(); ctx.arc(ex + .25, ey - .25, .23, 0, TAU); ctx.fillStyle = 'rgba(255,253,232,.92)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(15.1, s * .6, .18, 0, TAU); ctx.fillStyle = 'rgba(34,53,32,.5)'; ctx.fill();
-      ctx.beginPath(); ctx.moveTo(15.1, s * 1.5); ctx.quadraticCurveTo(13.8, s * 2.2, 13.3, s * 1.8); ctx.strokeStyle = 'rgba(45,62,36,.34)'; ctx.lineWidth = .24; ctx.stroke();
+      if (T.id === 'yellow-throat') {
+        // The throat is pale; seen from above only the cheek edges and postorbital stripe show it.
+        ctx.beginPath(); ctx.moveTo(0, s * 1.7); ctx.bezierCurveTo(4, s * 2.1, 8, s * 3.3, 11.2, s * 2.65);
+        ctx.strokeStyle = T.stripe; ctx.lineWidth = .8; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(9, s * 3.5); ctx.quadraticCurveTo(13, s * 3.15, 15.3, s * 1.3);
+        ctx.strokeStyle = '#c7c3a0'; ctx.lineWidth = .45; ctx.stroke();
+      } else if (T.id === 'reeves') {
+        ctx.strokeStyle = T.stripe; ctx.lineWidth = .32;
+        for (const offset of [0, .75]) {
+          ctx.beginPath(); ctx.moveTo(0, s * (1.25 + offset)); ctx.bezierCurveTo(3, s * (1.6 + offset), 5, s * (2 + offset), 7.4, s * (2.15 + offset)); ctx.stroke();
+        }
+        for (const [x,y] of [[8,2.6],[9.1,2.8],[7.8,3.1],[10.1,2.5]]) { ctx.beginPath(); ctx.ellipse(x,s*y,.42,.16,-s*.2,0,TAU);ctx.fillStyle=T.stripe;ctx.fill(); }
+      }
+      if (T.ear) {
+        ctx.beginPath();
+        if (T.id === 'yellow-belly') {
+          // A broad upright postorbital bar is diagnostic for the yellow-bellied subspecies.
+          ctx.moveTo(7.7,s*1.1);ctx.bezierCurveTo(8.8,s*1.15,9.6,s*2.1,9.7,s*3.35);ctx.lineTo(7.2,s*3.5);ctx.bezierCurveTo(7.6,s*2.5,7.3,s*1.8,7.7,s*1.1);
+        } else {
+          ctx.moveTo(3.7,s*2.15);ctx.bezierCurveTo(5.4,s*1.9,8.1,s*2.35,10.4,s*2.7);ctx.quadraticCurveTo(8.1,s*3.3,5,s*2.95);ctx.closePath();
+        }
+        ctx.fillStyle = T.ear;ctx.fill();
+      }
+      const ex = 12.15, ey = s * 2.55, eye = ctx.createRadialGradient(ex + .15, ey - .12, .03, ex, ey, .78);
+      eye.addColorStop(0, '#111a16'); eye.addColorStop(.5, '#141b15'); eye.addColorStop(.65, T.id === 'yellow-throat' ? '#afa880' : '#a99d62'); eye.addColorStop(.9, '#5d6350'); eye.addColorStop(1, '#30382b');
+      ctx.beginPath(); ctx.ellipse(ex, ey, .8, .65, s * .15, 0, TAU); ctx.fillStyle = eye; ctx.fill();
+      ctx.beginPath();ctx.moveTo(ex-.65,ey);ctx.quadraticCurveTo(ex,ey-s*.74,ex+.7,ey);ctx.strokeStyle='#282f25';ctx.lineWidth=.18;ctx.stroke();
+      ctx.beginPath(); ctx.arc(ex + .16, ey - .16, .13, 0, TAU); ctx.fillStyle = 'rgba(245,242,221,.82)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(14.95, s * .55, .13, 0, TAU); ctx.fillStyle = 'rgba(25,32,25,.7)'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(15.1, s * 1.25); ctx.quadraticCurveTo(13.8, s * 2.1, 13.3, s * 1.9); ctx.strokeStyle = 'rgba(29,35,28,.5)'; ctx.lineWidth = .2; ctx.stroke();
     }
+    ctx.restore();
     parts.head = { canvas: c, ppu, px: 1 / 19, py: .5 };
     // Legs point along +x from the shoulder pivot; claws at the tip.
     const leg = (len, wide, claws) => {
       const c2 = canvas((len + 3) * ppu, (wide + 5) * ppu), x2 = c2.getContext('2d'); x2.scale(ppu, ppu); x2.translate(1, (wide + 5) / 2);
-      const q = new Path2D(); q.moveTo(0, -2.7); q.bezierCurveTo(len * .3, -3.4, len * .44, -2.1, len * .58, -2.7); q.bezierCurveTo(len * .7, -wide * .55, len * .89, -wide * .58, len + .25, -wide * .31);
+      const q = new Path2D(); q.moveTo(0, -2.1); q.bezierCurveTo(len * .25, -2.5, len * .38, -.15, len * .55, -.65); q.bezierCurveTo(len * .69, -wide * .48, len * .89, -wide * .52, len + .25, -wide * .31);
       // A scalloped webbed paddle instead of a cylindrical leg.
       for (let k = 0; k < claws; k++) { const a = -Math.PI / 2 + k / (claws - 1) * Math.PI, b = a + Math.PI / (claws - 1) * .5; q.quadraticCurveTo(len + .45 + Math.cos(a) * .65, Math.sin(a) * wide * .4, len - .05 + Math.cos(b) * .65, Math.sin(b) * wide * .34); }
-      q.bezierCurveTo(len * .85, wide * .58, len * .7, wide * .55, len * .58, 2.7); q.bezierCurveTo(len * .44, 2.1, len * .3, 3.4, 0, 2.7); q.closePath();
-      skinPaint(x2, T, q, len, [-1.4, 1.4]);
+      q.bezierCurveTo(len * .85, wide * .54, len * .7, wide * .5, len * .58, 2.5); q.bezierCurveTo(len * .4, 2.7, len * .3, .95, 0, 2.1); q.closePath();
+      skinPaint(x2, T, q, len, T.pattern === 'slider' ? [-2,-1,0,1,2] : T.id === 'reeves' ? [-1.1,1.1] : []);
       x2.lineCap = 'round';
       for (let k = 0; k < claws; k++) { const yy = (k - (claws - 1) / 2) * (wide * .68 / claws), tip = len + .55 - Math.abs(yy) * .12;
         x2.beginPath(); x2.moveTo(len * .65, yy * .3); x2.quadraticCurveTo(len * .85, yy * .8, tip, yy); x2.strokeStyle = 'rgba(43,65,38,.22)'; x2.lineWidth = .25; x2.stroke();
-        x2.beginPath(); x2.moveTo(tip - .15, yy); x2.quadraticCurveTo(tip + .45, yy * 1.05, tip + .8, yy * 1.08); x2.strokeStyle = 'rgba(237,225,186,.85)'; x2.lineWidth = .26; x2.stroke(); }
+        x2.beginPath(); x2.moveTo(tip - .15, yy); x2.quadraticCurveTo(tip + .5, yy * 1.05, tip + 1.1, yy * 1.08); x2.strokeStyle = 'rgba(190,185,158,.9)'; x2.lineWidth = .25; x2.stroke(); }
       return { canvas: c2, ppu, px: 1 / (len + 3), py: .5 };
     };
-    parts.front = leg(11, 8.2, 5); parts.back = leg(9, 8.6, 4);
-    c = canvas(9 * ppu, 5 * ppu); ctx = c.getContext('2d'); ctx.scale(ppu, ppu); ctx.translate(.5, 2.5);
-    p = new Path2D(); p.moveTo(0, -1.8); p.quadraticCurveTo(5, -1.2, 8, 0); p.quadraticCurveTo(5, 1.2, 0, 1.8); p.closePath();
-    skinPaint(ctx, T, p, 8, [0]);
-    parts.tail = { canvas: c, ppu, px: .5 / 9, py: .5 };
+    parts.front = leg(T.pattern ? 10.3 : 9.4, 6.3, 5); parts.back = leg(9.3, 7.6, 5);
+    const tail = T.tailLength;
+    c = canvas((tail + 2) * ppu, 5 * ppu); ctx = c.getContext('2d'); ctx.scale(ppu, ppu); ctx.translate(.5, 2.5);
+    p = new Path2D(); p.moveTo(0, -1.35); p.quadraticCurveTo(tail*.6, -.8, tail, 0); p.quadraticCurveTo(tail*.6, .8, 0, 1.35); p.closePath();
+    skinPaint(ctx, T, p, tail, T.pattern ? [-.55,.55] : []);
+    parts.tail = { canvas: c, ppu, px: .5 / (tail + 2), py: .5 };
     return parts;
   }
 
@@ -944,9 +1136,35 @@
     }
     return sprites;
   }
+  function submergedGrassSprite(ppu = 2) {
+    const c = canvas(88 * ppu, 132 * ppu), ctx = c.getContext('2d');
+    ctx.scale(ppu, ppu); ctx.translate(44, 124); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // Layered, brush-like pond grass: rounded blades, broad ribbon leaves and tiny seed heads.
+    for (let i = 0; i < 19; i++) {
+      const x = (i - 9) * 3.9, lean = Math.sin(i * 2.7) * 10 + (i - 9) * 1.8, top = 72 + (i % 5) * 9;
+      ctx.beginPath(); ctx.moveTo(x, 1); ctx.bezierCurveTo(x - lean * .35, -23, x + lean, -54, x + lean * .62, -top);
+      ctx.strokeStyle = i % 5 === 0 ? 'rgba(31,91,66,.88)' : i % 3 === 0 ? 'rgba(70,141,83,.86)' : 'rgba(104,164,93,.8)';
+      ctx.lineWidth = 1.35 + (i % 4) * .45; ctx.stroke();
+      if (i % 3 === 0) {
+        const tx = x + lean * .62, ty = -top + 4;
+        ctx.beginPath(); ctx.moveTo(x, -12); ctx.quadraticCurveTo(x + lean * .2, -30, tx, ty); ctx.quadraticCurveTo(x + lean * .4, -29, x, -12); ctx.fillStyle = 'rgba(83,153,91,.42)'; ctx.fill();
+      }
+      if (i % 6 === 2) {
+        ctx.fillStyle = 'rgba(175,177,101,.72)';
+        for (let k = 0; k < 4; k++) ctx.beginPath(), ctx.arc(x + lean * .55 + Math.sin(k * 2) * 2, -top - k * 3, 1.15, 0, TAU), ctx.fill();
+      }
+    }
+    ctx.fillStyle = 'rgba(30,73,54,.52)'; ctx.beginPath(); ctx.ellipse(0, 3, 31, 6, 0, 0, TAU); ctx.fill();
+    return { canvas: c, ppu, px: .5, py: 1 };
+  }
   function miscSprites(previewOnly = false) {
-    if (previewOnly) return { fin: finSprite(4, false), finMoto: finSprite(4, true) };
-    const s = { fin: finSprite(4, false), finMoto: finSprite(4, true), pellet: pelletSprite(), dot: dotSprite(), flake: flakeSprite(), streak: streakSprite(), ring: ringSprite(), petal: petalSprite() };
+    const fins = {
+      fin: finSprite(4, false, 'koi'), finMoto: finSprite(4, true, 'koi'),
+      finRound: finSprite(4, false, 'round'), finLong: finSprite(4, false, 'long'),
+      finSmall: finSprite(4, false, 'small'), finPointed: finSprite(4, false, 'pointed'), finDragon: finSprite(4, false, 'dragon')
+    };
+    if (previewOnly) return fins;
+    const s = { ...fins, pellet: pelletSprite(), dot: dotSprite(), flake: flakeSprite(), streak: streakSprite(), ring: ringSprite(), petal: petalSprite(), submergedGrass: submergedGrassSprite() };
     Object.assign(s, { lotusLeaf: lotusLeafSprite(), lotusYellowLeaf: lotusLeafSprite('yellow'), lotusDryLeaf: lotusLeafSprite('dry'), lotusFlower: lotusFlowerSprite(), lotusBud: lotusFlowerSprite(true), lotusPod: lotusPodSprite(), lotusDryPod: lotusPodSprite(true), lotusStem: lotusStemSprite(), lantern: lanternSprite(), leafWater: leafWaterSprite() });
     for (let v = 0; v < TURTLES.length; v++) { const t = turtleSprites(v); for (const k in t) s[`turtle${v}_${k}`] = t[k]; }
     for (let b = 0; b < BUTTERFLIES.length; b++) { const t = butterflySprites(b); s[`bf${b}_wing`] = t.wing; s[`bf${b}_body`] = t.body; }
@@ -955,5 +1173,5 @@
     for (let v = 0; v < FROGS.length; v++) { const t = frogSprites(v); for (const k in t) s[`frog${v}_${k}`] = t[k]; }
     return s;
   }
-  root.PondArt = { fishSprite, fishLayers, halfWidth, girthOf, miscSprites, originalLotusSprites, driftingSprites, valueNoise, TURTLE_COUNT: TURTLES.length, BUTTERFLY_COUNT: BUTTERFLIES.length, DRAGONFLY_COUNT: DRAGONFLIES.length, CRAB_COUNT: CRABS.length, FROG_COUNT: FROGS.length };
+  root.PondArt = { fishSprite, fishLayers, halfWidth, girthOf, turtleShellHalfWidth, turtleSprites, miscSprites, originalLotusSprites, driftingSprites, valueNoise, TURTLE_COUNT: TURTLES.length, BUTTERFLY_COUNT: BUTTERFLIES.length, DRAGONFLY_COUNT: DRAGONFLIES.length, CRAB_COUNT: CRABS.length, FROG_COUNT: FROGS.length };
 })(window);

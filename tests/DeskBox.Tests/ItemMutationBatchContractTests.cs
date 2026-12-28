@@ -319,23 +319,25 @@ public sealed class ItemMutationBatchContractTests
             StringComparison.Ordinal);
 
         int addedTimes = hydration.IndexOf(
-            "ApplyPersistedAddedTimes(items);",
+            "ApplyPersistedAddedTimes(items,",
             guard,
             StringComparison.Ordinal);
         int sync = hydration.IndexOf(
-            "SyncFolderItems(items);",
+            "SyncFolderItems(items,",
             guard,
             StringComparison.Ordinal);
+        Assert.True(sync > addedTimes && addedTimes > guard,
+            "added-time reconciliation and item replacement must follow the commit guard");
         int sort = hydration.IndexOf(
             "SortItems();",
             sync,
             StringComparison.Ordinal);
+        Assert.True(sort > sync, "sorting must follow item replacement");
         int hydrate = hydration.IndexOf(
             "StartItemHydration();",
             sort,
             StringComparison.Ordinal);
-        Assert.True(addedTimes > guard && sync > addedTimes && sort > sync && hydrate > sort,
-            "the Items mutation sequence must run only after the commit guard");
+        Assert.True(hydrate > sort, "icon hydration must follow sorting");
 
         string betweenGuardAndSync = hydration[guard..sync];
         // Strip comment lines first - the guard's own comment explains the

@@ -262,7 +262,9 @@ public sealed partial class AppUpdateService : IAppUpdateService
             progress?.Report(new AppUpdateDownloadProgress(partialBytes, manifest.Size > 0 ? manifest.Size : null));
         }
 
-        foreach (Uri sourceUri in new[] { downloadUri, mirrorUri })
+        var sources = new Queue<Uri>(new[] { downloadUri, mirrorUri }.Distinct());
+        bool retryScheduled = false;
+        while (sources.TryDequeue(out Uri? sourceUri))
         {
             try
             {
@@ -290,6 +292,7 @@ public sealed partial class AppUpdateService : IAppUpdateService
                         if (!string.Equals(rangedHash, NormalizeSha256(manifest.Sha256), StringComparison.OrdinalIgnoreCase))
                         {
                             TryDelete(tempPath);
+                            partialBytes = 0;
                             lastFailure = AppUpdateDownloadResult.Failed(AppUpdateDownloadFailureKind.HashMismatch);
                             continue;
                         }
@@ -362,6 +365,11 @@ public sealed partial class AppUpdateService : IAppUpdateService
                     await fileStream.FlushAsync(cancellationToken);
                 }
 
+                if (totalBytes is long expectedBytes && bytesReceived < expectedBytes)
+                {
+                    throw new HttpRequestException(HttpRequestError.ResponseEnded, "Incomplete installer response.");
+                }
+
                 string actualSha256;
                 {
                     await using var completedStream = new FileStream(
@@ -391,10 +399,19 @@ public sealed partial class AppUpdateService : IAppUpdateService
             catch (Exception ex) when (
                 ex is HttpRequestException or
                 System.Net.Http.HttpIOException or
-                TaskCanceledException)
+                OperationCanceledException)
             {
                 // Network failures leave the partial file available for Range.
                 lastFailure = AppUpdateDownloadResult.Failed(AppUpdateDownloadFailureKind.Network, ex.Message);
+                if (!retryScheduled && ex is (OperationCanceledException or
+                    HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or
+                        HttpRequestError.NameResolutionError or HttpRequestError.ResponseEnded } or
+                    HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }))
+                {
+                    // Prefer the configured fallback. Retry this route once if that also fails.
+                    retryScheduled = true;
+                    sources.Enqueue(sourceUri);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

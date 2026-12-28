@@ -363,6 +363,7 @@ public sealed class FeatureWidgetsSettingsCoordinator : IFeatureWidgetsSettings
             return false;
         }
 
+        changed |= WeatherSettingsPolicy.RememberCity(weather, new(cityName, latitude, longitude));
         if (changed)
         {
             _settings.SaveDebounced();

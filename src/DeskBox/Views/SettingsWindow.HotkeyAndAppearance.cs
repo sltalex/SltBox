@@ -22,6 +22,40 @@ namespace DeskBox.Views;
 
 public sealed partial class SettingsWindow
 {
+    private void WeatherSavedCitiesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var weather = _settingsService.Settings.Weather;
+        var menu = new MenuFlyout();
+        foreach (SavedWeatherCity city in weather.WeatherSavedCities)
+        {
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = city.Name,
+                IsChecked = !weather.WeatherAutoLocation &&
+                    city.Latitude == weather.WeatherLatitude && city.Longitude == weather.WeatherLongitude
+            };
+            item.Click += (_, _) => _weatherSettingsViewModel.SelectCity(new WeatherCitySearchResult
+            {
+                Name = city.Name,
+                DisplayName = city.Name,
+                Latitude = city.Latitude,
+                Longitude = city.Longitude
+            });
+            menu.Items.Add(item);
+        }
+
+        if (menu.Items.Count == 0)
+        {
+            menu.Items.Add(new MenuFlyoutItem
+            {
+                Text = _localizationService.T("Weather.SavedCities.Empty"),
+                IsEnabled = false
+            });
+        }
+
+        menu.ShowAt((FrameworkElement)sender);
+    }
+
     private void WeatherCitySearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         // Suppress search when a city is being selected (SuggestionChosen → TextChanged → QuerySubmitted chain)

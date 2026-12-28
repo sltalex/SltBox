@@ -14,6 +14,7 @@ import { startWaterReminder } from './waterReminder';
 import { onRuntime } from './runtimeBridge';
 import { runtimePaused } from './runtimePolicy';
 import { createDesktopNotices } from './desktopNotices';
+import { startSketchNotices } from './sketchNotices';
 import { TeaserWandController } from './teaserWandController';
 import type { TeaserWandMenuCommand } from './teaserWandTypes';
 import { startDesktopCompanion } from './desktopCompanion';
@@ -294,7 +295,8 @@ async function boot() {
   if (params.get("demo") === "1") runDemo();
   if (!isTauri) (window as unknown as { __pet: SevenPawsPet }).__pet = scene;
   scene.refreshHitRegions();
-  if (isTauri && await invoke<boolean>("is_deskbox_managed").catch(() => false))
+  if (isTauri && await invoke<boolean>("is_deskbox_managed").catch(() => false)) {
+    startSketchNotices(notices);
     startSocialPresentation(scene, notices, fishFeeding.suppressFishNotice, state => {
       if (state?.wand?.round?.mode === 'party' || state?.sessions?.some(session => session.kind === 'visit' && session.status === 'active')) {
         teaserWand?.stop('switch_mode');
@@ -307,6 +309,7 @@ async function boot() {
       if (active) fishFeeding.cancel();
       updateDeskScene(teaserWand?.isActive() === true);
     });
+  }
 }
 
 void boot();

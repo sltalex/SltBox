@@ -213,7 +213,12 @@ internal sealed partial class MoYuCoordinator : IDisposable
                 }
                 sending = _envelope["sending"]?.DeepClone().AsObject();
             }
-            JsonObject? body = sending is null ? null : new JsonObject { ["operation_id"] = sending["id"]!.DeepClone(), ["state"] = sending["state"]!.DeepClone() };
+            JsonObject? body = sending is null ? null : new JsonObject
+            {
+                ["operation_id"] = sending["id"]!.DeepClone(),
+                ["pond_format"] = 2,
+                ["state"] = sending["state"]!.DeepClone()
+            };
             using var response = await _api.SendAsync(sending is null ? HttpMethod.Get : HttpMethod.Put, "../moyu/state.php",
                 body is null ? null : Encoding.UTF8.GetBytes(body.ToJsonString()), null, token);
             if (sending is not null && (int)response.StatusCode is 409 or 413 or 422)

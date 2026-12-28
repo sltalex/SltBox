@@ -63,7 +63,7 @@ if(window.__boxHosted){
       if(!rejected&&message.source===source&&pending)sendSave(pending);
     }
     if(message.type==='visibility'){window.__boxAudioAllowed=!!message.audio;window.pondControl.pause(!!message.paused);}
-    if(message.type==='panel'&&['fish','weather','settings'].includes(message.panel))openPanel(message.panel);
+    if(message.type==='panel'&&['fish','turtles','weather','settings'].includes(message.panel))openPanel(message.panel);
   };
   addEventListener('pond-ready',()=>{ready=true;for(const message of pendingMessages.values())window.__boxReceive(message);pendingMessages.clear();post({type:'ready'});});
   const app=document.createElement('script');

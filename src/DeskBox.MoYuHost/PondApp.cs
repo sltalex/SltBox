@@ -270,7 +270,7 @@ namespace BichiPond
             if (!locked && json.StartsWith(PanelRequest, StringComparison.Ordinal))
             {
                 string name = json.Substring(PanelRequest.Length);
-                if (name is "fish" or "weather" or "settings") MainThread(() => ShowPanel(name));
+                if (name is "fish" or "turtles" or "weather" or "settings") MainThread(() => ShowPanel(name));
             }
         }
 

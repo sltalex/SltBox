@@ -39,7 +39,7 @@ public sealed class SettingsSliceOwnershipContractTests
     [Fact]
     public void EveryFacadeProperty_MapsToExactlyOneSliceProperty()
     {
-        Assert.Equal(258, FacadeProperties.Length);
+        Assert.Equal(259, FacadeProperties.Length);
 
         foreach (PropertyInfo facade in FacadeProperties)
         {
@@ -164,6 +164,11 @@ public sealed class SettingsSliceOwnershipContractTests
 
     private static object? NonDefaultValue(Type type)
     {
+        if (type == typeof(IReadOnlyList<SavedWeatherCity>))
+        {
+            return new[] { new SavedWeatherCity("杭州", 30.2741, 120.1551) };
+        }
+
         if (Nullable.GetUnderlyingType(type) is { IsEnum: true } enumType)
             return Enum.GetValues(enumType).Cast<object>().First();
         if (type == typeof(string))

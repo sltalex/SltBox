@@ -13,7 +13,7 @@ test('四季花树前景提取保留花、叶、枝，水面空隙透明且不�
   const canvases=[];
   const document={createElement(){
     const calls=[],ctx={drawImage(...args){calls.push(['drawImage',...args]);},getImageData(){return {data:new Uint8ClampedArray(colors.flatMap(c=>[...c,255]))};},putImageData(p){this.pixels=p.data;},
-      beginPath(){},lineTo(){},moveTo(){},closePath(){},fillRect(){},fill(){},ellipse(){},clip(){calls.push(['clip']);},save(){},restore(){}};
+      beginPath(){},lineTo(){},moveTo(){},closePath(){},fillRect(){},fill(){},stroke(){},ellipse(){},clip(){calls.push(['clip']);},save(){},restore(){}};
     const canvas={width:1,height:1,calls,getContext(){return ctx;}};canvases.push(canvas);return canvas;
   }};
   const context={window:{PondCore:core,PondArt:{halfWidth(){},girthOf(){}}},document};
@@ -38,7 +38,7 @@ test('四季花树前景提取保留花、叶、枝，水面空隙透明且不�
 
 test('底图像素回读被宿主拒绝时保留岸线遮罩，不中断换季',()=>{
   let warnings=0;
-  const ctx={drawImage(){},getImageData(){throw new Error('SecurityError');},beginPath(){},lineTo(){},moveTo(){},closePath(){},fillRect(){},fill(){},ellipse(){}};
+  const ctx={drawImage(){},getImageData(){throw new Error('SecurityError');},beginPath(){},lineTo(){},moveTo(){},closePath(){},fillRect(){},fill(){},stroke(){},ellipse(){}};
   const context={window:{PondCore:core,PondArt:{}},console:{warn(){warnings++;}},document:{createElement(){return {width:1,height:1,getContext(){return ctx;}};}}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../scene.js'),'utf8'),context);
   for(const season of ['spring','summer','autumn','winter']){
@@ -50,9 +50,10 @@ test('底图像素回读被宿主拒绝时保留岸线遮罩，不中断换季',
 
 for(const season of ['spring','summer','autumn','winter'])test(`${season}：水层只使用共用岸线和石头多边形，不叠加石头椭圆`,()=>{
   for(const [w,h] of [[2560,1440],[7680,4320]]){
-    const fills=[],ellipses=[];let points=[];
+    const fills=[],ellipses=[],strokes=[];let points=[];
     const ctx={beginPath(){points=[];},moveTo(x,y){points.push([x,y]);},lineTo(x,y){points.push([x,y]);},closePath(){},fillRect(){},
-      fill(){fills.push({op:this.globalCompositeOperation,points:points.map(p=>[...p])});},ellipse(...args){ellipses.push(args);}};
+      fill(){fills.push({op:this.globalCompositeOperation,points:points.map(p=>[...p])});},
+      stroke(){strokes.push({op:this.globalCompositeOperation,width:this.lineWidth,points:points.map(p=>[...p])});},ellipse(...args){ellipses.push(args);}};
     const context={window:{PondCore:core,PondArt:{}},document:{createElement(){return {width:1,height:1,getContext(){return ctx;}};}}};
     vm.runInNewContext(fs.readFileSync(require.resolve('../scene.js'),'utf8'),context);
     const mask=context.window.PondScene.floatMask(w,h,season),map=core.POND_MAPS[season];
@@ -64,7 +65,12 @@ for(const season of ['spring','summer','autumn','winter'])test(`${season}：水�
         assert.ok(Math.abs(y/mask.height-poly[i][1])<1e-12);
       });
     }
-    assert.equal(ellipses.length,season==='spring'?8:0,'石头天气效果的椭圆不能成为新的水域边界');
+    assert.equal(ellipses.length,season==='spring'?5:0,'石头天气效果的椭圆不能成为新的水域边界');
+    // A higher waterline: one destination-out stroke along the same shoreline grows the water outward.
+    assert.equal(strokes.length,1,'水位抬高只沿水线外扩一次');
+    assert.equal(strokes[0].op,'destination-out');
+    assert.ok(Math.abs(strokes[0].width-32*mask.width/map.width)<1e-9,'外扩宽度按设计尺度换算');
+    assert.equal(strokes[0].points.length,map.water.length,'外扩沿用同一条水线');
   }
 });
 

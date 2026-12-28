@@ -49,4 +49,27 @@ try {
     throw new RuntimeException('Device settings cannot be uploaded.');
 } catch (ApiError $e) { check_moyu($e->httpStatus === 422, 'Device setting was rejected.'); }
 check_moyu(moyu_read($db, 'alice')['version'] === 2, 'Rejected saves do not advance the snapshot.');
+
+$expanded = json_decode(json_encode($first, JSON_THROW_ON_ERROR), false, 16, JSON_THROW_ON_ERROR);
+$expanded->pond->fish[0]->palette = 15;
+$expanded->pond->settings->turtleNames = true;
+$expanded->pond->settings->followDate = false;
+$expanded->pond->settings->turtleCollection = [(object)['id' => 'turtle-1', 'variant' => 3, 'name' => '小荷', 'size' => 1.2]];
+$upgraded = ['operation_id' => str_repeat('4', 32), 'pond_format' => 2, 'state' => $expanded];
+check_moyu(moyu_write($db, 'alice', $upgraded)['version'] === 3, 'The expanded collection saves.');
+check_moyu(moyu_write($db, 'alice', $op1)['version'] === 3, 'An already acknowledged legacy operation can still be replayed.');
+try {
+    moyu_write($db, 'alice', ['operation_id' => str_repeat('5', 32), 'state' => $first]);
+    throw new RuntimeException('An older client cannot erase an upgraded collection.');
+} catch (ApiError $e) { check_moyu($e->httpStatus === 409 && $e->apiCode === 'pond_upgrade_required', 'Legacy save was refused.'); }
+$complete = moyu_read($db, 'alice');
+check_moyu($complete['version'] === 3 && $complete['state']->pond->fish[0]->palette === 15
+    && $complete['state']->pond->settings->turtleCollection[0]->name === '小荷', 'The expanded collection survives the legacy save.');
+$expanded->pond->settings->turtleCollection[] = $expanded->pond->settings->turtleCollection[0];
+try {
+    moyu_write($db, 'alice', ['operation_id' => str_repeat('6', 32), 'pond_format' => 2, 'state' => $expanded]);
+    throw new RuntimeException('Duplicate turtle IDs must be rejected.');
+} catch (ApiError $e) { check_moyu($e->httpStatus === 422, 'Duplicate turtles were refused.'); }
+check_moyu(moyu_write($db, 'alice', ['operation_id' => str_repeat('7', 32), 'pond_format' => 2, 'state' => $first])['version'] === 4,
+    'An updated client can intentionally restore a legacy backup.');
 echo "moyu_service_test: OK\n";

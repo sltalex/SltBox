@@ -136,6 +136,7 @@ public partial class App : Application
     private FileMetaService? _fileMetaService;
     private SearchHotkeyService? _searchHotkeyService;
     private SearchPopupWindow? _searchPopupWindow;
+    private readonly SearchResumeQuery _searchResumeQuery = new();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _visibleIdleMemoryMaintenanceTimer;
     private int _visibleIdleMemoryMaintenanceRunning;
     private readonly VisibleIdleMemoryTracker _visibleIdleMemoryTracker = new(
@@ -1571,7 +1572,16 @@ public partial class App : Application
                     UiDispatcherQueue,
                     OnLifecycleRecoveryRequested,
                     FlushSettingsForEndSession,
-                    locked => Services.GetService<MoYuCoordinator>()?.SetLocked(locked));
+                    locked =>
+                    {
+                        if (locked)
+                        {
+                            _searchResumeQuery.Clear();
+                            _searchPopupWindow?.HideForSessionLock();
+                        }
+
+                        Services.GetService<MoYuCoordinator>()?.SetLocked(locked);
+                    });
             }
         }
         catch (Exception ex)
@@ -5469,7 +5479,7 @@ public partial class App : Application
             LocalizationService,
             _searchHistoryService,
             _fileMetaService);
-        var popup = new SearchPopupWindow(viewModel, SettingsService, LocalizationService);
+        var popup = new SearchPopupWindow(viewModel, SettingsService, LocalizationService, _searchResumeQuery);
         _searchPopupWindow = popup;
         popup.ActionRequested += OnSearchActionRequested;
         popup.ContentRequested += OnSearchContentRequested;

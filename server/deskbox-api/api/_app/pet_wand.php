@@ -6,6 +6,8 @@ const PET_WAND_BEAT_MS = 6000;
 const PET_WAND_PARTY_SECONDS = 300;
 const PET_WAND_PARTY_COUNTDOWN_SECONDS = 60;
 const PET_WAND_PRACTICE_SECONDS = 60;
+const PET_WAND_PRACTICE_MIN_ATTEMPTS = 8;
+const PET_WAND_FREE_MAX_CATCHES = 1;
 const PET_WAND_DAILY_POINTS = 3;
 const PET_WAND_FINISH_GRACE = 20;
 const PET_WAND_STATS = ['reach','timing','focus','tracking'];
@@ -39,8 +41,13 @@ function pet_wand_free_available(PDO $db): bool {
 
 function pet_wand_day(int $seconds): string { return gmdate('Y-m-d',$seconds+28800); }
 
+function pet_wand_month(int $seconds): DateTimeImmutable {
+    return (new DateTimeImmutable('@'.$seconds))->setTimezone(new DateTimeZone('Asia/Shanghai'))
+        ->modify('first day of this month')->setTime(0,0);
+}
+
 function pet_wand_settle_practice(PDO $db, string $id, int $now): void {
-    $rows=pets_query($db,"SELECT r.id,r.ends_at,s.attempts,s.catches FROM pet_wand_rounds r JOIN pet_wand_scores s ON s.round_id=r.id
+    $rows=pets_query($db,"SELECT r.id,r.mode,r.ends_at,s.attempts,s.catches FROM pet_wand_rounds r JOIN pet_wand_scores s ON s.round_id=r.id
         WHERE s.user_id=? AND s.settled=0 AND ((r.mode='practice' AND r.ends_at<=?) OR (r.mode='free' AND r.ends_at<?))
         ORDER BY r.ends_at,r.id",[$id,$now,$now-PET_WAND_FINISH_GRACE])->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as $row) {
@@ -50,7 +57,9 @@ function pet_wand_settle_practice(PDO $db, string $id, int $now): void {
 }
 
 function pet_wand_award_practice(PDO $db, string $id, array $round): void {
-    if ((int)$round['attempts']<8 || (int)$round['catches']<3) return;
+    $catches=(int)$round['catches'];
+    if ((int)$round['attempts']<PET_WAND_PRACTICE_MIN_ATTEMPTS
+        || ($round['mode']==='free' ? $catches>PET_WAND_FREE_MAX_CATCHES : $catches<3)) return;
     $training=pet_wand_training($db,$id);
     $day=pet_wand_day((int)$round['ends_at']);
     $daily=$training['reward_day']===$day?(int)$training['rewarded_today']:0;
@@ -146,13 +155,63 @@ function pet_wand_history(PDO $db, string $id, string $before, int $now): array 
     $page=array_slice($rows,0,PET_WAND_HISTORY_PAGE);
     $last=end($page);
     $next=count($rows)>PET_WAND_HISTORY_PAGE?$last['starts_at'].':'.$last['id']:null;
+    $firstPlaces=pet_wand_history_first_places($db,$page,$now);
     foreach ($page as &$round) {
         $round['starts_at']=(int)$round['starts_at'];
         $round['ends_at']=(int)$round['ends_at'];
         $round['rankings']=pet_wand_rankings($db,$round['id']);
+        foreach ($round['rankings'] as &$score) {
+            $totals=$firstPlaces[$round['id']][$score['user_id']]??null;
+            $score['first_place_number']=(int)($totals['total']??0);
+            $score['monthly_first_places']=(int)($totals['monthly']??0);
+        }
+        unset($score);
     }
     unset($round);
     return ['rounds'=>$page,'next_before'=>$next];
+}
+
+function pet_wand_history_first_places(PDO $db, array $rounds, int $now): array {
+    if (!$rounds) return [];
+    $roundIds=array_column($rounds,'id');
+    $slots=implode(',',array_fill(0,count($roundIds),'?'));
+    $monthCases=str_repeat(' WHEN ? THEN CAST(? AS SIGNED)',count($rounds));
+    $monthArgs=[];
+    foreach ($rounds as $round) {
+        $monthArgs[]=$round['id'];
+        $monthArgs[]=pet_wand_month((int)$round['starts_at'])->getTimestamp();
+    }
+    $rows=pets_query($db,"SELECT shown.id, current_score.user_id, COUNT(*) AS total,
+        SUM(CASE WHEN earlier.starts_at >= (CASE shown.id $monthCases END) THEN 1 ELSE 0 END) AS monthly
+        FROM pet_wand_rounds shown
+        JOIN pet_wand_scores current_score ON current_score.round_id=shown.id
+        JOIN pet_wand_scores earlier_score ON earlier_score.user_id=current_score.user_id
+        JOIN pet_wand_rounds earlier ON earlier.id=earlier_score.round_id
+        WHERE shown.id IN ($slots) AND earlier.mode='party' AND earlier.ends_at<=?
+          AND (earlier.starts_at<shown.starts_at OR (earlier.starts_at=shown.starts_at AND earlier.id<=shown.id))
+          AND NOT EXISTS (SELECT 1 FROM pet_wand_scores rival
+                          WHERE rival.round_id=earlier.id AND rival.catches>earlier_score.catches)
+        GROUP BY shown.id,current_score.user_id",[...$monthArgs,...$roundIds,$now]);
+    $firstPlaces=[];
+    foreach ($rows as $row) $firstPlaces[$row['id']][$row['user_id']]=$row;
+    return $firstPlaces;
+}
+
+function pet_wand_podium(PDO $db, int $now): array {
+    $month=pet_wand_month($now);
+    $rows=pets_query($db,"SELECT s.user_id, COUNT(*) AS wins
+        FROM pet_wand_rounds r JOIN pet_wand_scores s ON s.round_id=r.id
+        WHERE r.mode='party' AND r.starts_at>=? AND r.starts_at<? AND r.ends_at<=?
+          AND NOT EXISTS (SELECT 1 FROM pet_wand_scores rival
+                          WHERE rival.round_id=r.id AND rival.catches>s.catches)
+        GROUP BY s.user_id ORDER BY wins DESC,MIN(r.starts_at),s.user_id LIMIT 3",
+        [$month->getTimestamp(),$month->modify('+1 month')->getTimestamp(),$now])->fetchAll(PDO::FETCH_ASSOC);
+    $leaders=[];
+    foreach ($rows as $index=>$row) {
+        $profile=pets_query($db,'SELECT user_id,name,outfit_json,revision FROM pet_profiles WHERE user_id=?',[$row['user_id']])->fetch(PDO::FETCH_ASSOC);
+        if ($profile) $leaders[]=pets_public($profile,true)+['rank'=>$index+1,'wins'=>(int)$row['wins']];
+    }
+    return ['month'=>$month->format('Y-m'),'leaders'=>$leaders];
 }
 
 function pet_wand_practice(PDO $db, string $id): ?array {
@@ -213,6 +272,7 @@ function pet_wand_snapshot(PDO $db, string $id, ?array $party, int $nowMs): arra
             'point'=>(int)$practice['settled']===2,'cancelled'=>(int)$practice['settled']===3];
     }
     return ['server_ms'=>$nowMs,'owned'=>pet_quantity($db,$id,'teaser_wand')>0,'next_party_at'=>$next,'round'=>$round,'free_practice'=>pet_wand_free_available($db),
+        'free_practice_goal'=>['min_attempts'=>PET_WAND_PRACTICE_MIN_ATTEMPTS,'max_catches'=>PET_WAND_FREE_MAX_CATCHES],
         'training'=>['points'=>(int)$training['points'],'reach'=>(int)$training['reach'],'timing'=>(int)$training['timing'],
             'focus'=>(int)($training['focus']??0),'tracking'=>(int)($training['tracking']??0),
             'daily_points'=>$training['reward_day']===pet_wand_day($now)?(int)$training['rewarded_today']:0,'daily_limit'=>PET_WAND_DAILY_POINTS],
@@ -313,6 +373,7 @@ function pet_wand_request(PDO $db, string $id, array $body, int $nowMs): array {
     if (!pet_wand_available($db)) pets_error('逗猫棒赛事尚未开放。',409);
     $now=intdiv($nowMs,1000);
     $action=$body['action']??null;
+    if ($action==='podium') return pet_wand_podium($db,$now);
     if ($action==='history') {
         $before=$body['before']??'';
         if (!is_string($before) || ($before!=='' && !preg_match('/\A[0-9]{1,12}:[a-f0-9]{32}\z/',$before)))

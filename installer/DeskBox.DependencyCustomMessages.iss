@@ -2,6 +2,19 @@
 ; Included by the architecture-specific dependency scripts. Keep all language
 ; prefixes and message keys in sync.
 
+english.DeskBoxUpgradeProcessesStillRunning=Close DeskBox and its desktop widgets, then retry the upgrade.
+chinesesimplified.DeskBoxUpgradeProcessesStillRunning=请关闭 DeskBox 和桌面组件，然后重试升级。
+chinesetraditional.DeskBoxUpgradeProcessesStillRunning=請關閉 DeskBox 和桌面元件，然後重試升級。
+japanese.DeskBoxUpgradeProcessesStillRunning=DeskBox とデスクトップウィジェットを閉じてから、アップグレードを再試行してください。
+german.DeskBoxUpgradeProcessesStillRunning=Schließen Sie DeskBox und seine Desktop-Widgets und wiederholen Sie das Upgrade.
+brazilianportuguese.DeskBoxUpgradeProcessesStillRunning=Feche o DeskBox e seus widgets da área de trabalho e tente atualizar novamente.
+hindi.DeskBoxUpgradeProcessesStillRunning=DeskBox और उसके डेस्कटॉप विजेट बंद करें, फिर अपग्रेड का दोबारा प्रयास करें।
+spanish.DeskBoxUpgradeProcessesStillRunning=Cierra DeskBox y sus widgets de escritorio e intenta actualizar de nuevo.
+french.DeskBoxUpgradeProcessesStillRunning=Fermez DeskBox et ses widgets de bureau, puis réessayez la mise à niveau.
+arabic.DeskBoxUpgradeProcessesStillRunning=أغلق DeskBox وعناصر واجهة سطح المكتب، ثم أعد محاولة الترقية.
+bengali.DeskBoxUpgradeProcessesStillRunning=DeskBox এবং এর ডেস্কটপ উইজেটগুলো বন্ধ করে আবার আপগ্রেডের চেষ্টা করুন।
+russian.DeskBoxUpgradeProcessesStillRunning=Закройте DeskBox и его виджеты рабочего стола, затем повторите обновление.
+
 chinesesimplified.DependencyDownloadCancelled=下载已取消。
 chinesesimplified.DependencyDownloadFailedSummary=DeskBox 依赖项下载失败。
 chinesesimplified.DependencyInstallFailedSummary=DeskBox 依赖项安装失败。
