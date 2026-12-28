@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026122801",
+  "version": "2026122802",
   "releaseDate": "2026-12-28",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026122801/SltBox_Setup_2026122801_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026122801_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026122802/SltBox_Setup_2026122802_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026122802_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "e2d38f87b4c718f9c7911d01d42b384027213b5e23842dc42fd2752421039fec",
-  "size": 202018001,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026122801",
+  "sha256": "4d488e8e7be5adba6da893ccad27470058f0c0c6d7ec8ab6ffa665ae9446a489",
+  "size": 172535332,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026122802",
   "summary": {
-    "zh-CN": "喵咪新增「你比划我猜」和月度领奖台，更新 MoYu 锦鲤池塘，改善搜索、桌面格子和安装升级。",
-    "en-US": "Adds the daily cat drawing relay and monthly podium, updates the MoYu koi pond, and improves search, widgets, and upgrades."
+    "zh-CN": "每日画画接力新增简短提示、画板工具和结果回顾；精简猫咪右键菜单并固定种树晴夜特效。",
+    "en-US": "Adds relay clues, drawing tools and result review; simplifies the cat menu and stabilizes clear-night tree effects."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026122801 更新说明\n\n## 喵咪\n\n- 桌面猫咪右键菜单新增「你比划我猜」。每天北京时间 11:00 出题，点击猫咪头顶的气泡也能参加。\n- 每题由五只猫咪接力画画，第六只猫咪看最后一张画猜词。每棒只能由一个账号领取，倒计时结束会自动提交已同步的画稿或答案，交稿后才开放下一棒。\n- 猜中后，五位画手和猜中者各得 1 分，并可回看五张画。月度领奖台展示积分前三名，支持切换月份查看往期排名。\n- 改善逗猫棒比赛的名次展示，加入参赛猫咪头像。自由训练界面按服务器提供的目标显示练习进度。\n\n## 搜索和格子\n\n- 改善搜索窗口的中文输入法处理，支持恢复上次查询。设置搜索支持汉字与拼音混合匹配。\n- 天气设置保留已选城市，可从列表快速切换。\n- 改善待办自定义日期选择和颜色标记，优化文件格子的文件夹刷新并增加 WebP 缩略图。\n\n## MoYu 锦鲤池塘\n\n- 更新至 MoYu 1.2.9，增加可命名的乌龟、更多锦鲤花色和随日历变化的池景。\n\n## 安装与升级\n\n- 更新下载中断后可续传，并改进对下载镜像的切换处理。\n- 升级时一并关闭当前安装目录下的喵咪和锦鲤池塘辅助进程，减少文件占用导致的升级失败。\n- Windows x64 联网安装包按需下载 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，校验 Microsoft 签名并在安装后重新检测。\n",
-    "en-US": "# SltBox 2026122801\n\n- Daily drawing and guessing relay for desktop cats. A new puzzle opens at 11:00 China time. Five players draw in sequence and another guesses. Turns are reserved for one player, saved work is submitted when time expires, and the monthly podium shows the top three cats.\n- Party wand rankings include cat portraits, and free practice shows progress against the active goal.\n- Search handles Chinese IME more reliably and can restore the previous query. Settings search supports mixed Chinese and pinyin. Weather settings remember selected cities.\n- Improves custom to-do dates, folder refresh, and WebP thumbnail support.\n- MoYu 1.2.9 adds nameable turtles, koi varieties, and a pond scene that changes with the calendar.\n- Updates can resume interrupted downloads. Setup closes the cat and pond helpers from the installation directory before replacing their files.\n\nThe Windows x64 online installer downloads and checks missing Microsoft runtimes before continuing."
+    "zh-CN": "# SltBox 2026122802 更新说明\n\n## 喵咪「你比划我猜」\n\n- 从第二棒起，画手会看到上一棒的画、答案字数和简短的类别或用途提示。所有画手都能在画板上方换色、调笔粗、使用橡皮、撤销和清空。\n- 猜中后公布本期所有画作、正确答案和猜中者，并用猫咪头顶气泡提醒。到换题时仍无人猜中，已交画作和答案也会归档，可按日期回看。\n- 网页后台可设置 1–20 棒作画，最后加 1 棒猜词。首棒领取前可调整当期棒数，领取后调整从下次开题生效。\n\n## 桌面体验\n\n- 移除猫咪右键菜单里的「聚会互动」。\n- 种树的 2D 和 3D 视图共用每日晴夜特效。当天只会选中萤火虫、流星雨或无特效，刷新或切换视图时保持一致。\n\n## 安装\n\nWindows x64 联网安装包会按需下载缺少的 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，校验 Microsoft 签名并在安装后重新检测。",
+    "en-US": "Artists see the previous drawing, word length and a brief clue. All artists can change color and brush size, erase, undo and clear. Review drawings and answers by date. Admins can set 1–20 drawing turns followed by a guess. The cat context menu drops the party entry. Both tree views share one daily clear-night choice of fireflies, meteors or no effect. Windows x64 online setup checks and downloads missing Microsoft runtimes."
   }
 }
