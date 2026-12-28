@@ -107,6 +107,12 @@ function admin_page_mutate(PDO $pdo, array $actor, array $post, array $files = [
     $operation = isset($post['operation']) && is_string($post['operation']) ? $post['operation'] : '';
     if ($operation === 'logout') { web_admin_sign_out(); return 'logged_out'; }
 
+    if ($operation === 'sketch_rules_save') {
+        require_once __DIR__ . '/pet_sketch.php';
+        pet_sketch_set_rules($pdo, admin_page_nonnegative($post, 'drawing_turns', 'invalid_drawing_turns'), api_clock());
+        return 'sketch_rules_save';
+    }
+
     if ($operation === 'fruit_catalog_item') {
         fruit_admin_update($pdo,$post,api_clock());
         return 'fruit_catalog_item';

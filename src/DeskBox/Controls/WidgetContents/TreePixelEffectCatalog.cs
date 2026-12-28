@@ -35,22 +35,20 @@ internal sealed record TreePixelEffectDefinition(string File, int Width, int Hei
 
 internal static class TreePixelEffectPolicy
 {
-    private static readonly string[] Night = ["weather/fireflies", "weather/shooting-stars"];
-    private static readonly string[] Spring = ["weather/cherry-blossoms"];
-    private static readonly string[] Autumn = ["weather/falling-leaves"];
-    private static readonly string[] Rain = ["weather/storm"];
-    private static readonly string[] Snow = ["weather/snow"];
-
     // Cloudy conditions use the original cloud rendering in both day and night.
-    internal static IReadOnlyList<string> Weather(WeatherCodeMapper.WeatherCondition? condition, bool isDay, int month) => condition switch
+    internal static string? Weather(WeatherCodeMapper.WeatherCondition? condition, bool isDay, DateOnly date) => condition switch
     {
-        WeatherCodeMapper.WeatherCondition.Snow => month is 12 or 1 or 2 ? Snow : Array.Empty<string>(),
+        WeatherCodeMapper.WeatherCondition.Snow when date.Month is 12 or 1 or 2 => "weather/snow",
         WeatherCodeMapper.WeatherCondition.Rain or WeatherCodeMapper.WeatherCondition.Drizzle or
-            WeatherCodeMapper.WeatherCondition.Thunderstorm => Rain,
-        WeatherCodeMapper.WeatherCondition.Cloudy => Array.Empty<string>(),
-        _ when !isDay => Night,
-        WeatherCodeMapper.WeatherCondition.Clear when month is >= 3 and <= 5 => Spring,
-        WeatherCodeMapper.WeatherCondition.Clear when month is >= 9 and <= 11 => Autumn,
-        _ => Array.Empty<string>()
+            WeatherCodeMapper.WeatherCondition.Thunderstorm => "weather/storm",
+        WeatherCodeMapper.WeatherCondition.Clear when !isDay => (date.DayNumber % 3) switch
+        {
+            0 => "weather/fireflies",
+            1 => "weather/shooting-stars",
+            _ => null
+        },
+        WeatherCodeMapper.WeatherCondition.Clear when date.Month is >= 3 and <= 5 => "weather/cherry-blossoms",
+        WeatherCodeMapper.WeatherCondition.Clear when date.Month is >= 9 and <= 11 => "weather/falling-leaves",
+        _ => null
     };
 }

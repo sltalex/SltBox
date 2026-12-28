@@ -13,6 +13,7 @@ require dirname(__DIR__) . '/_app/town_navigation.php';
 require dirname(__DIR__) . '/_app/town_npcs.php';
 require dirname(__DIR__) . '/_app/town_story_events.php';
 require dirname(__DIR__) . '/_app/town_model_provider.php';
+require dirname(__DIR__) . '/_app/pet_sketch.php';
 
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store, max-age=0');
@@ -249,7 +250,7 @@ endif;
 
 $csrf = web_admin_csrf_token();
 $query = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q']) : '';
-$panel = isset($_GET['panel']) && is_string($_GET['panel']) && in_array($_GET['panel'], ['users', 'shop', 'tree', 'tree_settings', 'aquarium', 'wildlife', 'town_assets', 'town_npcs', 'town_events', 'town_agent', 'report'], true)
+$panel = isset($_GET['panel']) && is_string($_GET['panel']) && in_array($_GET['panel'], ['users', 'sketch', 'shop', 'tree', 'tree_settings', 'aquarium', 'wildlife', 'town_assets', 'town_npcs', 'town_events', 'town_agent', 'report'], true)
     ? $_GET['panel'] : 'users';
 $townView = isset($_GET['view']) && is_string($_GET['view']) && in_array($_GET['view'], ['list', 'workpoints', 'memory', 'economy'], true) ? $_GET['view'] : 'list';
 $panelView = $panel === 'town_npcs'
@@ -690,6 +691,7 @@ background:#fff;color:var(--text-2);font-size:12px;font-weight:500;
 <nav class="side-nav">
 <div class="side-group">
 <button type="button" class="side-group-label">用户与运营</button>
+<a class="side-link<?= $panel === 'sketch' ? ' active' : '' ?>" href="?panel=sketch">你比划我猜</a>
 <div class="side-items">
 <a class="side-link<?= $panel === 'users' ? ' active' : '' ?>" href="?panel=users">用户管理</a>
 <a class="side-link<?= $panel === 'report' ? ' active' : '' ?>" href="?panel=report">图鉴报表</a>
@@ -729,7 +731,7 @@ background:#fff;color:var(--text-2);font-size:12px;font-weight:500;
 </aside>
 <div class="main">
 <header class="topbar">
-<?php $panelTitles = ['users'=>'用户管理','shop'=>'商城管理','aquarium'=>'水族馆图鉴','tree'=>'果实图鉴','tree_settings'=>'产果设置','wildlife'=>'动物图鉴','town_assets'=>'素材编辑','town_npcs'=>'村民管理','town_events'=>'事件中心','town_agent'=>'Agent 模型','report'=>'图鉴报表'];
+<?php $panelTitles = ['users'=>'用户管理','sketch'=>'你比划我猜','shop'=>'商城管理','aquarium'=>'水族馆图鉴','tree'=>'果实图鉴','tree_settings'=>'产果设置','wildlife'=>'动物图鉴','town_assets'=>'素材编辑','town_npcs'=>'村民管理','town_events'=>'事件中心','town_agent'=>'Agent 模型','report'=>'图鉴报表'];
 $townTitles = ['list'=>'村民列表','workpoints'=>'工作地点','memory'=>'村民记忆','economy'=>'交易记录'];
 $crumbTitle = $panel === 'town_npcs' ? ($townTitles[$townView] ?? '村民管理') : ($panelTitles[$panel] ?? '控制台'); ?>
 <div class="crumb">SltBox 管理后台<span class="sep">/</span><span class="current"><?= admin_page_escape($crumbTitle) ?></span></div>

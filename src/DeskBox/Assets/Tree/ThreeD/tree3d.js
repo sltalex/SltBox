@@ -303,7 +303,7 @@ function makeDecorations(items) {
     }
   }
 }
-function makeWeather(condition, isDay, month) {
+function makeWeather(condition, isDay, effect) {
   clear(weather);
   (condition === 'Cloudy' ? camera : scene).add(weather);
   if (condition === 'Clear' && isDay) {
@@ -324,7 +324,7 @@ function makeWeather(condition, isDay, month) {
   }
   sunlight.intensity = isDay ? 3 : .75;
   ambient.intensity = isDay ? 2.1 : 1.2;
-  pixelEffects.setWeather(condition, isDay, month);
+  pixelEffects.setWeather(effect, isDay);
 }
 function layoutClouds() {
   if (weather.parent !== camera) return;
@@ -421,9 +421,11 @@ function setSceneState(next) {
   }
   const dk = JSON.stringify(state.decorations || []);
   if (dk !== decorationKey) { decorationKey = dk; makeDecorations(state.decorations || []); }
-  const month = state.month || new Date().getMonth() + 1;
-  const weatherSignature = JSON.stringify([state.weather, state.isDay, month]);
-  if (weatherSignature !== weatherKey) { weatherKey = weatherSignature; makeWeather(state.weather, state.isDay !== false, month); }
+  const weatherSignature = JSON.stringify([state.weather, state.isDay, state.weatherEffect]);
+  if (weatherSignature !== weatherKey) {
+    weatherKey = weatherSignature;
+    makeWeather(state.weather, state.isDay !== false, state.weatherEffect);
+  }
   requestRender();
 }
 function setVisibility(value) {

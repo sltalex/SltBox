@@ -15,7 +15,7 @@ public sealed class TreePixelEffectsTests
         var condition = WeatherCodeMapper.GetCondition(code);
         Assert.Equal(WeatherCodeMapper.WeatherCondition.Cloudy, condition);
         for (int month = 1; month <= 12; month++)
-            Assert.Empty(TreePixelEffectPolicy.Weather(condition, day, month));
+            Assert.Null(TreePixelEffectPolicy.Weather(condition, day, new DateOnly(2026, month, 1)));
     }
 
     [Theory]
@@ -26,22 +26,22 @@ public sealed class TreePixelEffectsTests
     [InlineData(WeatherCodeMapper.WeatherCondition.Snow, false, "weather/snow")]
     public void PrecipitationOverridesNight(
         WeatherCodeMapper.WeatherCondition condition, bool day, string expected) =>
-        Assert.Equal([expected], TreePixelEffectPolicy.Weather(condition, day, 12));
+        Assert.Equal(expected, TreePixelEffectPolicy.Weather(condition, day, new DateOnly(2026, 12, 1)));
 
     [Fact]
-    public void DryNightsAndNonSunnyWeatherKeepTheirEffectsInEverySeason()
+    public void ClearNightSelectsOneEffectOrNonePerLocalDate()
     {
-        for (int month = 1; month <= 12; month++)
+        DateOnly firstDate = new(2026, 12, 31);
+        string?[] effects = Enumerable.Range(0, 3).Select(offset =>
+            TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Clear, false, firstDate.AddDays(offset))).ToArray();
+        Assert.Contains("weather/fireflies", effects);
+        Assert.Contains("weather/shooting-stars", effects);
+        Assert.Contains(null, effects);
+        for (int offset = 0; offset < effects.Length; offset++)
         {
-            Assert.Equal(["weather/fireflies", "weather/shooting-stars"],
-                TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Clear, false, month));
-            Assert.Empty(TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Cloudy, false, month));
-            Assert.Empty(TreePixelEffectPolicy.Weather(null, true, month));
-            Assert.Empty(TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Fog, true, month));
-            foreach (bool day in new[] { true, false })
-                foreach (var condition in new[] { WeatherCodeMapper.WeatherCondition.Rain,
-                    WeatherCodeMapper.WeatherCondition.Drizzle, WeatherCodeMapper.WeatherCondition.Thunderstorm })
-                    Assert.Equal(["weather/storm"], TreePixelEffectPolicy.Weather(condition, day, month));
+            DateOnly date = firstDate.AddDays(offset);
+            Assert.Null(TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Fog, false, date));
+            Assert.Equal(effects[offset], TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Clear, false, date));
         }
     }
 
@@ -60,9 +60,7 @@ public sealed class TreePixelEffectsTests
     [InlineData(12, null)]
     public void SunnyDayParticlesFollowTheCalendarSeason(int month, string? expected)
     {
-        var choices = TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Clear, true, month);
-        if (expected is null) Assert.Empty(choices);
-        else Assert.Equal([expected], choices);
+        Assert.Equal(expected, TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Clear, true, new DateOnly(2026, month, 1)));
     }
 
     [Theory]
@@ -72,9 +70,8 @@ public sealed class TreePixelEffectsTests
     {
         for (int month = 1; month <= 12; month++)
         {
-            var choices = TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Snow, day, month);
-            if (month is 12 or 1 or 2) Assert.Equal(["weather/snow"], choices);
-            else Assert.Empty(choices);
+            var effect = TreePixelEffectPolicy.Weather(WeatherCodeMapper.WeatherCondition.Snow, day, new DateOnly(2026, month, 1));
+            Assert.Equal(month is 12 or 1 or 2 ? "weather/snow" : null, effect);
         }
     }
 

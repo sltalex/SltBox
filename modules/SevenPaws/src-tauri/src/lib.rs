@@ -981,12 +981,7 @@ fn show_pet_context_menu(window: &WebviewWindow, own_cat: bool) -> tauri::Result
             (TEASER_WAND_ACTIVE.load(Ordering::Relaxed) || social::can_practice_wand()), None::<&str>)?;
     let menu = if own_cat && social::in_party() {
         let home = MenuItem::with_id(app, "pet_context_party_home", "回家", true, None::<&str>)?;
-        if app.get_webview_window("guest").is_some() {
-            let interactions = MenuItem::with_id(app, "pet_context_party_interactions", "聚会互动", true, None::<&str>)?;
-            Menu::with_items(app, &[&interactions, &home, &panel, &water, &appearance, &sketch])?
-        } else {
-            Menu::with_items(app, &[&home, &panel, &water, &appearance, &sketch])?
-        }
+        Menu::with_items(app, &[&home, &panel, &water, &appearance, &sketch])?
     } else if window.label() == "main" && !cfg!(feature = "win7") {
         let fish = MenuItem::with_id(app, "pet_context_feed_fish", "喂鱼干", true, None::<&str>)?;
         Menu::with_items(app, &[&panel, &water, &fish, &appearance, &teaser, &sketch])?
@@ -1571,7 +1566,6 @@ fn run_inner(_restarting: bool) {
             }
             "pet_context_appearance" => show_appearance_window(app),
             "pet_context_party_home" => { let _ = app.emit_to("main", "cat-party-home", ()); }
-            "pet_context_party_interactions" => { let _ = app.emit_to("guest", "cat-party-interactions", ()); }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![

@@ -1,15 +1,5 @@
 import * as THREE from './three.module.min.js';
 
-export function weatherChoices(condition, isDay, month) {
-  if (condition === 'Snow') return [12, 1, 2].includes(month) ? ['weather/snow'] : [];
-  if (['Drizzle', 'Rain', 'Thunderstorm'].includes(condition)) return ['weather/storm'];
-  if (condition === 'Cloudy') return [];
-  if (!isDay) return ['weather/fireflies', 'weather/shooting-stars'];
-  if (condition === 'Clear' && month >= 3 && month <= 5) return ['weather/cherry-blossoms'];
-  if (condition === 'Clear' && month >= 9 && month <= 11) return ['weather/falling-leaves'];
-  return [];
-}
-
 // Atlas pixels share the tree camera; ground residents remain on the island while the view orbits.
 export async function createTreePixelEffects(scene, camera, invalidate) {
   const response = await fetch('../PixelFX/catalog.json');
@@ -17,7 +7,7 @@ export async function createTreePixelEffects(scene, camera, invalidate) {
   const { effects } = await response.json();
   const loader = new THREE.TextureLoader();
   const ambient = new Map(), bursts = [], pending = new Set();
-  let choices = [], currentWeather = '', night = false, nextWeather = 0, nextButterfly = 8, now = 0, disposed = false;
+  let currentWeather = null, night = false, nextButterfly = 8, now = 0, disposed = false;
   scene.add(camera);
   function remove(item) {
     if (!item) return;
@@ -64,22 +54,12 @@ export async function createTreePixelEffects(scene, camera, invalidate) {
       sprite.scale.set(width, height, 1);
     }
   }
-  function changeWeather() {
-    if (!choices.length) {
-      remove(ambient.get('weather'));
-      ambient.delete('weather');
-      currentWeather = '';
-      return;
+  function setWeather(effect, isDay) {
+    const next = effect ?? null;
+    if (next !== currentWeather) {
+      currentWeather = next;
+      set('weather', next, 0, 0, 1, true);
     }
-    const other = choices.filter(id => id !== currentWeather);
-    const available = other.length ? other : choices;
-    currentWeather = available[Math.floor(Math.random()*available.length)];
-    set('weather', currentWeather, 0,0,1,true);
-    nextWeather = now+35+Math.random()*20;
-  }
-  function setWeather(condition, isDay, month) {
-    const next = weatherChoices(condition,isDay,month);
-    if(next.join() !== choices.join()) { choices=next; changeWeather(); }
     if(!ambient.has('frog')) set('frog','critters/frog',79,238,.68);
     if(night === !isDay) return;
     night=!isDay;
@@ -88,7 +68,6 @@ export async function createTreePixelEffects(scene, camera, invalidate) {
   }
   function update(time) {
     now=time;
-    if(choices.length>1 && now>=nextWeather) changeWeather();
     if(now>=nextButterfly) {
       set('butterfly','critters/butterfly',102+Math.random()*70,208,.65);
       nextButterfly=now+35+Math.random()*40;

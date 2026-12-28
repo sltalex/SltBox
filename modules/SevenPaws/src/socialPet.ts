@@ -256,13 +256,10 @@ export async function bootGuest(stage: HTMLDivElement) {
     } finally { polling = false; }
   };
   const unlistenInput = await listen<CatInput>("cat-input", event => scene?.handleInput(event.payload));
-  const unlistenMenu = await listen('cat-party-interactions', () => {
-    scene?.openMenu();
-  }, { target: "guest" });
   const interval = setInterval(() => { void poll(); }, 500);
   const expiry = setInterval(() => { if (homeVisitRoster(state, now()).length < 2) dispose(); }, 250);
   window.addEventListener("beforeunload", () => {
-    stopped = true; clearInterval(interval); clearInterval(expiry); unlistenInput(); unlistenMenu(); dispose();
+    stopped = true; clearInterval(interval); clearInterval(expiry); unlistenInput(); dispose();
     document.removeEventListener("contextmenu", openContextMenu);
   });
   await poll();

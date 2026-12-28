@@ -13,7 +13,7 @@ internal sealed record Tree3DSceneState(
     string? Weather,
     bool IsDay,
     bool AnimationEnabled,
-    int Month);
+    string? WeatherEffect);
 
 internal sealed record Tree3DFruitState(int Index, string PendingId, string FruitId, string Asset,
     double X, double Y, bool Picking, string Quantity = "1");

@@ -188,10 +188,12 @@ public sealed partial class TreeWidgetContent
         }
 
         WeatherVisualSnapshot? weather = WeatherVisualStateService.Instance.Snapshot;
+        bool isDay = weather?.IsDay ?? true;
+        string? weatherEffect = TreePixelEffectPolicy.Weather(weather?.Condition, isDay, DateOnly.FromDateTime(DateTime.Now));
         _tree3D.SetSceneState(new Tree3DSceneState(
             progress.Stage, progress.TotalEnergy, progress.ShowEnergy, progress.Paused,
-            fruits, wildlife, decorations, weather?.Condition.ToString(), weather?.IsDay ?? true,
-            WindowsCompatibilityService.ShouldAnimate && _visible, DateTime.Now.Month));
+            fruits, wildlife, decorations, weather?.Condition.ToString(), isDay,
+            WindowsCompatibilityService.ShouldAnimate && _visible, weatherEffect));
         _tree3D.SetAnimationEnabled(WindowsCompatibilityService.ShouldAnimate && _visible);
     }
 }

@@ -2,11 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { DesktopNotices } from './desktopNotices';
 
-type Opening = { account: string; day: string; server_time: number; ends_at: number; age: number };
+type Opening = { account: string; day: string; server_time: number; ends_at: number; age: number; result_day?: string | null };
 type RelayEvent = { text?: string; lease?: string; deadline?: number; clear?: boolean };
 
 export function startSketchNotices(notices: DesktopNotices) {
-  let announced = '';
+  const announced = new Map<string, string>();
   let closed = false;
   let checking = false;
   let activeLease = '';
@@ -18,24 +18,32 @@ export function startSketchNotices(notices: DesktopNotices) {
       expiresAt: Date.now() + 30_000, onClick: open });
   }
 
+  function announce(account: string, day: string, kind: 'opening' | 'gallery', text: string, expiresAt: number) {
+    const prefix = `sketch:${kind}:`;
+    const key = `${prefix}${account}:${day}`;
+    const storageKey = `sevenpaws-sketch-${kind}-v1:${account}`;
+    if (announced.get(storageKey) === day) return;
+    try { if (localStorage.getItem(storageKey) === day) return; } catch { /* Deduplicate in memory. */ }
+    notices.removeWhere(item => item.key.startsWith(prefix) && item.key !== key);
+    notices.push({ key, source: 'local', text, priority: 4, duration: 6500, expiresAt, onClick: open, onShow: () => {
+      announced.set(storageKey, day);
+      try { localStorage.setItem(storageKey, day); } catch { /* The current process still deduplicates. */ }
+    } });
+  }
+
   async function check() {
     if (checking || closed) return;
     checking = true;
     try {
       const slot = await invoke<Opening | null>('sketch_notice');
       if (closed || !slot || !/^\d{4}-\d{2}-\d{2}$/.test(slot.day)) return;
-      const key = `sketch:opening:${slot.account}:${slot.day}`;
-      const storageKey = `sevenpaws-sketch-opening-v1:${slot.account}`;
-      if (key === announced) return;
-      try { if (localStorage.getItem(storageKey) === slot.day) return; } catch { /* Deduplicate in memory. */ }
       const remaining = (slot.ends_at - slot.server_time - slot.age) * 1000;
       if (!(remaining > 0)) return;
-      notices.removeWhere(item => item.key.startsWith('sketch:opening:') && item.key !== key);
-      notices.push({ key, source: 'local', text: '今天的「你比划我猜」开题啦，点这里参加。', priority: 4, duration: 6500,
-        expiresAt: Date.now() + remaining, onClick: open, onShow: () => {
-          announced = key;
-          try { localStorage.setItem(storageKey, slot.day); } catch { /* The current process still deduplicates. */ }
-        } });
+      const expiresAt = Date.now() + remaining;
+      if (slot.result_day && /^\d{4}-\d{2}-\d{2}$/.test(slot.result_day)) {
+        announce(slot.account, slot.result_day, 'gallery', '「你比划我猜」的画册和结果已公布，点这里查看。', expiresAt);
+      }
+      if (slot.result_day !== slot.day) announce(slot.account, slot.day, 'opening', '今天的「你比划我猜」开题啦，点这里参加。', expiresAt);
     } catch { /* Older or offline services will be checked again. */ }
     finally { checking = false; }
   }

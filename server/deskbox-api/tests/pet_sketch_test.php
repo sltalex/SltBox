@@ -48,6 +48,8 @@ try {
     $migration = file_get_contents(dirname(__DIR__) . '/database/078_seven_paws_sketch_relay.sql');
     $sqlite = preg_replace('/ CHARACTER SET ascii COLLATE ascii_bin| UNSIGNED| ENGINE=InnoDB DEFAULT CHARSET=utf8mb4|^    KEY [^\r\n]+\R/m', '', $migration);
     $db->exec(str_replace('UNIQUE KEY ix_pet_sketch_painter', 'UNIQUE', $sqlite));
+    $db->exec('ALTER TABLE pet_sketch_days ADD drawing_turns INTEGER NOT NULL DEFAULT 5');
+    $db->exec('CREATE TABLE pet_sketch_settings (id INTEGER PRIMARY KEY,drawing_turns INTEGER NOT NULL); INSERT INTO pet_sketch_settings VALUES(1,5)');
     $db->exec('ALTER TABLE pet_sketch_days ADD COLUMN draft_json TEXT');
     $db->exec('ALTER TABLE pet_sketch_days ADD COLUMN draft_version INTEGER NOT NULL DEFAULT 0');
     foreach (range(1,9) as $i) pet_sketch_query($db, 'INSERT INTO auth_users VALUES (?,?)', ["cat$i", "小猫$i"]);
@@ -146,9 +148,42 @@ try {
     check_sketch(array_column($december['leaders'],'score') === [2,2,2], 'A guess expiring at rollover earns points in the puzzle month.');
     check_sketch($send('cat8', ['action'=>'state'])['day'] === '2027-01-01', 'Settlement does not hold up the new puzzle.');
     check_sketch($send('cat8', ['action'=>'podium'])['leaders'] === [], 'The new month excludes points from the previous puzzle month.');
+
+    $day = '2027-01-01';
+    $dynamic = static fn($user, $body) => $send($user, $body + ['rules_version'=>2]);
+    pet_sketch_set_rules($db, 2, $now);
+    check_sketch($dynamic('cat1', ['action'=>'state'])['drawing_turns'] === 2, 'An unclaimed puzzle adopts the new number of drawings.');
+    sketch_denied(fn() => $send('cat1', $op('claim', 1)));
+    $first = $dynamic('cat1', $op('claim', 1));
+    pet_sketch_set_rules($db, 3, $now);
+    $rules = pet_sketch_rules($db, $now);
+    check_sketch($rules['locked'] && $rules['today'] === 2 && $rules['default'] === 3, 'A started puzzle keeps its rules when the next default is changed.');
+    check_sketch(!$dynamic('cat2', ['action'=>'result','date'=>$day])['result'], 'The public album does not reveal an active answer.');
+    $dynamic('cat1', $op('publish', 1, ['lease'=>$first['lease'],'strokes'=>$ink]));
+    $second = $dynamic('cat2', $op('claim', 2));
+    check_sketch(!isset($second['word']) && $second['hint'] !== '' && $second['letters'] === mb_strlen($first['word']) && $second['reference'] === $ink,
+        'A later painter gets the hint, length and previous picture without the answer.');
+    $dynamic('cat2', $op('publish', 2, ['lease'=>$second['lease'],'strokes'=>$ink]));
+    $guesser = $dynamic('cat3', $op('claim', 3));
+    check_sketch(!isset($guesser['word'], $guesser['hint']) && $guesser['letters'] === mb_strlen($first['word']) && $guesser['reference'] === $ink,
+        'The final participant receives a guessing turn at the configured position.');
+    $dynamic('cat3', $op('guess', 3, ['lease'=>$guesser['lease'],'guess'=>$first['word']]));
+    $album = $dynamic('cat4', ['action'=>'result','date'=>$day]);
+    check_sketch($album['result'] && count($album['gallery']) === 2 && $album['winner'] === '小猫3', 'The solved album is public to other players.');
+    check_sketch(array_column($dynamic('cat4', ['action'=>'podium'])['leaders'], 'score') === [1,1,1], 'The podium credits every finisher with custom rules.');
+
+    $day = '2027-01-02';
+    $now = $now->modify('+1 day');
+    $first = $dynamic('cat1', $op('claim', 1));
+    check_sketch($first['drawing_turns'] === 3, 'The next day uses the changed default.');
+    $dynamic('cat1', $op('publish', 1, ['lease'=>$first['lease'],'strokes'=>$ink]));
+    $now = $now->modify('+1 day');
+    $closed = $dynamic('cat4', ['action'=>'result','date'=>$day]);
+    check_sketch($closed['result'] && $closed['winner'] === null && count($closed['gallery']) === 1 && $closed['word'] === $first['word'],
+        'An unfinished day publishes its answer and available drawings after closing.');
     echo "pet_sketch_test: OK\n";
 } finally {
-    unset($send, $db);
+    unset($dynamic, $send, $db);
     if (is_file($file . '.start')) unlink($file . '.start');
     unlink($file);
 }

@@ -45,7 +45,7 @@ pub async fn sketch_request(window: WebviewWindow, command: Value) -> Result<Val
         return Err("请从 Box 的小猫菜单打开接力。".into());
     }
     let data = command.to_string();
-    if data.len() > 65536 || !matches!(command["action"].as_str(), Some("state" | "claim" | "draft" | "publish" | "guess" | "podium")) {
+    if data.len() > 65536 || !matches!(command["action"].as_str(), Some("state" | "claim" | "draft" | "publish" | "guess" | "podium" | "result")) {
         return Err("你比划我猜请求无效。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {

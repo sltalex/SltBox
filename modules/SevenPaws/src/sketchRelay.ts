@@ -12,16 +12,19 @@ interface RelayState {
   can_claim: boolean;
   held_until: number | null;
   score: number;
+  drawing_turns?: number;
+  result_day?: string | null;
   lease?: string;
   draft_version?: number;
   draft?: Stroke[] | string;
   word?: string;
   reference?: Stroke[];
   letters?: number;
+  hint?: string;
   remaining?: number;
   outcome?: 'claimed' | 'published' | 'incorrect' | 'exhausted' | 'correct';
   gallery?: { name: string; strokes: Stroke[] }[];
-  winner?: string;
+  winner?: string | null;
 }
 
 function element<T extends HTMLElement>(id: string) { return document.getElementById(id) as T; }
@@ -59,6 +62,14 @@ let presentation = '';
 let lastRequest: { key: string; command: Record<string, unknown> } | undefined;
 let expiredLease: string | undefined;
 const refreshPodium = setupSketchPodium();
+const archive = element<HTMLDetailsElement>('past-results');
+const archiveDate = element<HTMLInputElement>('result-day');
+let archiveRequest = 0;
+
+const drawingTurns = (relay: RelayState) => relay.drawing_turns ?? 5;
+const isDrawing = (relay: RelayState) => relay.turn <= drawingTurns(relay);
+const isGuessing = (relay: RelayState) => relay.turn === drawingTurns(relay) + 1;
+const isSolved = (relay: RelayState) => relay.turn > drawingTurns(relay) + 1;
 
 const report = (payload: { text?: string; lease?: string; deadline?: number; clear?: boolean }) =>
   void emitTo('main', 'sketch-notice', payload).catch(() => undefined);
@@ -101,8 +112,8 @@ async function syncDraft() {
   if (syncingDraft || busy || !draftDirty || !current?.lease || current.draft_version === undefined) return;
   const edit = draftEdit;
   const version = draftVersion;
-  const content = current.turn <= 5 ? { strokes } : { guess: guess.value };
-  const command = { action: 'draft', day: current.day, turn: current.turn, lease: current.lease,
+  const content = isDrawing(current) ? { strokes } : { guess: guess.value };
+  const command = { action: 'draft', rules_version: 2, day: current.day, turn: current.turn, lease: current.lease,
     draft_version: version, ...structuredClone(content) };
   saveDraft();
   syncingDraft = true;
@@ -122,7 +133,7 @@ function redraw() {
 }
 
 const timeLeft = (deadline: number) => Math.max(0, Math.ceil(deadline - (state?.server_time ?? 0) - (performance.now() - received) / 1000));
-const mayDraw = () => !!state?.lease && state.turn <= 5 && !!state.held_until && timeLeft(state.held_until) > 0 && !busy;
+const mayDraw = () => !!state?.lease && isDrawing(state) && !!state.held_until && timeLeft(state.held_until) > 0 && !busy;
 
 function updateControls() {
   const writable = mayDraw();
@@ -223,39 +234,72 @@ function image(strokes: Stroke[], label: string) {
   return view;
 }
 
+function paintGallery(target: HTMLElement, gallery: RelayState['gallery']) {
+  target.replaceChildren(...(gallery ?? []).map(({ name, strokes }, index) => {
+    const figure = document.createElement('figure');
+    const caption = document.createElement('figcaption');
+    caption.textContent = `第 ${index + 1} 棒 · ${name}`;
+    figure.append(image(strokes, caption.textContent), caption);
+    return figure;
+  }));
+}
+
+async function showArchive() {
+  if (!archive.open || !archiveDate.value) return;
+  const id = ++archiveRequest;
+  const summary = element('archive-result');
+  const gallery = element('archive-gallery');
+  summary.textContent = '正在读取结果…';
+  gallery.replaceChildren();
+  try {
+    const result = await invoke<Pick<RelayState, 'word' | 'winner' | 'gallery'> & { result?: boolean; error?: string }>(
+      'sketch_request', { command: { action: 'result', date: archiveDate.value } });
+    if (id !== archiveRequest) return;
+    if (result.error) throw new Error(result.error);
+    summary.textContent = result.result
+      ? `答案是「${result.word}」。${result.winner ? `${result.winner} 猜中了。` : '这一期无人猜中。'}`
+      : '这一天的结果还没有公布。';
+    if (result.result) paintGallery(gallery, result.gallery);
+  } catch {
+    if (id === archiveRequest) summary.textContent = '画册暂时无法读取。';
+  }
+}
+
+archive.addEventListener('toggle', () => void showArchive());
+archiveDate.addEventListener('change', () => void showArchive());
+
 function paintState(next: RelayState) {
-  const design = `${next.day}:${next.turn}:${next.lease ?? ''}`;
+  const design = `${next.day}:${next.turn}:${drawingTurns(next)}:${next.lease ?? ''}`;
   state = next;
-  const drawing = !!next.lease && next.turn <= 5;
-  const guessing = !!next.lease && next.turn === 6;
-  const solved = next.turn === 7;
+  const drawing = !!next.lease && isDrawing(next);
+  const guessing = !!next.lease && isGuessing(next);
+  const solved = isSolved(next);
   element('score').textContent = `${next.score} 分`;
   element('day').textContent = `${next.day} · 每天 11:00 开题`;
-  element('turn').textContent = solved ? '接力完成' : next.turn === 6 ? '最后一棒 · 猜词' : `第 ${next.turn} / 5 棒 · 作画`;
+  element('turn').textContent = solved ? '本期结果' : isGuessing(next) ? '最后一棒 · 猜词' : `第 ${next.turn} / ${drawingTurns(next)} 棒 · 作画`;
   element('prompt').textContent = solved ? `答案是「${next.word}」` : drawing
     ? next.turn === 1 ? `画出「${next.word}」` : '看上一棒的画，画出你理解的内容。'
     : guessing ? `答案共 ${next.letters} 个字` : next.held_until ? '有小猫已领取，提交后才会开放下一棒。' : next.can_claim ? '这一棒可以领取。' : '你今天已经参加过了。';
-  element('details').textContent = guessing ? `还剩 ${next.remaining} 次机会` : solved ? `${next.winner} 猜中了，六位参与者各得 1 分。` : drawing ? '倒计时结束后自动交稿。' : '';
+  const hint = element('drawing-hint');
+  hint.hidden = !drawing || !next.hint;
+  hint.textContent = next.hint ? `${next.letters} 个字 · ${next.hint}` : '';
+  element('details').textContent = guessing ? `还剩 ${next.remaining} 次机会` : solved ? `${next.winner} 猜中了，参与者各得 1 分。` : drawing ? '倒计时结束后自动交稿。' : '';
   draw.hidden = !drawing;
   element('guess-form').hidden = !guessing;
   claim.hidden = !next.can_claim;
   const reference = element<HTMLDetailsElement>('reference');
   reference.hidden = !next.reference || guessing;
   const gallery = element('gallery');
-  gallery.hidden = !solved;
+  element('today-result').hidden = !solved;
+  archiveDate.max = next.day;
+  if (!archiveDate.value) archiveDate.value = next.result_day ?? '';
   if (presentation !== design) {
     presentation = design;
     loadDraft(next);
-    reference.open = drawing && !!next.reference;
+    reference.open = drawing && !!next.reference && window.innerWidth > 560;
     element('reference-image').replaceChildren(...(!guessing && next.reference ? [image(next.reference, '上一棒的画')] : []));
-    element('guess-image').replaceChildren(...(guessing && next.reference ? [image(next.reference, '第五棒的画')] : []));
-    gallery.replaceChildren(...(next.gallery ?? []).map(({ name, strokes }, index) => {
-      const figure = document.createElement('figure');
-      const caption = document.createElement('figcaption');
-      caption.textContent = `第 ${index + 1} 棒 · ${name}`;
-      figure.append(image(strokes, caption.textContent), caption);
-      return figure;
-    }));
+    element('guess-image').replaceChildren(...(guessing && next.reference ? [image(next.reference, '最后一棒的画')] : []));
+    paintGallery(gallery, next.gallery);
     if (guessing) guess.focus();
   }
   if (lastRequest && !busy && (lastRequest.command.day !== next.day || lastRequest.command.turn !== next.turn ||
@@ -283,7 +327,7 @@ async function request(action: string, fields: Record<string, unknown> = {}, rep
   const isPoll = action === 'state';
   if (busy || (isPoll ? polling : !state)) return;
   const prior = state;
-  const command = action === 'state' ? { action } : { action, day: state!.day, turn: state!.turn, ...fields };
+  const command = action === 'state' ? { action, rules_version: 2 } : { action, rules_version: 2, day: state!.day, turn: state!.turn, ...fields };
   const key = JSON.stringify(command);
   let payload: Record<string, unknown> = command;
   if (action !== 'state') {
@@ -311,18 +355,19 @@ async function request(action: string, fields: Record<string, unknown> = {}, rep
     status.textContent = '';
     paintState(next);
     if (isPoll && prior?.lease && prior.day === next.day && !next.lease && next.server_time >= (prior.held_until ?? Infinity)) {
-      if (prior.turn <= 5 && next.turn > prior.turn) report({ clear: true, text: '到时已自动交稿，等下一只小猫接力。' });
-      if (prior.turn === 6) report({ clear: true, text: next.turn === 7 && next.score > prior.score
-        ? '到时自动提交的答案猜对啦，六位参与的小猫各加 1 分。' : '猜词时间到了。' });
+      if (isDrawing(prior) && next.turn > prior.turn) report({ clear: true, text: '到时已自动交稿，等下一只小猫接力。' });
+      if (isGuessing(prior)) report({ clear: true, text: isSolved(next) && next.score > prior.score
+        ? '到时自动提交的答案猜对啦，参与的小猫各加 1 分。' : '猜词时间到了。' });
     }
-    if (next.turn === 7 && (prior?.turn !== 7 || prior.day !== next.day)) void refreshPodium();
+    if (isSolved(next) && (!prior || !isSolved(prior) || prior.day !== next.day)) void refreshPodium();
+    if (next.result_day !== prior?.result_day && archiveDate.value === next.result_day) void showArchive();
     if (next.lease && next.held_until && (next.outcome === 'claimed' || prior?.lease !== next.lease)) {
       const left = timeLeft(next.held_until);
       report({ lease: next.lease, deadline: Date.now() + left * 1000,
-        text: next.outcome === 'claimed' ? `第 ${next.turn} 棒领到啦，${left} 秒内${next.turn === 6 ? '猜词' : '画完'}。` : undefined });
+        text: next.outcome === 'claimed' ? `第 ${next.turn} 棒领到啦，${left} 秒内${isGuessing(next) ? '猜词' : '画完'}。` : undefined });
     }
     if (next.outcome === 'published') report({ clear: true, text: '画已发布，等下一只小猫接力。' });
-    if (next.outcome === 'correct') report({ clear: true, text: '猜对啦！六位参与的小猫各加 1 分。' });
+    if (next.outcome === 'correct') report({ clear: true, text: '猜对啦！参与的小猫各加 1 分。' });
     if (next.outcome === 'incorrect') {
       guess.value = typeof next.draft === 'string' ? next.draft : '';
       draftVersion = next.draft_version ?? 0;

@@ -19,9 +19,7 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
     private readonly Stopwatch _clock = new();
     private readonly Random _random = new();
     private IReadOnlyDictionary<string, TreePixelEffectDefinition> _catalog = new Dictionary<string, TreePixelEffectDefinition>();
-    private string _weatherGroup = "";
-    private IReadOnlyList<string> _weatherChoices = [];
-    private double _weatherUntil;
+    private string? _weatherEffect;
     private double _butterflyAt = 8;
     private bool _night;
     private bool _active;
@@ -44,13 +42,16 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
     {
         if (_disposed) return;
         bool night = weather?.IsDay == false;
-        IReadOnlyList<string> choices = TreePixelEffectPolicy.Weather(weather?.Condition, !night, DateTime.Now.Month);
-        string group = string.Join('|', choices);
-        if (_weatherGroup != group)
+        string? effect = TreePixelEffectPolicy.Weather(weather?.Condition, !night, DateOnly.FromDateTime(DateTime.Now));
+        if (_weatherEffect != effect)
         {
-            _weatherGroup = group;
-            _weatherChoices = choices;
-            ChangeWeather();
+            _weatherEffect = effect;
+            if (effect is not null && _catalog.TryGetValue(effect, out var definition))
+            {
+                SetAmbient("weather", effect, TreeIllustrationLayout.Width / 2, 246, Height / definition.Height);
+                if (_ambient.TryGetValue("weather", out Sprite? sprite)) PlaceWeather(sprite);
+            }
+            else RemoveAmbient("weather");
         }
         if (!_ambient.ContainsKey("frog")) SetAmbient("frog", "critters/frog", 79, 238, .68);
         if (_night != night)
@@ -94,24 +95,6 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
         if (sprite is not null) _bursts.Add(sprite);
     }
 
-    private void ChangeWeather()
-    {
-        if (_weatherChoices.Count == 0)
-        {
-            RemoveAmbient("weather");
-            return;
-        }
-        string? previous = _ambient.GetValueOrDefault("weather")?.Id;
-        string[] choices = _weatherChoices.Where(id => id != previous).ToArray();
-        string id = choices.Length > 0 ? choices[_random.Next(choices.Length)] : _weatherChoices[0];
-        if (_catalog.TryGetValue(id, out var effect))
-        {
-            SetAmbient("weather", id, TreeIllustrationLayout.Width / 2, 246, Height / effect.Height);
-            if (_ambient.TryGetValue("weather", out Sprite? weather)) PlaceWeather(weather);
-        }
-        _weatherUntil = _clock.Elapsed.TotalSeconds + _random.Next(35, 56);
-    }
-
     private void PlaceWeather(Sprite weather)
     {
         // Widen the weather frame while keeping the clouds and ground at their original heights.
@@ -139,7 +122,7 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
             bitmap = new BitmapImage(new Uri($"ms-appx:///Assets/Tree/PixelFX/{effect.File}"));
             Images[id] = new WeakReference<BitmapImage>(bitmap);
         }
-        var sprite = new Sprite(id, effect, bitmap, scale, started);
+        var sprite = new Sprite(effect, bitmap, scale, started);
         SetLeft(sprite.View, x + (Width - TreeIllustrationLayout.Width) / 2 - effect.OriginX * scale);
         SetTop(sprite.View, y - effect.OriginY * scale);
         SetZIndex(sprite.View, 2);
@@ -151,7 +134,6 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
     {
         if (!_active || !IsLoaded || !WindowsCompatibilityService.ShouldAnimate) { SetActive(false); return; }
         double now = _clock.Elapsed.TotalSeconds;
-        if (_weatherChoices.Count > 1 && now >= _weatherUntil) ChangeWeather();
         if (now >= _butterflyAt)
         {
             SetAmbient("butterfly", "critters/butterfly", _random.Next(102, 173), 208, .65);
@@ -186,16 +168,15 @@ internal sealed partial class TreePixelEffectsView : Canvas, IDisposable
 
     private sealed class Sprite
     {
-        internal readonly string Id;
         internal readonly TreePixelEffectDefinition Effect;
         internal readonly Canvas View;
         internal readonly double Started;
         private readonly TranslateTransform _translation = new();
         private readonly double _scale;
         private int _frame = -1;
-        internal Sprite(string id, TreePixelEffectDefinition effect, BitmapImage bitmap, double scale, double started)
+        internal Sprite(TreePixelEffectDefinition effect, BitmapImage bitmap, double scale, double started)
         {
-            Id = id; Effect = effect; Started = started; _scale = scale;
+            Effect = effect; Started = started; _scale = scale;
             View = new Canvas { Width = effect.Width * scale, Height = effect.Height * scale,
                 IsHitTestVisible = false, Clip = new RectangleGeometry { Rect = new Rect(0, 0, effect.Width * scale, effect.Height * scale) } };
             View.Children.Add(new Image { Source = bitmap, Stretch = Stretch.Fill, IsHitTestVisible = false,
