@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "2026122101",
-  "releaseDate": "2026-12-21",
+  "version": "2026122801",
+  "releaseDate": "2026-12-28",
   "mandatory": false,
-  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026122101/SltBox_Setup_2026122101_x64.exe",
-  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026122101_x64.exe",
+  "downloadUrl": "https://github.com/sltalex/SltBox/releases/download/v2026122801/SltBox_Setup_2026122801_x64.exe",
+  "mirrorUrl": "http://sltbox.2leaves.cn/releases/SltBox_Setup_2026122801_x64.exe",
   "manualDownloadUrl": "https://github.com/sltalex/SltBox/releases",
-  "sha256": "a342984fbfdcd84131ece04e5945731d10d400c5e84a6423f84b3f68b9c77488",
-  "size": 201586373,
-  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026122101",
+  "sha256": "e2d38f87b4c718f9c7911d01d42b384027213b5e23842dc42fd2752421039fec",
+  "size": 202018001,
+  "releaseNotesUrl": "https://github.com/sltalex/SltBox/releases/tag/v2026122801",
   "summary": {
-    "zh-CN": "优化逗猫棒赛桌面显示、聚会自动互动和喵咪设置。",
-    "en-US": "Improves the desktop placement of wand contests, automatic party interactions, and cat settings."
+    "zh-CN": "喵咪新增「你比划我猜」和月度领奖台，更新 MoYu 锦鲤池塘，改善搜索、桌面格子和安装升级。",
+    "en-US": "Adds the daily cat drawing relay and monthly podium, updates the MoYu koi pond, and improves search, widgets, and upgrades."
   },
   "releaseNotes": {
-    "zh-CN": "# SltBox 2026122101 更新说明\n\n## 喵咪聚会\n\n- 整点逗猫棒赛从倒计时到比赛结束，聚会画面和羽毛都显示在桌面层。打开其他应用时，聚会画面不会盖住窗口或抢走焦点。\n- 自动舔毛和拍爪改为每 20 分钟安排一次，每次约 1 分钟，避开整点赛事及倒计时。\n\n## 桌面与设置\n\n- 改善桌面气泡的尺寸更新，减少布局调整时误报的页面错误。\n- 加宽「大家的小猫」表格的等级栏，高等级数字保持单行显示。\n\n## 安装与升级\n\n提供 Windows x64 联网安装包。安装程序会检测 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，缺少时自动下载，校验 Microsoft 签名，并在安装后重新检测。\n",
-    "en-US": "# SltBox 2026122101\n\n- During a party wand contest, the scene and feather stay on the desktop from the countdown through the end of the match. Other apps stay in front and keep focus.\n- Automatic grooming and paw sparring run in 20-minute slots for about one minute, away from the hourly contest and countdown.\n- Desktop notice bubbles resize more reliably. The cat directory now keeps higher levels on one line.\n\nThe Windows x64 online installer downloads and verifies missing Microsoft runtimes, then checks that they are ready before continuing."
+    "zh-CN": "# SltBox 2026122801 更新说明\n\n## 喵咪\n\n- 桌面猫咪右键菜单新增「你比划我猜」。每天北京时间 11:00 出题，点击猫咪头顶的气泡也能参加。\n- 每题由五只猫咪接力画画，第六只猫咪看最后一张画猜词。每棒只能由一个账号领取，倒计时结束会自动提交已同步的画稿或答案，交稿后才开放下一棒。\n- 猜中后，五位画手和猜中者各得 1 分，并可回看五张画。月度领奖台展示积分前三名，支持切换月份查看往期排名。\n- 改善逗猫棒比赛的名次展示，加入参赛猫咪头像。自由训练界面按服务器提供的目标显示练习进度。\n\n## 搜索和格子\n\n- 改善搜索窗口的中文输入法处理，支持恢复上次查询。设置搜索支持汉字与拼音混合匹配。\n- 天气设置保留已选城市，可从列表快速切换。\n- 改善待办自定义日期选择和颜色标记，优化文件格子的文件夹刷新并增加 WebP 缩略图。\n\n## MoYu 锦鲤池塘\n\n- 更新至 MoYu 1.2.9，增加可命名的乌龟、更多锦鲤花色和随日历变化的池景。\n\n## 安装与升级\n\n- 更新下载中断后可续传，并改进对下载镜像的切换处理。\n- 升级时一并关闭当前安装目录下的喵咪和锦鲤池塘辅助进程，减少文件占用导致的升级失败。\n- Windows x64 联网安装包按需下载 .NET 10 Desktop Runtime、Windows App Runtime 2.4 和 WebView2，校验 Microsoft 签名并在安装后重新检测。\n",
+    "en-US": "# SltBox 2026122801\n\n- Daily drawing and guessing relay for desktop cats. A new puzzle opens at 11:00 China time. Five players draw in sequence and another guesses. Turns are reserved for one player, saved work is submitted when time expires, and the monthly podium shows the top three cats.\n- Party wand rankings include cat portraits, and free practice shows progress against the active goal.\n- Search handles Chinese IME more reliably and can restore the previous query. Settings search supports mixed Chinese and pinyin. Weather settings remember selected cities.\n- Improves custom to-do dates, folder refresh, and WebP thumbnail support.\n- MoYu 1.2.9 adds nameable turtles, koi varieties, and a pond scene that changes with the calendar.\n- Updates can resume interrupted downloads. Setup closes the cat and pond helpers from the installation directory before replacing their files.\n\nThe Windows x64 online installer downloads and checks missing Microsoft runtimes before continuing."
   }
 }
